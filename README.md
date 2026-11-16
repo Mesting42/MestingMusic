@@ -48,7 +48,7 @@ Mesting Music 将**网易云音乐、酷狗音乐、汽水音乐**放进统一�
 
 支持**网易云、酷狗官方听歌统计的读取与真实收听上报**，可以在应用中查看平台提供的时长、足迹和统计页面。维护者已确认这两个平台的实际账号同步体验，并提供了本页的统计截图。
 
-- **网易云**：云村听歌足迹，按周、月、年查看平台返回的统计；仅对网易云官方音源的真实收听进行官方上报，第三方音源只保留本机记录。
+- **网易云**：云村听歌足迹，按周、月、年查看平台返回的统计；官方音源按真实收听上报；第三方在线流不计入官方上报。已完成的本地下载，仅在同一录音、当前官方会员和完整播放权限均核验后，才为后续真实收听申请同步，不追溯历史。
 - **酷狗**：账号听歌时长、听歌统计及相关账号资料；部分统计能力需要补充同账号的酷狗官方授权。
 - 平台最终入账、统计延迟和展示口径由各自服务器决定；此功能不承诺每次播放立即计入或所有账号结果完全一致。
 - **汽水不在本次官方时长同步声明范围内。**
@@ -134,11 +134,18 @@ docs/         构建、使用说明与截图
 
 ## 致谢与第三方说明
 
-- [md3Music](https://github.com/zzyoxml/md3Music)：本仓库介绍组织方式的参考，也是项目已有酷狗本地 Rust 服务等集成的上游；固定来源与修改说明见 [NOTICE](third_party/md3music/NOTICE.md)。
-- Flutter、Riverpod、just_audio、audio_service、liquid_glass_easy、liquid_glass_widgets 及其他依赖的维护者。
-- 各组件的许可证、修改和来源说明保留在 `third_party/`。上游许可证适用于其对应代码，不能将整个仓库简单视为 MIT 授权；详见 [第三方说明](docs/THIRD_PARTY.md)。
+感谢以下项目作者与贡献者为 Mesting 提供的代码、组件、接口研究和设计参考：
 
-音乐、封面、歌词、平台商标及角色素材的权利属于各自权利人。应用不会因提供聚合界面而授予额外的会员或内容使用权。
+- **酷狗**：[md3Music / zzyoxml](https://github.com/zzyoxml/md3Music)、[KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)、[MoeKoeMusic](https://github.com/MoeKoeMusic/MoeKoeMusic)。
+- **液态玻璃**：[liquid_glass_easy / AhmeedGamil](https://github.com/AhmeedGamil/liquid_glass_easy)、[liquid_glass_widgets / Sebastian Degenaar](https://github.com/sdegenaar/liquid_glass_widgets)，以及其引擎来源 [Tim Lehmann / whynotmake.it](https://github.com/whynotmake-it/flutter_liquid_glass)。
+- **网易云接口**：Binaryify/NeteaseCloudMusicApi、@neteaseapireborn/api、api-enhanced，以及 YesPlayMusic、AlgerMusicPlayer、Music163Api-Go、music-party、kumone 和 ncm-afp 的相关公开工作。
+- **第三方音源**：[pdone/lx-music-source](https://github.com/pdone/lx-music-source) 收录的各脚本作者、LX Music 生态、[UnblockNeteaseMusic](https://github.com/UnblockNeteaseMusic/server)、CryptoJS 及相关接口维护者。
+- **汽水**：[myMusic](https://github.com/mytv-android/myMusic)、[libresoda](https://github.com/sodahub-org/libresoda) 与原始贡献者。
+- **基础组件与资源**：Flutter、Riverpod、just_audio、audio_service、audio_session、flutter_secure_storage、OkHttp/Okio、Ring Download SDK、Compose Cupertino、Tabler Icons、地区数据和其他锁定依赖的维护者。
+
+各项目的**具体用途、代码改编、固定版本、原作者、许可文件及参考边界**见 [完整致谢与来源清单](docs/ACKNOWLEDGEMENTS.md)，包版本见 [依赖索引](docs/DEPENDENCIES.md)。原有 LICENSE、NOTICE、ATTRIBUTION 与 PROVENANCE 随源码保留。
+
+本项目包含多种许可与来源，不将所有代码和媒体统称为 MIT 开源。音乐、封面、歌词、商标、角色及专有组件的权利仍属于各自权利人；致谢不等于另行获得授权或官方背书。
 
 ## 反馈
 
