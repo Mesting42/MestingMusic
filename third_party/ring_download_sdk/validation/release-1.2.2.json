@@ -1,0 +1,135 @@
+{
+  "version": "1.2.2",
+  "channel": "stable",
+  "released_at": "2026-11-15",
+  "candidate_version": "1.2.2-dev.3",
+  "regression": {
+    "formal_full_tests": 716,
+    "static_analysis": "passed",
+    "verify_log_sha256": "0168d12cf38f224cb8d1e7b116d81479ee147d7c760832f682bb956f391343b2",
+    "lifering_host_tests": 55,
+    "music_host_tests": 38,
+    "music_host_skipped": 3
+  },
+  "implementation_identical_to_accepted_candidate_except_version_constant": true,
+  "android": {
+    "signed": true,
+    "alignment_16KiB_verified": true,
+    "test_APK_sha256": "1364383af894871fce18365e6d5607dc35c2c6b465a910311f2657a93fa7027d",
+    "target": {
+      "bytes": 128808865,
+      "sha256": "7cad0ffa764e95c2ca64a70bae6feaf39867e14e3a3eaa386b7db61fd33572f8"
+    },
+    "all_sources": {
+      "full_verified": true,
+      "baseline_trials": [
+        {
+          "elapsed_ms": 13644,
+          "peer_verified_bytes": 78477217,
+          "seed_verified_bytes": 45088768,
+          "https_received_bytes": 6291456,
+          "node_reported_upload_bytes": {
+            "B-home": 20971520,
+            "D-Windows": 57505697
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        },
+        {
+          "elapsed_ms": 15153,
+          "peer_verified_bytes": 67991457,
+          "seed_verified_bytes": 55574528,
+          "https_received_bytes": 6293311,
+          "node_reported_upload_bytes": {
+            "B-home": 1048576,
+            "D-Windows": 66942881
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        },
+        {
+          "elapsed_ms": 13732,
+          "peer_verified_bytes": 60817408,
+          "seed_verified_bytes": 56457121,
+          "https_received_bytes": 12585088,
+          "node_reported_upload_bytes": {
+            "B-home": 30408704,
+            "D-Windows": 30408704
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        },
+        {
+          "elapsed_ms": 15071,
+          "peer_verified_bytes": 56623104,
+          "seed_verified_bytes": 60651425,
+          "https_received_bytes": 12585088,
+          "node_reported_upload_bytes": {
+            "B-home": 27262976,
+            "D-Windows": 29360128
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        }
+      ],
+      "candidate_trials": [
+        {
+          "elapsed_ms": 15175,
+          "peer_verified_bytes": 32505856,
+          "seed_verified_bytes": 85817249,
+          "https_received_bytes": 11537600,
+          "node_reported_upload_bytes": {
+            "B-home": 2097152,
+            "D-Windows": 30408704
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        },
+        {
+          "elapsed_ms": 16198,
+          "peer_verified_bytes": 36700160,
+          "seed_verified_bytes": 64845729,
+          "https_received_bytes": 28313022,
+          "node_reported_upload_bytes": {
+            "B-home": 4194304,
+            "D-Windows": 32505856
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 0,
+          "prefix_rescues": 0
+        },
+        {
+          "elapsed_ms": 13817,
+          "peer_verified_bytes": 66942881,
+          "seed_verified_bytes": 58720256,
+          "https_received_bytes": 4194304,
+          "node_reported_upload_bytes": {
+            "B-home": 491360,
+            "D-Windows": 66942881
+          },
+          "native_releases": 3,
+          "repeat_reserved_bytes": 1048576,
+          "prefix_rescues": 1
+        }
+      ],
+      "baseline_median_ms": 14401.5,
+      "candidate_median_ms": 15175
+    }
+  },
+  "node_upgrade_required": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "limitations": [
+    "Small real-network sample showed variable node/seed mix and no overall speedup.",
+    "Node reported upload includes bytes discarded before piece verification.",
+    "Parallel qualification exposed timing-sensitive background replacement and late-discovery fixtures. Full serial qualification passed.",
+    "App integration tests and signed diagnostic APK qualification precede developer builds of the two host apps."
+  ]
+}

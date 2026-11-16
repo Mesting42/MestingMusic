@@ -1,0 +1,108 @@
+{
+  "version": "1.2.1",
+  "channel": "stable",
+  "released_at": "2026-11-15",
+  "candidate_version": "1.2.1-dev.2",
+  "regression": {
+    "formal_full_tests": 705,
+    "static_analysis": "passed",
+    "verify_log_sha256": "dd0647c6dbf636e36db412c263db460bdf4869898ea0b2b6112a398e413d5893",
+    "frozen_inputs_unchanged": true,
+    "host_tests": 55,
+    "host_analysis": "passed"
+  },
+  "receiver_first_ice": {
+    "default_enabled": false,
+    "host_explicit_opt_in": "p8pReceiverFirstIce",
+    "remote_candidate_wait_ms": 650,
+    "offer_total_hold_cap_ms": 3000,
+    "first_trickle_leased_ordinary_attempt_only": true,
+    "HTTPS_immediate": true
+  },
+  "implementation_identical_to_accepted_candidate_except_version_constant": true,
+  "dependency_constraints_unchanged": true,
+  "qualification_dependencies": "Development lockfiles resolved by Flutter 3.47 during verify.ps1; host resolves its own pinned dependencies.",
+  "android": {
+    "candidate_sdk": "1.2.1-dev.2",
+    "test_APK_sha256": "ed8d4276bbe9e902fcaa718f151f68fe28989d9f1b9cc06d7b26368fd3812b41",
+    "signed": true,
+    "arm64": true,
+    "alignment_16KiB_verified": true,
+    "private_test_APK": true,
+    "formal_APK_rebuilt": false,
+    "single_D": {
+      "sdk": "1.2.1-dev.2",
+      "node": "D-Windows",
+      "node_version": "1.0.36",
+      "target_confirmed": true,
+      "native_ipv4_udp_direct": true,
+      "relay": false,
+      "peer_verified_bytes": 135721633,
+      "node_uploaded_bytes": 135721633,
+      "https_received_bytes": 50331648,
+      "seed_bytes": 0,
+      "completed_bytes": 185004705,
+      "sha256": "3e7549a783c72b84c594ef05d993dbf1327e09ae829982309d2d7c16fadcdced",
+      "elapsed_ms": 22218,
+      "report_rows": 4,
+      "report_associations": 1,
+      "close_reason": "p8p_channel_closed",
+      "public_check_observed": true,
+      "nominated_ipv4_pairs": 2,
+      "sdk_disposed": true,
+      "native_releases": 2
+    },
+    "disabled_control": {
+      "peer_verified_bytes": 0,
+      "elapsed_ms": 41785,
+      "completed_bytes": 185004705,
+      "full_verified": true,
+      "sdk_disposed": true
+    },
+    "all_sources": {
+      "mode": "all_sources",
+      "sdk": "1.2.1-dev.2",
+      "elapsed_ms": 18194,
+      "file_bytes": 185004705,
+      "node_uploaded": {
+        "D-Windows": 73400320,
+        "B-home": 40894464
+      },
+      "peer_verified_bytes": 114294784,
+      "seed_verified_bytes": 64418465,
+      "https_bytes": 7340032,
+      "full_verified": true,
+      "native_ipv4_udp_direct": true,
+      "native_releases": 3,
+      "sdk_disposed": true,
+      "public_check_observed": false,
+      "bounded_release": true
+    }
+  },
+  "NAS_after_node_reregistration": {
+    "verified_piece": true,
+    "bytes": 1048576,
+    "channel_open_ms": 1027,
+    "elapsed_ms": 1368,
+    "receiver_sockets_rebound": 1,
+    "udp_drops": 0,
+    "cleanup_errors": []
+  },
+  "ordinary_native_owner_default": 2,
+  "ordinary_admitted_source_limit": 2,
+  "ordinary_attempt_limit_when_negotiated": 4,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "source_port_diversity_default": false,
+  "sharing_default": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "node_upgrade_required": false,
+  "tested_D_node": "1.0.36",
+  "limitations": [
+    "Device acceptance was performed on implementation-identical 1.2.1-dev.2, not a new formal-version APK.",
+    "Observed paths do not establish all-NAT success rate, fixed speedup or long-term battery impact.",
+    "The all-source run used the bounded candidate release; it did not report a matching native public-check event.",
+    "Formal LifeRing APK remains the application developer signing/build responsibility."
+  ]
+}

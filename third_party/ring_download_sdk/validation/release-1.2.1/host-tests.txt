@@ -1,0 +1,73 @@
+00:00 +0: loading ${SOURCE}/test/app_upgrade_cached_sharing_test.dart
+00:00 +0: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: fresh host restores the persisted receipt without an APK download
+00:00 +1: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: persisted opt-out survives creating a fresh host
+00:00 +2: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: unverified or COS-only receipt is never admitted to hosted sharing
+00:00 +3: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: enabling discards a retained artifact before admitting the authorized one
+00:00 +4: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: changed publisher selection cannot revive an older receipt
+00:00 +5: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: account revocation while authorization is pending cannot register beta
+00:00 +6: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: foreground event is retained while older authorization retires
+00:00 +7: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: enabling during receive recovers once the completed receipt is available
+00:00 +8: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: a new receive owner invalidates a pending cache recovery
+00:00 +9: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: cold resource denial resumes on the next real eligibility event
+00:00 +10: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: foreground transition during receiving restores after the writer ends
+00:00 +11: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: persisted opt-out ignores a queued positive resource event
+00:01 +12: ${SOURCE}/test/app_upgrade_cached_sharing_test.dart: admission observation does not loop authorization after file rejection
+00:01 +13: loading ${SOURCE}/test/app_upgrade_sdk_cos_outage_test.dart
+00:08 +13: ${SOURCE}/test/app_upgrade_sdk_cos_outage_test.dart: LifeRing check and preparation hand COS without hashes to SDK while health is offline
+00:09 +14: ${SOURCE}/test/app_upgrade_sdk_cos_outage_test.dart: account change cancels a silent beta task before any progress
+00:09 +15: loading ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart
+00:12 +15: ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart: SDK connection diagnostics survive export and repeated scrubbing
+00:12 +16: ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart: connection diagnostics reject unknown fields and opaque aliases
+00:12 +17: ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart: persisted receipt keeps APK identity separate from business build
+00:12 +18: ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart: URL-only receipt rejects same-size mutation after restart
+00:12 +19: ${SOURCE}/test/app_upgrade_artifact_receipt_test.dart: diagnostic export removes current and legacy signed URLs and errors
+00:12 +20: loading ${SOURCE}/test/app_upgrade_health_preparation_test.dart
+00:14 +20: ${SOURCE}/test/app_upgrade_health_preparation_test.dart: qualified beta preparation uses current health after server authorization
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.385462Z","stage":"health","code":"request_started"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.406404Z","stage":"health","code":"metadata_refreshed","http_status":200,"expected_bytes":1,"actual_bytes":12}
+00:14 +21: ${SOURCE}/test/app_upgrade_health_preparation_test.dart: revoked beta never contacts external health
+00:14 +22: ${SOURCE}/test/app_upgrade_health_preparation_test.dart: actual health build guards download and reinstall against downgrade
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.448449Z","stage":"health","code":"request_started"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.454004Z","stage":"health","code":"metadata_refreshed","http_status":200,"expected_bytes":0,"actual_bytes":12}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.458405Z","stage":"health","code":"request_started"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.461806Z","stage":"health","code":"metadata_refreshed","http_status":200,"expected_bytes":0,"actual_bytes":12}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.463103Z","stage":"health","code":"artifact_not_newer"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.466347Z","stage":"health","code":"request_started"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.468455Z","stage":"health","code":"metadata_refreshed","http_status":200,"expected_bytes":0,"actual_bytes":12}
+[AppUpgradeP2P] {"at":"2026-11-14T23:21:15.469648Z","stage":"health","code":"artifact_not_newer"}
+00:15 +23: loading ${SOURCE}/test/app_upgrade_eligibility_client_test.dart
+00:17 +23: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: download preparation adopts current qualified metadata rather than stale prompt identity
+00:17 +24: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: download preparation cannot refresh a prompt owned by another account
+00:17 +25: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: the same beta is checked again for download and cached installation
+00:17 +26: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: switching accounts invalidates an old beta prompt before issuing a request
+00:17 +27: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: an account change while authorization is in flight invalidates its response
+00:17 +28: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: removal from beta and offline failures never authorize installation
+00:17 +29: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: package replacement invalidates the old cached artifact
+00:17 +30: ${SOURCE}/test/app_upgrade_eligibility_client_test.dart: old full-release metadata does not require the new beta endpoint
+00:17 +31: loading ${SOURCE}/test/app_upgrade_coordinator_test.dart
+00:19 +31: ${SOURCE}/test/app_upgrade_coordinator_test.dart: invalid check responses never claim the app is current
+00:19 +32: ${SOURCE}/test/app_upgrade_coordinator_test.dart: only a greater real build is offered, including forced releases
+00:19 +33: ${SOURCE}/test/app_upgrade_coordinator_test.dart: explicit no-update response is latest only for a valid local build
+00:19 +34: ${SOURCE}/test/app_upgrade_coordinator_test.dart: repeated checks ignore all legacy history and read the real build
+00:19 +35: ${SOURCE}/test/app_upgrade_coordinator_test.dart: unreadable build fails without issuing a version-zero check
+00:19 +36: ${SOURCE}/test/app_upgrade_coordinator_test.dart: resolveDownloadUrl joins relative path against base url
+00:19 +37: ${SOURCE}/test/app_upgrade_coordinator_test.dart: resolveDownloadUrl keeps absolute urls unchanged
+00:19 +38: ${SOURCE}/test/app_upgrade_coordinator_test.dart: download auth is attached only for backend API urls
+00:19 +39: ${SOURCE}/test/app_upgrade_coordinator_test.dart: deterministic backend 4xx download errors are not retried
+00:19 +40: ${SOURCE}/test/app_upgrade_coordinator_test.dart: network errors and throttling remain retryable
+00:19 +41: ${SOURCE}/test/app_upgrade_coordinator_test.dart: cached apk can be reused only for the same release and matching size
+00:19 +42: ${SOURCE}/test/app_upgrade_coordinator_test.dart: stale cached release should be cleared when a newer release is detected
+00:19 +43: loading ${SOURCE}/test/app_upgrade_service_events_test.dart
+00:21 +43: ${SOURCE}/test/app_upgrade_service_events_test.dart: uses selected origin, ordered public events, and no account data
+00:21 +44: ${SOURCE}/test/app_upgrade_service_events_test.dart: 503 preserves exact event body and UUID across restarted sender
+00:21 +45: ${SOURCE}/test/app_upgrade_service_events_test.dart: no session and COS origins do not create telemetry
+00:21 +46: ${SOURCE}/test/app_upgrade_service_events_test.dart: permanent 429 event quota cannot block another session
+00:21 +47: ${SOURCE}/test/app_upgrade_service_events_test.dart: temporary 429 retains the original event ID and body
+00:21 +48: ${SOURCE}/test/app_upgrade_service_events_test.dart: rejected coverage events do not block the next valid session
+00:21 +49: ${SOURCE}/test/app_upgrade_service_events_test.dart: malformed stored records cannot block valid queued events
+00:21 +50: ${SOURCE}/test/app_upgrade_service_events_test.dart: caller mutation cannot alter a queued event snapshot
+00:21 +51: ${SOURCE}/test/app_upgrade_service_events_test.dart: installation reconciliation uses the actual APK build, not release threshold
+00:21 +52: ${SOURCE}/test/app_upgrade_service_events_test.dart: concurrent install reconciliation emits only one success
+00:21 +53: ${SOURCE}/test/app_upgrade_service_events_test.dart: malformed pending installation is discarded and queue still flushes
+00:22 +54: ${SOURCE}/test/app_upgrade_service_events_test.dart: installer launch alone is not success; observed target build is
+00:22 +55: All tests passed!

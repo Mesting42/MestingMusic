@@ -1,0 +1,812 @@
+Resolving dependencies...
+Downloading packages...
+* args 2.7.0 (was 2.7.0)
+* async 2.13.1 (was 2.13.1)
+* boolean_selector 2.1.2 (was 2.1.2)
+* characters 1.4.1 (was 1.4.1)
+* clock 1.1.3 (was 1.1.3)
+* code_assets 2.2.0 (was 2.1.0)
+* collection 1.19.1 (was 1.19.1)
+* crypto 3.0.8 (was 3.0.7)
+* dart_webrtc 1.8.2 (was 1.8.2)
+* dio 5.11.1 (was 5.11.1)
+* dio_web_adapter 2.2.2 (was 2.2.2)
+* fake_async 1.3.3 (was 1.3.3)
+* ffi 2.2.0 (was 2.2.0)
++ ffi_leak_tracker 0.1.2
+* file 7.0.1 (was 7.0.1)
+* fixnum 1.1.1 (was 1.1.1)
+* flutter_lints 6.0.0 (was 6.0.0)
+* flutter_webrtc 1.6.2+hotfix.3 (was 1.6.2+hotfix.3) (1.6.3 available)
+* hooks 2.2.0 (was 2.2.0)
+* http 1.6.0 (was 1.6.0)
+* http_parser 4.1.2 (was 4.1.2)
+* jni 1.1.2 (was 1.1.0)
+* jni_flutter 1.0.4+1 (was 1.0.4+1)
+* jni_util 1.0.0 (was 1.0.0)
+* leak_tracker 11.0.2 (was 11.0.2)
+* leak_tracker_flutter_testing 3.0.10 (was 3.0.10)
+* leak_tracker_testing 3.0.2 (was 3.0.2)
+* lints 6.1.0 (was 6.1.0)
+* logger 2.8.0 (was 2.8.0)
+* logging 1.3.0 (was 1.3.0)
+* matcher 0.12.20 (was 0.12.20)
+* material_color_utilities 0.13.0 (was 0.13.0) (0.13.1 available)
+* meta 1.19.0 (was 1.19.0)
+* mime 2.1.0 (was 2.1.0)
+* objective_c 9.6.4 (was 9.6.2)
+* package_config 3.0.0 (was 3.0.0)
+* package_info_plus 10.2.2 (was 8.3.1)
+* package_info_plus_platform_interface 4.1.0 (was 3.2.1)
+* path 1.9.1 (was 1.9.1)
+* path_provider 2.1.6 (was 2.1.6)
+* path_provider_android 2.3.1 (was 2.3.1)
+* path_provider_foundation 2.6.0 (was 2.6.0)
+* path_provider_linux 2.2.2 (was 2.2.2)
+* path_provider_platform_interface 2.1.3 (was 2.1.3)
+* path_provider_windows 2.3.0 (was 2.3.0)
+* platform 3.2.0 (was 3.2.0)
+* plugin_platform_interface 2.1.8 (was 2.1.8)
+* pub_semver 2.2.1 (was 2.2.1)
+* record_use 1.1.1 (was 1.1.1)
+* shared_preferences 2.5.6 (was 2.5.6)
+* shared_preferences_android 2.5.5 (was 2.4.28)
+* shared_preferences_foundation 2.6.2 (was 2.5.7)
+* shared_preferences_linux 2.4.1 (was 2.4.1)
+* shared_preferences_platform_interface 2.4.2 (was 2.4.2)
+* shared_preferences_web 2.4.3 (was 2.4.3)
+* shared_preferences_windows 2.4.1 (was 2.4.1)
+* source_span 1.10.2 (was 1.10.2)
+* stack_trace 1.12.2 (was 1.12.2)
+* stream_channel 2.1.4 (was 2.1.4)
+* string_scanner 1.4.1 (was 1.4.1)
+* synchronized 3.6.1+1 (was 3.5.0)
+* term_glyph 1.2.2 (was 1.2.2)
+* test_api 0.7.12 (was 0.7.12) (0.7.15 available)
+* typed_data 1.4.0 (was 1.4.0)
+* uuid 4.6.0 (was 4.6.0)
+* vector_math 2.4.4 (was 2.4.3)
+* vm_service 15.4.0 (was 15.4.0)
+* web 1.1.2 (was 1.1.1)
+* webrtc_interface 1.5.1 (was 1.5.1)
+* win32 6.4.0 (was 5.15.0)
+* xdg_directories 1.1.0 (was 1.1.0)
+* yaml 3.1.4 (was 3.1.4)
+Changed 72 dependencies!
+3 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Resolving dependencies in `.\example`...
+Downloading packages...
+Got dependencies in `.\example`.
+Analyzing 3 items...                                            
+No issues found! (ran in 51.1s)
+00:00 +0: loading ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart
+00:00 +0: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: a refreshed digest removes obsolete partial state and starts a verified new package
+00:00 +1: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: a refreshed digest removes obsolete partial state and starts a verified new package
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.137563Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.200697Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.257134Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":25158,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.266824Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +2: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_file_io_test.dart: background hash handles many stream chunks and leaves file unlocked
+00:00 +2: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: recreated downloader retains persisted peer provenance on 206
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.317619Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.326053Z","stage":"https","code":"http_response","http_status":206,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.340409Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":3558,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.346392Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +3: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_file_io_test.dart: background hash handles many stream chunks and leaves file unlocked
+00:00 +3: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.376774Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.383521Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.397947Z","stage":"https","code":"https_response_rejected","source":"service_main"}
+00:00 +4: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +5: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +6: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +7: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +8: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +9: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+00:00 +10: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:16.908862Z","stage":"https","code":"http_response","http_status":302,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:17.939592Z","stage":"https","code":"http_response","http_status":200,"source":"cos"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:17.952559Z","stage":"https","code":"https_response_rejected","source":"cos"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:17.961548Z","stage":"final","code":"download_failed","verified":false}
+00:02 +11: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_download_recovery_test.dart: unfinished error body is cancelled within its total read deadline
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:18.005409Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:18.017378Z","stage":"https","code":"http_response","http_status":409,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-14T23:15:20.025334Z","stage":"final","code":"download_failed","verified":false}
+00:04 +12: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: native check
+00:07 +13: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: cold leased sharing publishes capability in an immediate heartbeat
+00:08 +14: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: delayed native check
+00:09 +15: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: delayed native check
+00:10 +16: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: phone cache advertises and delivers leased frames within the original deadline
+00:12 +17: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: deadline
+00:13 +18: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: deadline
+00:13 +19: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: cold cache restore registers sharing without any receiving/body request
+00:14 +20: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: disabled
+00:14 +21: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: disabled
+00:15 +22: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: cold restore refuses corrupt bytes without modifying the cache
+00:15 +23: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first keeps an SDP public candidate when the queue is full
+00:17 +24: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first keeps an SDP public candidate when the queue is full
+00:17 +25: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first keeps an SDP public candidate when the queue is full
+00:17 +26: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: revocation while restoring manifest cannot register a late seed
+00:18 +27: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes LAN-only EOC before the hold deadline
+00:19 +28: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes LAN-only EOC before the hold deadline
+00:20 +29: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: receive buffer ownership does not await signalling and retires before native RTC reuse
+00:20 +30: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first cancellation discards held candidates and timers
+00:21 +31: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first cancellation discards held candidates and timers
+00:22 +32: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first cancellation discards held candidates and timers
+00:22 +33: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: receiver-first cancellation discards held candidates and timers
+00:25 +34: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: peer four-piece mode keeps startup single and verifies short tail
+00:27 +35: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect success
+00:28 +36: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: peer corrupt batch preserves only the persisted verified prefix
+00:29 +37: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect stale-messages
+00:31 +38: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: peer batch timeout resumes HTTPS with full final SHA verification
+00:33 +39: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: peer batch timeout resumes HTTPS with full final SHA verification
+00:34 +40: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect close-pending
+00:34 +41: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect close-pending
+00:38 +42: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect close-pending
+00:40 +43: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect close-pending
+00:41 +44: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: healthy batch renews the timeout after each verified piece
+00:43 +45: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: healthy batch renews the timeout after each verified piece
+00:43 +46: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect cancel-close
+00:44 +47: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect cancel-close
+00:45 +48: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: batch timeout preserves the first piece and releases the session
+00:46 +49: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect legacy
+00:47 +50: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect legacy
+00:47 +51: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: cellular creates download-only session and receives verified seed pieces
+00:47 +52: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:48 +53: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:48 +54: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:49 +55: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:49 +56: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:49 +57: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:51 +58: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:51 +59: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:51 +60: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:52 +61: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:53 +62: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:54 +63: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+00:55 +64: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: candidate replay respects legacy failure boundary
+00:55 +65: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:56 +66: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:56 +67: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:57 +68: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:58 +69: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:58 +70: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:59 +71: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:59 +72: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+00:59 +73: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:00 +74: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:00 +75: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:00 +76: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:01 +77: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:02 +78: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:02 +79: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:02 +80: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+01:02 +81: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: complete SDP also obeys manifest startup and gather limits
+01:03 +82: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:03 +83: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:05 +84: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:05 +85: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:09 +86: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:10 +87: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+01:14 +88: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: active download duration is checkpointed before a process can exit
+01:16 +89: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in enabled preserves the real peer path
+01:17 +90: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in enabled preserves the real peer path
+01:17 +91: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: HTTPS fallback follows explicit COS redirect without leaking service headers
+01:17 +92: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in default_off preserves the real peer path
+01:19 +93: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in default_off preserves the real peer path
+01:20 +94: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: oversized APK response is stopped before writing beyond release size
+01:21 +95: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in old_node preserves the real peer path
+01:22 +96: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in old_node preserves the real peer path
+01:22 +97: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: health build is independent of the business offer threshold
+01:22 +98: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in unknown preserves the real peer path
+01:23 +99: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in unknown preserves the real peer path
+01:24 +100: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in unknown preserves the real peer path
+01:25 +101: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in unknown preserves the real peer path
+01:26 +102: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: rejected HTTP 200 transport is cancelled before requesting backup
+01:26 +103: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in legacy preserves the real peer path
+01:28 +104: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in legacy preserves the real peer path
+01:29 +105: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: temporary concurrent_download_limit preserves HTTPS prefix and resumes after waiting
+01:30 +106: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:31 +107: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:31 +108: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:32 +109: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:32 +110: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:32 +111: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:32 +112: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:33 +113: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:33 +114: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:33 +115: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:33 +116: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:33 +117: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:34 +118: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+01:34 +119: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: batch parser rejects duplicates, fractions, overflow and invalid indices
+01:34 +120: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:34 +121: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:35 +122: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:35 +123: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:36 +124: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:36 +125: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+01:38 +126: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: native upload backpressure retains one fixed three second drain budget
+01:40 +127: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:40 +128: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:41 +129: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:41 +130: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:42 +131: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:42 +132: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:43 +133: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+01:44 +134: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: diagnostics contain no tokens, SDP, addresses or identifiers
+01:44 +135: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial starts four offers before any answer
+01:44 +136: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial starts four offers before any answer
+01:44 +137: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial starts four offers before any answer
+01:45 +138: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial starts four offers before any answer
+01:47 +139: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: negotiated upload window accepts refill at piece-end without interleaving
+01:48 +140: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for default policy
+01:49 +141: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting reports payload and retransmission cumulatively
+01:49 +142: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for unnegotiated policy
+01:50 +143: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for unnegotiated policy
+01:50 +144: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for unnegotiated policy
+01:51 +145: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting excludes rejected native payload sends
+01:51 +146: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial cancellation owns all pending native factories
+01:51 +147: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial cancellation owns all pending native factories
+01:52 +148: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial cancellation owns all pending native factories
+01:52 +149: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting retains the same receiver total across RTC reconnect
+01:53 +150: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer trial failure keeps native ownership and stops at four identities
+01:53 +151: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting bounds stalled reports and still retires credentials
+01:57 +152: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting bounds stalled reports and still retires credentials
+02:02 +153: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload accounting bounds stalled reports and still retires credentials
+02:02 +154: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby survives two hello-ready sources with zero body
+02:03 +155: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby survives two hello-ready sources with zero body
+02:03 +156: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby survives two hello-ready sources with zero body
+02:05 +157: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload file-read retirement joins actual IO before stop (false)
+02:07 +158: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby waits for real disposal before body admission
+02:08 +159: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: upload file-read retirement joins actual IO before stop (true)
+02:10 +160: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby cancellation during retirement admits no body
+02:10 +161: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: native lifetime stop joins dispose before outcome and leave
+02:10 +162: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby failed native disposal cannot grant admission
+02:11 +163: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: four-peer standby failed native disposal cannot grant admission
+02:14 +164: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: native lifetime stalled close cannot prevent bounded disposal
+02:14 +165: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:14 +166: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:18 +167: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:18 +168: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:19 +169: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:19 +170: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:19 +171: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:19 +172: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:19 +173: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:21 +174: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:21 +175: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:21 +176: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+02:21 +177: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart: server may revoke sharing without disabling reception on Wi-Fi
+02:22 +178: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:26 +179: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:27 +180: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:27 +181: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:27 +182: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:27 +183: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:28 +184: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:29 +185: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:29 +186: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:29 +187: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:29 +188: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:29 +189: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:30 +190: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +191: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +192: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +193: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +194: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +195: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:32 +196: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+02:33 +197: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +198: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +199: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +200: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +201: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +202: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +203: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +204: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +205: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +206: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:35 +207: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:37 +208: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:37 +209: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:39 +210: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:40 +211: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:40 +212: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:41 +213: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:43 +214: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:43 +215: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:43 +216: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +217: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +218: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +219: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +220: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +221: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +222: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +223: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+02:46 +224: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +225: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +226: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +227: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +228: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +229: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +230: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +231: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +232: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +233: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +234: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:48 +234: ${SOURCE}/sdk/ring_download_sdk/test/native_probe_evidence_test.dart: actual Dart encoded cache fixture is consumable by the strict reader
+P8P_DART_EVIDENCE_FIXTURE {"version":1,"phases":[{"phase":"main_started","elapsed_ms":0},{"phase":"sharing_finish_received","elapsed_ms":1000},{"phase":"progress_subscription_cancel_begin","elapsed_ms":2000},{"phase":"progress_subscription_cancel_end","elapsed_ms":3000},{"phase":"sdk_dispose_begin","elapsed_ms":4000},{"phase":"sdk_dispose_end","elapsed_ms":5000},{"phase":"probe_storage_delete_begin","elapsed_ms":6000},{"phase":"probe_storage_delete_end","elapsed_ms":7000},{"phase":"final_native_owners_begin","elapsed_ms":8000},{"phase":"final_native_owners_end","elapsed_ms":9000},{"phase":"disposed_marker_queued","elapsed_ms":10000}],"native":{"queries":3,"initial":{"query":1,"elapsed_ms":5,"counts":{"peerConnections":0,"dataChannels":0,"channelObservers":0}},"final":{"query":3,"elapsed_ms":8500,"counts":{"peerConnections":0,"dataChannels":0,"channelObservers":0}},"positive_one":{"query":2,"elapsed_ms":200,"counts":{"peerConnections":1,"dataChannels":1,"channelObservers":1}},"positive_two":null},"lifecycle":[{"state":"paused","elapsed_ms":300},{"state":"resumed","elapsed_ms":700}],"buffers":{"queries_before_pause":1,"peak_bytes_before_pause":300000},"overlap":{"start":null,"end":null}}
+P8P_DART_TRANSPORT_FIXTURE P8P_NATIVE_EVIDENCE_GZIP H4sIAAAAAAAACq2UQW7bMBBF7zJrLqS4aVJtc4AeICgIihrZA9NDhUM6MAzdPaDYtLEoBCnQnUTN/4+c+eIVzhiEPEPXKpgORlCge76WR+jgZIi1RBMiDqAAnZkEB30S6JpZ/a2TgwnEez0Skxx0QIt0riRt09yopuD3AUW0pF5soCmSZ20NW3S6xz3xyuDuXwyQ1/zdSi7DUQ8kkxfcxH37pL52v68316OW6IPZox7QYdzGfP+KsOY9rGQjsXGaTaQzav/KGGQT9/gFXU37sVL97sOgTyYcMeiXhGlz4M38S0Fxh+4KLwkD5ZTtFBBTJOPely9LCm9aqsD6xFFyyYQYnjwz2jzlnEAFg4nm6WCY0ZUFW15+9oIhZzvndFbljB84u1VL7pvmf6EmL1RayfiBeFcl+VNguwa2W8D2BhhfPXScnJsVOBrRXqzD5XeWaOKSLJOkGtKuDPa9JqCkU1X0UObYp3FcyH8GqXscfUC9WJdrBM1R95dYfcu/X2aBP2NwZsouy91Sdq0gp64cYH4DjysqMpoEAAA=
+02:48 +235: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:51 +236: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:51 +237: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:52 +238: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:53 +239: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:55 +240: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:55 +241: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:57 +242: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:59 +243: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+02:59 +244: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: a cold lookahead prefix window ends with deadline
+03:00 +245: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during admitted source retirement starts no replacement
+03:02 +246: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during admitted source retirement starts no replacement
+03:04 +247: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during admitted source retirement starts no replacement
+03:05 +248: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: remaining queue estimate handles oversized progress
+03:06 +249: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:08 +250: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:09 +251: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:09 +252: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:11 +253: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:11 +254: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:12 +255: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:13 +256: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:14 +257: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:15 +258: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:16 +259: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:17 +260: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:18 +261: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:19 +262: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+03:20 +263: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: a prefix that stops progressing is still rescued before expiry
+03:21 +264: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P fills a retired slot while another candidate is still negotiating
+03:21 +265: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P fills a retired slot while another candidate is still negotiating
+03:22 +266: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P fills a retired slot while another candidate is still negotiating
+03:23 +267: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P fills a retired slot while another candidate is still negotiating
+03:24 +268: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: startup probes share reservations and transfer into the running scheduler
+03:24 +269: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+03:24 +270: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+03:25 +271: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+03:27 +272: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+03:29 +273: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+03:30 +274: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: proven RTC prefix rescue waits for physical stop and preserves siblings: repeat
+03:31 +275: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement without a verified handoff retains the startup deadline
+03:34 +276: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replacement without a verified handoff retains the startup deadline
+03:34 +277: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: full-slot rescue snapshot preserves ownership with throwing logger=false
+03:35 +278: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation retires a background replacement awaiting its handshake
+03:37 +279: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation retires a background replacement awaiting its handshake
+03:37 +280: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: slow cold prefix is rescued before expiry and is not refilled
+03:39 +281: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces two failed candidates and verifies the full file
+03:41 +282: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces two failed candidates and verifies the full file
+03:41 +283: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: four origins share work concurrently and assemble one verified file
+03:43 +284: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P does not replace candidates without server capability
+03:44 +285: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: slow tail hedges only within the total duplicate and slot budget
+03:44 +286: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+03:44 +287: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+03:45 +288: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+03:46 +289: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+03:47 +290: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+03:47 +291: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: HTTP completion after ledger expiry does not retire its live source
+03:47 +292: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:48 +293: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:48 +294: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:49 +295: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:49 +296: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:50 +297: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:50 +298: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+03:50 +299: ${SOURCE}/sdk/ring_download_sdk/test/p8p_coordinator_test.dart: task close during failed source retirement cannot reopen admission
+03:51 +300: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:51 +301: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:51 +302: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +303: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +304: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +305: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +306: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +307: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +308: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +309: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +310: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +311: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +312: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +313: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +314: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +315: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +316: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +317: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +318: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:53 +319: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+03:54 +320: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P replaces failed handshake candidates after actual disposal
+03:57 +321: ${SOURCE}/sdk/ring_download_sdk/test/p8p_lifecycle_file_io_test.dart: piece read holds an actual regular-file owner across retirement
+03:58 +322: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P keeps failed native owners until actual disposal before replacement
+04:00 +323: ${SOURCE}/sdk/ring_download_sdk/test/p8p_lifecycle_file_io_test.dart: write has real persisted bytes and keeps its handle until return
+04:01 +324: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P candidate attempt budget stops after four failed identities
+04:02 +325: ${SOURCE}/sdk/ring_download_sdk/test/p8p_lifecycle_file_io_test.dart: premature close is observed, never hidden by a helper close wait
+04:03 +326: ${SOURCE}/sdk/ring_download_sdk/test/p8p_lifecycle_file_io_test.dart: premature close is observed, never hidden by a helper close wait
+04:04 +327: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:04 +328: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:04 +329: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:04 +330: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:06 +331: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:06 +332: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:08 +333: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:08 +334: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:08 +335: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:09 +336: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:09 +337: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:09 +338: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:10 +339: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+04:10 +340: ${SOURCE}/sdk/ring_download_sdk/test/p8p_ordered_writer_test.dart: disk failure fences future arrivals and reports cleanup failure
+04:10 +341: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during candidate retirement starts no replacement
+04:12 +342: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:12 +343: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:14 +344: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:15 +345: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:17 +346: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:17 +347: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:17 +348: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:17 +349: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:17 +350: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +351: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +352: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +353: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +354: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +355: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:18 +356: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +357: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +358: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +359: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +360: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +361: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +362: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +363: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +364: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +365: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +366: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +367: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +368: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +369: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +370: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +371: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +372: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +373: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +374: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:20 +375: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+04:22 +376: ${SOURCE}/sdk/ring_download_sdk/test/p8p_transfer_receiver_test.dart: hello and native enqueue traces do not claim payload delivery
+04:22 +377: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:22 +378: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:23 +379: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:23 +380: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:23 +381: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +382: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +383: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +384: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +385: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +386: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:24 +387: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:25 +388: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:28 +389: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:29 +390: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+04:29 +391: ${SOURCE}/sdk/ring_download_sdk/test/p8p_transfer_sender_test.dart: two queued leases preserve identities offsets and the full SHA
+04:29 +392: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:29 +393: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:29 +394: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:29 +395: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:30 +396: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:30 +397: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:31 +398: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +399: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +400: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +401: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +402: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +403: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +404: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +405: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +406: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +407: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +408: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +409: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +410: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +411: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +412: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +413: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +414: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +415: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +416: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +417: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +418: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +419: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +420: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +421: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +422: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +423: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +424: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +425: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +426: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:33 +427: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:37 +428: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:38 +429: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:39 +430: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:40 +431: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:42 +432: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:42 +433: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:42 +434: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:42 +435: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:42 +436: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:43 +437: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:43 +438: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:43 +439: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:43 +440: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:43 +441: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+04:44 +442: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:46 +443: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:46 +444: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:46 +445: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:46 +446: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:46 +447: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:48 +448: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:48 +449: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +450: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +451: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +452: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +453: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +454: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +455: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +456: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +457: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +458: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +459: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +460: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +461: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +462: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:49 +463: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +464: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +465: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +466: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +467: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +468: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:51 +469: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +470: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +471: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +472: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +473: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +474: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +475: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +476: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +477: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +478: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +479: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +480: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +481: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +482: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +483: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +484: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +485: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:52 +486: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:53 +487: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:53 +488: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:53 +489: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:53 +490: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:55 +491: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:55 +492: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:55 +493: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +494: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +495: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +496: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +497: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +498: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +499: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +500: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +501: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +502: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +503: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +504: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +505: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +506: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +507: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +508: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +509: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +510: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +511: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +512: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +513: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +514: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +515: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +516: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +517: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +518: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +519: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +520: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+04:59 +521: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+05:00 +522: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +523: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +524: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +525: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +526: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +527: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +528: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +529: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +530: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +531: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +532: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +533: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:02 +534: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +535: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +536: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +537: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +538: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +539: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:04 +540: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:05 +541: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:05 +542: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +543: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +544: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +545: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +546: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +547: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +548: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +549: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +550: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +551: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+05:07 +552: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P rejects corrupt cached data after the initial import window
+05:12 +553: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation while importing a later cached piece leaves the verified prefix
+05:17 +554: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P completed multisource download preserves foreground user sharing
+05:22 +555: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P rejected peer generation is not reopened by legacy fallback
+05:24 +556: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P closed probe cannot recreate the same peer generation
+05:27 +557: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P failed peer does not block a fresh registration or live channel reuse
+05:32 +558: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry overlaps local and server close before fresh identity
+05:37 +559: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a seed owner after failed disposal
+05:39 +560: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: pending
+05:41 +561: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: wrong_identity
+05:44 +562: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: unavailable
+05:47 +563: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: old_server
+05:49 +564: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: unknown_version
+05:52 +565: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry is bounded to two offers when both ICE attempts fail
+05:54 +566: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry cannot restart after task cancellation while awaiting ACK
+05:56 +567: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry polls pending closure once then uses its final ACK
+05:59 +568: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry shares the original deadline while ICE never opens
+06:03 +569: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed channel deadline preserves budget reason before delayed task timers
+06:08 +570: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry discards a late first Offer response after the fresh transfer
+06:15 +571: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a progressing HTTP bootstrap: recovered
+06:19 +572: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a progressing HTTP bootstrap: unavailable
+06:23 +573: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry requires an explicit supported integer capability
+06:24 +574: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery control-outage
+06:26 +575: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery range-truncated
+06:29 +576: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery node-and-range-loss
+06:33 +577: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery cancel
+06:35 +578: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: engine lifetime waits for completed receive and final traffic before HTTP close
+06:36 +579: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: engine lifetime cancels active receiving while retaining its outcome owner
+06:36 +580: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: engine lifetime bounded final traffic failure cannot strand disposal
+06:43 +581: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback external COS requires no hosted metadata or control
+06:43 +582: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P loopback concurrent task cancellation leaves another download running
+06:48 +583: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P startup uses a later fast source before the first probe times out
+06:56 +584: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P startup cancellation closes every concurrent probe before handoff
+06:59 +585: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine resumes its verified prefix after cancellation
+07:06 +586: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine does not issue a full hash receipt after disk mutation
+07:08 +587: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine divides verified pieces between HTTPS and RTC peer=false
+07:13 +588: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine divides verified pieces between HTTPS and RTC peer=true
+07:19 +589: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine continues via HTTP after a corrupt RTC source
+07:24 +590: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P engine continues via HTTP after a close RTC source
+07:30 +591: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P diagnostics throwing during source failure cannot block HTTPS or disposal
+07:34 +592: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P new service with legacy user node keeps legacy transfer available
+07:40 +593: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract normal
+07:45 +594: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract cellular
+07:51 +595: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract range-mismatch
+07:55 +596: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract etag-mismatch
+07:58 +597: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract corrupt
+08:02 +598: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract oversized
+08:06 +599: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract truncated
+08:11 +600: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract ignored-range
+08:15 +601: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract redirect-cos
+08:19 +602: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-once
+08:25 +603: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-parallel
+08:31 +604: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-fallback
+08:37 +605: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-repeated
+08:45 +606: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-foreign
+08:52 +607: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-quota
+08:59 +608: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-long
+09:05 +609: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-cancel
+09:07 +610: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-external
+09:14 +611: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract cancel
+09:15 +612: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=false sender=false
+09:18 +613: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=false sender=true
+09:21 +614: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=true sender=false
+09:23 +615: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=true sender=true
+09:25 +616: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=false sender=false
+09:27 +617: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=false sender=true
+09:30 +618: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=true sender=false
+09:32 +619: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=true sender=true
+09:34 +620: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: SDK consent false receives data but never advertises upload availability
+09:34 +621: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace late stays within ownership and budget
+09:37 +622: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace absent stays within ownership and budget
+09:39 +623: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace hard-limit stays within ownership and budget
+09:40 +624: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace cancel stays within ownership and budget
+09:42 +625: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot counts is bounded and omits private fields
+09:45 +626: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot missing is bounded and omits private fields
+09:47 +627: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot invalid is bounded and omits private fields
+09:49 +628: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot timeout is bounded and omits private fields
+09:52 +629: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot truncated is bounded and omits private fields
+09:55 +630: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: shared channel deadline opt-in=false preserves legacy timeout
+09:55 +631: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: shared channel deadline opt-in=true preserves legacy timeout
+09:56 +632: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: negotiating poll is opt-in fast and never overlaps a slow response
+09:57 +633: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: shared channel can open after 10 seconds within original 15 second budget
+10:10 +634: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: shared channel wait never extends original startup deadline
+10:10 +635: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: invalid optional startup policy cannot extend budgets or enable fast polls
+10:10 +636: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: fast candidates can arrive before a slow Offer acknowledgement
+10:11 +637: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: full-hash receipt is issued only after the closed file passes SHA
+10:11 +638: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: post-piece disk corruption cannot issue a full-hash receipt
+10:11 +639: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: first verified seed wins immediately even while users are connecting
+10:11 +640: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: silent users never delay a ready verified seed
+10:11 +641: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: negotiated user pipeline verifies the full file with one-piece replenishment
+10:15 +642: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: cancel before any verified source closes every parallel connection
+10:15 +643: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault no-answer keeps HTTPS advancing and verifies the full file
+10:18 +644: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault ice-stall keeps HTTPS advancing and verifies the full file
+10:21 +645: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault no-data keeps HTTPS advancing and verifies the full file
+10:23 +646: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault wrong-probe keeps HTTPS advancing and verifies the full file
+10:26 +647: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault closed-after-takeover keeps HTTPS advancing and verifies the full file
+10:29 +648: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: hybrid fault corrupt-after-takeover keeps HTTPS advancing and verifies the full file
+10:32 +649: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-1 preserves integrity and accounting
+10:34 +650: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed preserves integrity and accounting
+10:35 +651: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-2 preserves integrity and accounting
+10:36 +652: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed-repeat-2 preserves integrity and accounting
+10:37 +653: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-3 preserves integrity and accounting
+10:38 +654: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed-repeat-3 preserves integrity and accounting
+10:40 +655: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start p2p-fails preserves integrity and accounting
+10:43 +656: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-finishes-first preserves integrity and accounting
+10:44 +657: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-full-corrupt preserves integrity and accounting
+10:47 +658: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-full-truncated preserves integrity and accounting
+10:49 +659: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start cancel-after-https-body preserves integrity and accounting
+10:49 +660: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start multi-prefix preserves integrity and accounting
+10:51 +661: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start partial-handoff preserves integrity and accounting
+10:52 +662: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start p2p-fails-after-handoff preserves integrity and accounting
+10:54 +663: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-body-error preserves integrity and accounting
+10:56 +664: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start resume-partial preserves integrity and accounting
+10:57 +665: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start seed-handoff preserves integrity and accounting
+10:59 +666: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start range-ignored preserves integrity and accounting
+10:59 +667: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-partial preserves integrity and accounting
+11:01 +668: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-full preserves integrity and accounting
+11:02 +669: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-external preserves integrity and accounting
+11:03 +670: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-loop preserves integrity and accounting
+11:04 +671: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-unsafe preserves integrity and accounting
+11:05 +672: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-range-mismatch preserves integrity and accounting
+11:06 +673: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-etag-mismatch preserves integrity and accounting
+11:08 +674: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start corrupt-prefix preserves integrity and accounting
+11:09 +675: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-slow preserves integrity and accounting
+11:11 +676: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-stalls preserves integrity and accounting
+11:13 +677: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start cancel preserves integrity and accounting
+11:13 +678: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-user preserves integrity and accounting
+11:16 +679: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-seed preserves integrity and accounting
+11:18 +680: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-parallel preserves integrity and accounting
+11:20 +681: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-silent preserves integrity and accounting
+11:25 +682: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-http-first preserves integrity and accounting
+11:26 +683: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-cancel preserves integrity and accounting
+11:27 +684: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-late-seed preserves integrity and accounting
+11:38 +685: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-corrupt-http preserves integrity and accounting
+11:40 +686: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-near-complete preserves integrity and accounting
+11:44 +687: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users preserves integrity and accounting
+11:47 +688: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users-race preserves integrity and accounting
+11:49 +689: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users-seed preserves integrity and accounting
+11:52 +690: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-answer-grace preserves integrity and accounting
+11:58 +691: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-late-user preserves integrity and accounting
+12:08 +692: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: legacy candidates are serialized and keep end marker last
+12:09 +693: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: fast signaling cancellation starts no queued candidates or end marker
+12:09 +694: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: seed starts immediately while user discovery is stalled
+12:09 +695: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_queue_full retries ordered batch peer=false
+12:09 +696: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_processing_timeout retries ordered batch peer=false
+12:09 +697: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_queue_full retries ordered batch peer=true
+12:09 +698: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_processing_timeout retries ordered batch peer=true
+12:10 +699: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for legacy
+12:10 +700: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for invalid
+12:10 +701: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for offer_limit
+12:10 +702: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for persistent
+12:10 +703: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for cancel
+12:10 +704: ${SOURCE}/sdk/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart: batch candidates preserve order, bound payloads and flush EOC last
+12:11 +705: All tests passed!

@@ -1,0 +1,150 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ring_download_sdk/compat.dart';
+import 'package:ring_download_sdk/src/p8p/diagnostics.dart';
+
+void main() {
+  test(
+    'negotiated reconnect events retain their closed diagnostic vocabulary',
+    () {
+      for (final code in [
+        'peer_reconnect_releasing',
+        'peer_reconnect_started',
+        'peer_reconnect_unconfirmed',
+        'peer_close',
+      ]) {
+        expect(AppUpgradeP2PDiagnostic.safeCode(code), code);
+        expect(
+          AppUpgradeP2PDiagnostic(
+            stage: 'attempt',
+            code: code,
+          ).toJson()['code'],
+          code,
+        );
+      }
+      expect(
+        AppUpgradeP2PDiagnostic.safeCode('private-session-token'),
+        'unknown_error',
+      );
+    },
+  );
+  test(
+    'all source stop reasons survive JSON without identities or exception text',
+    () {
+      for (final reason in P8PDiagnosticCode.values) {
+        final event = P8PSourceDiagnostic(
+          reason,
+          alias: 'private-session-token',
+          actualBytes: -1,
+          expectedBytes: 1 << 30,
+        );
+        expect(event.alias, isNull);
+        final json = AppUpgradeP2PDiagnostic(
+          stage: 'transfer',
+          code: reason.code,
+          actualBytes: event.actualBytes,
+          expectedBytes: event.expectedBytes,
+        ).toJson();
+        expect(json['code'], reason.code);
+        expect(json['actual_bytes'], 0);
+        expect(json['expected_bytes'], 1048576);
+        expect(json.toString(), isNot(contains('private-session-token')));
+      }
+    },
+  );
+  test('each fixed source profile is a small complete JSON record', () {
+    for (final alias in ['peer1', 'peer2', 'seed', 'https']) {
+      final event = AppUpgradeP2PDiagnostic(
+        stage: 'performance',
+        code: 'source_profile',
+        source: alias.startsWith('peer') ? 'peer' : alias,
+        attempt: alias == 'https' ? null : alias,
+        appVersion: 'a' * 40,
+        elapsedMs: 604800000,
+        metrics: {
+          for (final key in [
+            'requests',
+            'verified_bytes',
+            'busy_us',
+            'cancelled',
+            'failures',
+          ])
+            'source_${alias}_$key': 1 << 60,
+        },
+      ).toJson();
+      final encoded = jsonEncode(event);
+      expect(utf8.encode('[AppUpgradeP2P] $encoded').length, lessThan(800));
+      expect(event['code'], 'source_profile');
+      expect((jsonDecode(encoded)['metrics'] as Map).length, 5);
+    }
+  });
+
+  test('fixed per-source metrics cross the closed diagnostic boundary', () {
+    final input = <String, int>{
+      for (final source in ['peer1', 'peer2', 'seed', 'https'])
+        for (final metric in [
+          'requests',
+          'verified_bytes',
+          'busy_us',
+          'cancelled',
+          'failures',
+        ])
+          'source_${source}_$metric': 7,
+      'source_private_token_requests': 7,
+      'source_peer1_private_metric': 7,
+      'source_peer1_url': 7,
+    };
+    final exported = AppUpgradeP2PDiagnostic(
+      stage: 'performance',
+      code: 'multisource_profile',
+      metrics: input,
+    ).toJson();
+    final metrics = exported['metrics'] as Map;
+    expect(metrics.length, 20);
+    expect(metrics['source_peer1_requests'], 7);
+    expect(
+      metrics.keys.any(
+        (key) =>
+            key.toString().contains('private') ||
+            key.toString().endsWith('_url'),
+      ),
+      false,
+    );
+  });
+  for (final code in const [
+    'upload_send_timeout',
+    'upload_queue_timeout',
+    'upload_buffer_query_timeout',
+    'upload_buffer_unavailable',
+    'upload_timeout',
+  ]) {
+    test('$code survives the actual diagnostic JSON boundary', () {
+      final exported = AppUpgradeP2PDiagnostic(
+        stage: 'sharing',
+        code: code,
+      ).toJson();
+      expect(exported['stage'], 'sharing');
+      expect(exported['code'], code);
+    });
+  }
+  test('untrusted values remain excluded by the closed vocabulary', () {
+    for (final code in const [
+      '192.168.1.99',
+      'https://private.example/apk?token=secret',
+      'session_0123456789abcdef',
+      'private-upload-path',
+      'upload_timeout_secret',
+      '',
+    ]) {
+      final exported = AppUpgradeP2PDiagnostic(
+        stage: 'sharing',
+        code: code,
+      ).toJson();
+      expect(exported['code'], 'unknown_error');
+      if (code.isNotEmpty) {
+        expect(exported.toString(), isNot(contains(code)));
+      }
+    }
+  });
+}

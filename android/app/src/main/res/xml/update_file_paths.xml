@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="listen_report_share" path="share_reports/" />
+    <cache-path name="diagnostic_reports" path="diagnostic_reports/" />
+    <cache-path
+        name="app_updates"
+        path="app_updates/" />
+    <files-path
+        name="persistent_app_updates"
+        path="app_updates/" />
+</paths>

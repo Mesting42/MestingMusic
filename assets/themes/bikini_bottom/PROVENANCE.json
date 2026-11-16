@@ -1,0 +1,35 @@
+{
+  "created": "2026-11-13",
+  "type": "generated-raster-artwork",
+  "characters": "User-approved three-character, four-frame atlas; bundled unchanged.",
+  "scenes": "Generated two-column, three-row sea-scene atlas.",
+  "models": false,
+  "networkDownload": false,
+  "files": {
+    "characters.png": {
+      "bytes": 1907144,
+      "sha256": "4a1613e967c32d773f29ca7c1b9cdf6ccf2d0ab597e55b9792372891513ee84a",
+      "width": 1448,
+      "height": 1086,
+      "columns": 4,
+      "rows": 3
+    },
+    "scenes.png": {
+      "bytes": 1830518,
+      "sha256": "13a31253618cb36996b0602e131523d0dd6139f9e53025e87aa571a5db9285b3",
+      "width": 1448,
+      "height": 1086,
+      "columns": 2,
+      "rows": 3
+    },
+    "shore-poses.png": {
+      "bytes": 2015585,
+      "sha256": "e0dabdc8603b9aad7c4ef51115f72579777eba72afd03d935328729fa41eb0ea",
+      "width": 2172,
+      "height": 724,
+      "columns": 3,
+      "rows": 1
+    }
+  },
+  "shorePoses": "ImageGen transparent full-body sprite atlas: reclining Patrick, SpongeBob playing ukulele, cheering Patrick."
+}

@@ -1,0 +1,202 @@
+import 'package:flutter/cupertino.dart';
+import '../../themes/theme_pack/theme_pack.dart';
+import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import '../../themes/beta_appearance.dart';
+import '../../../shared/widgets/beta_glass_rendering.dart';
+import '../../../shared/layout/adaptive_layout.dart';
+
+/// Composition and optical values from liquid_glass_widgets' official
+/// example/lib/apple_music/apple_music_demo.dart (MIT). Keep these centralized:
+/// the package owns the spring, press/drag physics and accessory morphing.
+LiquidGlassSettings betaMusicPillGlass(
+  BuildContext context,
+) => BetaGlassRendering.tune(
+  context,
+  LiquidGlassSettings(
+    glassColor: hasBikiniTheme(context)
+        ? Theme.of(
+            context,
+          ).colorScheme.surfaceContainerLow.withValues(alpha: .96)
+        : Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xCC1C1C1E)
+        : const Color(0x80F2F2F7),
+    thickness: 30,
+    blur: 2,
+    lightIntensity: Theme.of(context).brightness == Brightness.dark ? .18 : .28,
+    chromaticAberration: .01,
+    saturation: 1.2,
+    fresnelStrength: Theme.of(context).brightness == Brightness.dark ? 0 : .2,
+  ),
+);
+
+const betaMusicRoutes = [
+  '/music/recommend',
+  '/music',
+  '/music/library',
+  '/profile',
+];
+const betaMusicTabs = [
+  GlassTab(
+    label: '发现',
+    icon: Icon(CupertinoIcons.compass),
+    activeIcon: Icon(CupertinoIcons.compass_fill),
+  ),
+  GlassTab(
+    label: '功能',
+    icon: Icon(CupertinoIcons.square_grid_2x2),
+    activeIcon: Icon(CupertinoIcons.square_grid_2x2_fill),
+  ),
+  GlassTab(
+    label: '音乐库',
+    icon: Icon(CupertinoIcons.music_albums),
+    activeIcon: Icon(CupertinoIcons.music_albums_fill),
+  ),
+  GlassTab(
+    label: '我的',
+    icon: Icon(CupertinoIcons.person),
+    activeIcon: Icon(CupertinoIcons.person_fill),
+  ),
+];
+
+const qishuiMusicTabs = [
+  GlassTab(
+    label: '发现',
+    icon: Icon(CupertinoIcons.compass),
+    activeIcon: Icon(CupertinoIcons.compass_fill),
+  ),
+  GlassTab(
+    label: '音乐',
+    icon: Icon(CupertinoIcons.music_note_2),
+    activeIcon: Icon(CupertinoIcons.music_note_2),
+  ),
+  GlassTab(
+    label: '我的',
+    icon: Icon(CupertinoIcons.person),
+    activeIcon: Icon(CupertinoIcons.person_fill),
+  ),
+];
+
+/// Visual destinations are distinct from the four stable retained branches.
+/// This mapping is shared with tests so Mine can never select library by index.
+int qishuiVisualTab(int branch) => branch >= 2 ? 2 : branch;
+int qishuiBranchTab(int visual) => visual == 2 ? 3 : visual;
+
+class BetaMusicBottomBar extends StatelessWidget {
+  const BetaMusicBottomBar({
+    required this.selectedIndex,
+    required this.onTabSelected,
+    required this.searchConfig,
+    this.isSearchActive = false,
+    this.inline = false,
+    this.accessory,
+    this.accessoryEnabled = true,
+    this.soda = false,
+    super.key,
+  });
+  final int selectedIndex;
+  final ValueChanged<int> onTabSelected;
+  final GlassSearchBarConfig searchConfig;
+  final bool isSearchActive, inline, accessoryEnabled;
+  final bool soda;
+  final Widget? accessory;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bikini = hasBikiniTheme(context);
+    final foreground = theme.colorScheme.onSurface;
+    final scaled = (MediaQuery.textScalerOf(context).scale(24) - 24).clamp(
+      0.0,
+      28.0,
+    );
+    final bar = GlassTabBar.searchable(
+      key: const ValueKey('beta6-official-music-bar'),
+      tabs: soda ? qishuiMusicTabs : betaMusicTabs,
+      selectedIndex: soda ? qishuiVisualTab(selectedIndex) : selectedIndex,
+      onTabSelected: soda
+          ? (index) => onTabSelected(qishuiBranchTab(index))
+          : onTabSelected,
+      isSearchActive: isSearchActive,
+      // At narrow widths the two transport buttons already consume most of
+      // an inline accessory. Keep the shared glass capsule expanded so large
+      // text never squeezes its controls out of the available row.
+      bottomAccessoryPlacement:
+          inline &&
+              MediaQuery.sizeOf(context).width >= 360 &&
+              MediaQuery.textScalerOf(context).scale(12) <= 18
+          ? GlassTabBarAccessoryPlacement.inline
+          : GlassTabBarAccessoryPlacement.expanded,
+      bottomAccessory: accessory,
+      bottomAccessoryEnabled: accessoryEnabled,
+      bottomAccessoryHeight: 50 + scaled,
+      barHeight: 64 + scaled,
+      searchBarHeight: 50 + scaled,
+      horizontalPadding: 20,
+      verticalPadding: 16,
+      spacing: 8,
+      selectedIconColor: bikini
+          ? theme.colorScheme.onPrimaryContainer
+          : BetaAppearance.navigation(Theme.of(context).brightness),
+      selectedLabelColor: bikini
+          ? theme.colorScheme.onPrimaryContainer
+          : BetaAppearance.navigationLabel(Theme.of(context).brightness),
+      unselectedIconColor: foreground.withValues(alpha: .9),
+      unselectedLabelColor: foreground.withValues(alpha: .9),
+      // Keep the selected lens neutral and translucent; a heavy inverse tint
+      // behind the caption erases red-on-glass contrast in both appearances.
+      indicatorColor: bikini
+          ? theme.colorScheme.primaryContainer
+          : theme.brightness == Brightness.dark
+          ? const Color(0x0DFFFFFF)
+          : const Color(0x33FFFFFF),
+      labelFontSize: 10,
+      iconSize: 28,
+      iconLabelSpacing: 0,
+      quality: BetaGlassRendering.chromeOf(context),
+      interactionBehavior: GlassInteractionBehavior.full,
+      // Scroll-bottom whitening can flatten a compact pill's optical body.
+      // Readability comes from the shared material, not a scroll-time white veil.
+      whitenAtBottom: false,
+      settings: BetaGlassRendering.tune(
+        context,
+        LiquidGlassSettings(
+          glassColor: bikini
+              ? theme.colorScheme.surfaceContainerLow.withValues(alpha: .96)
+              : theme.brightness == Brightness.dark
+              ? const Color(0xAA1C1C1E)
+              : const Color(0x80F2F2F7),
+          thickness: 30,
+          blur: 2,
+          chromaticAberration: .01,
+          lightAngle: GlassDefaults.lightAngle,
+          lightIntensity: Theme.of(context).brightness == Brightness.dark
+              ? .2
+              : .28,
+          ambientStrength: 0,
+          refractiveIndex: 1.2,
+          fresnelStrength: Theme.of(context).brightness == Brightness.dark
+              ? 0
+              : .2,
+          saturation: 1.2,
+          specularSharpness: GlassSpecularSharpness.medium,
+        ),
+      ),
+      searchConfig: searchConfig,
+    );
+    if (!mestingIsTabletWindow(MediaQuery.sizeOf(context))) return bar;
+    // A generous tablet ceiling keeps all destinations, search and the mini
+    // player together without stretching their gaps across a landscape screen.
+    // Local layout constraints still win in split windows; phone geometry is
+    // unchanged. The library sees the real bounded width for drag/hit testing.
+    return Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        key: const ValueKey('mesting-tablet-navigation-frame'),
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: bar,
+      ),
+    );
+  }
+}
