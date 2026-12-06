@@ -12,6 +12,7 @@ body:
     attributes:
       label: 客户端
       options:
+        - 未确定
         - Android
         - Windows 安装版
         - Windows 便携版
@@ -38,12 +39,13 @@ body:
     attributes:
       label: 音乐平台
       options:
+        - 未确定
         - 网易云音乐
         - 酷狗音乐
         - 汽水音乐
         - 本地音乐
         - 多个平台
-        - 与平台无关或无法判断
+        - 与平台无关
     validations:
       required: true
   - type: textarea

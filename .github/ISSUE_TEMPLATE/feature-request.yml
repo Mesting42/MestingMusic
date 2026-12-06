@@ -10,11 +10,11 @@ body:
     attributes:
       label: 适用客户端
       options:
+        - 未确定
         - Android
         - Windows
         - Android 与 Windows
         - 仓库文档或发布页
-        - 未确定
     validations:
       required: true
   - type: textarea
