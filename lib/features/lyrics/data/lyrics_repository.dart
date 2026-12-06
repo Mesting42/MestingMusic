@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/lrc_parser.dart';
 import '../domain/lyrics_document.dart';
+import 'downloaded_lyrics_store.dart';
 
 typedef LyricsJsonRequest =
     Future<Map<String, dynamic>> Function(
@@ -47,13 +48,28 @@ class LyricsRepository {
     }
     final cached = _cache[assetPath];
     if (cached != null) return cached;
-    final uri = Uri.tryParse(assetPath);
-    final source = uri?.scheme == 'mesting-lyrics'
-        ? await _loadRemoteLyrics(uri!)
-        : await rootBundle.loadString(assetPath);
+    final source = await loadText(assetPath);
     final document = _parser.parse(source);
     _cache[assetPath] = document;
     return document;
+  }
+
+  Future<String> loadText(String locator) async {
+    if (locator.trim().isEmpty) return '';
+    final uri = Uri.tryParse(locator);
+    if (uri?.scheme == DownloadedLyricsStore.scheme) {
+      final audio = uri!.queryParameters['audio'];
+      final saved = audio == null
+          ? null
+          : await const DownloadedLyricsStore().read(audio);
+      if (saved != null) return saved;
+      locator = uri.queryParameters['fallback'] ?? '';
+    }
+    if (locator.trim().isEmpty) return '';
+    final fallback = Uri.tryParse(locator);
+    return fallback?.scheme == 'mesting-lyrics'
+        ? _loadRemoteLyrics(fallback!)
+        : rootBundle.loadString(locator);
   }
 
   Future<String> _loadRemoteLyrics(Uri locator) {
@@ -216,6 +232,10 @@ class LyricsRepository {
       payload = await _neteaseRequest('/lyric', {'id': songId});
       lrc = _asMap(payload['lrc']);
       source = lrc?['lyric']?.toString() ?? '';
+    }
+    final wordTiming = _asMap(payload['yrc'])?['lyric']?.toString().trim();
+    if (wordTiming != null && wordTiming.isNotEmpty) {
+      source = '$source\n$wordTiming';
     }
     if (source.trim().isEmpty) {
       throw const LyricsUnavailableException('网易云暂未提供这首歌的歌词');

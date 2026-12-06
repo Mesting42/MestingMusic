@@ -10,13 +10,26 @@ import android.os.Handler
 import android.os.Looper
 import com.ryanheise.just_audio.MestingAudioOutput
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 /** The app chooses its own music output. Android keeps Bluetooth connections
  * and global media routing; selecting 本机 never disconnects the headphones. */
 class MusicPlayerOutputRoutes(private val activity: Activity, private val changed: () -> Unit) {
+    private companion object {
+        val reads = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "MestingAudioRouteRead")
+        }
+    }
+
+    private data class RouteSnapshot(
+        val values: Map<String, Any>,
+        val missingPreference: AudioDeviceInfo?,
+    )
+
     private val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val main = Handler(Looper.getMainLooper())
     private val owner = "mesting-music"
+    private var disposed = false
     private var result: MethodChannel.Result? = null
     private var target: AudioDeviceInfo? = null
     private var previousPreference: AudioDeviceInfo? = null
@@ -55,24 +68,46 @@ class MusicPlayerOutputRoutes(private val activity: Activity, private val change
     private fun name(device: AudioDeviceInfo) = if (local(device)) "本机" else
         device.productName?.toString()?.takeIf { it.isNotBlank() } ?: "音频设备"
 
-    fun read(): Map<String, Any> {
-        val outputs = devices()
-        var preferred = MestingAudioOutput.preferredDevice(owner)
-        if (preferred != null && outputs.none { it.id == preferred!!.id }) {
-            // Unplugged outputs must not resurrect a saved routing preference.
-            MestingAudioOutput.requestDevice(owner, null)
-            preferred = null
+    /** Enumerating connected devices and the system route can block on Binder.
+     * Apply preference changes on the player looper after the read completes. */
+    fun query(reply: (Result<Map<String, Any>>) -> Unit) {
+        if (disposed) {
+            reply(Result.failure(IllegalStateException("Audio route bridge closed")))
+            return
         }
+        reads.execute {
+            val snapshot = runCatching { read() }
+            main.post {
+                if (disposed) {
+                    reply(Result.failure(IllegalStateException("Audio route bridge closed")))
+                    return@post
+                }
+                val missing = snapshot.getOrNull()?.missingPreference
+                // A read may finish after the listener picked a new output.
+                // Only retire the same disconnected request seen by this read.
+                if (missing != null && MestingAudioOutput.preferredDevice(owner) === missing) {
+                    MestingAudioOutput.requestDevice(owner, null)
+                }
+                reply(snapshot.map { it.values })
+            }
+        }
+    }
+
+    private fun read(): RouteSnapshot {
+        val outputs = devices()
+        val request = MestingAudioOutput.preferredDevice(owner)
+        val missing = request?.takeUnless { requested -> outputs.any { it.id == requested.id } }
+        val preferred = request.takeIf { missing == null }
         val actual = MestingAudioOutput.currentDevice(owner)?.let { routed -> outputs.find { it.id == routed.id } }
         // Before a track exists, show the OS default; a paused custom request
         // is explicitly marked pending instead of presented as successful audio.
-        val systemType = if (Build.VERSION.SDK_INT >= 30) runCatching {
+        val systemType = if (actual == null && Build.VERSION.SDK_INT >= 30) runCatching {
             MediaRouter2.getInstance(activity).systemController.selectedRoutes.firstOrNull()?.type
         }.getOrNull() else null
         val current = actual ?: outputs.find { it.type == systemType } ?: outputs.find(::local) ?: outputs.firstOrNull()
         val pending = preferred?.takeIf { actual?.id != it.id }
         val ordered = outputs.sortedBy { if (local(it)) 0 else 1 }
-        return mapOf(
+        val values = mapOf(
             "id" to (current?.let(::key) ?: ""),
             "name" to (current?.let(::name) ?: "本机"),
             "kind" to (if (current == null || local(current)) "phone" else if (headphones(current)) "headphones" else "speaker"),
@@ -83,6 +118,7 @@ class MusicPlayerOutputRoutes(private val activity: Activity, private val change
                 "kind" to (if (local(device)) "phone" else if (headphones(device)) "headphones" else "speaker"),
                 "selected" to (device.id == current?.id && pending?.id != device.id),
                 "selectable" to (device.id != actual?.id || pending != null)) })
+        return RouteSnapshot(values, missing)
     }
 
     fun transfer(id: String?, reply: MethodChannel.Result) {
@@ -107,5 +143,9 @@ class MusicPlayerOutputRoutes(private val activity: Activity, private val change
         reply.success(accepted)
     }
 
-    fun dispose() { finish(false); MestingAudioOutput.unobserve(owner) }
+    fun dispose() {
+        disposed = true
+        finish(false)
+        MestingAudioOutput.unobserve(owner)
+    }
 }

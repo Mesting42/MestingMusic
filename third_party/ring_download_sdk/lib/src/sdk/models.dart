@@ -44,6 +44,7 @@ class RingDownloadRequest {
     this.fileSize = 0,
     this.sha256 = '',
     this.androidVersionCode,
+    this.versionCode,
     this.backupUrl,
     this.etag = '',
   });
@@ -53,6 +54,10 @@ class RingDownloadRequest {
   final Uri? backupUrl;
   final int fileSize;
   final int? androidVersionCode;
+
+  /// Artifact build on platforms without Android's package identity.
+  final int? versionCode;
+  int? get artifactVersionCode => versionCode ?? androidVersionCode;
 
   static const hostedHosts = {'download.csnas.asia', 'download1.csnas.asia'};
   static const maxFileSize = 1024 * 1024 * 1024;
@@ -123,7 +128,12 @@ class RingDownloadRequest {
                 !hasExpectedSha256)) ||
         !secure(url) ||
         (backupUrl != null && !secure(backupUrl!)) ||
-        (androidVersionCode != null && androidVersionCode! <= 0)) {
+        (androidVersionCode != null && androidVersionCode! <= 0) ||
+        (versionCode != null &&
+            (versionCode! <= 0 || versionCode! > 0x7fffffff)) ||
+        (versionCode != null &&
+            androidVersionCode != null &&
+            versionCode != androidVersionCode)) {
       throw const RingDownloadException(RingDownloadError.invalidRequest);
     }
   }
@@ -238,7 +248,7 @@ class RingSdkStatus {
     required this.p2pEnabled,
     required this.sharingOptIn,
   });
-  static const sdkVersion = '1.2.2';
+  static const sdkVersion = '1.3.0';
   final String appId, platform, networkType;
   final bool p2pEnabled, sharingOptIn;
   Map<String, Object?> toJson() => {

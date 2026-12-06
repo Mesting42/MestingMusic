@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -43,6 +45,7 @@ class QishuiOfficialAudioCache {
     required String trackId,
     required Future<void> abort,
     required bool Function() current,
+    bool cachedOnly = false,
   }) async {
     if (ownerKey.isEmpty || trackId.isEmpty || !current()) {
       throw const QishuiException(
@@ -66,6 +69,59 @@ class QishuiOfficialAudioCache {
       throw const QishuiException(
         '汽水音频地址或大小无效',
         kind: QishuiFailureKind.format,
+      );
+    }
+    final root = Directory(
+      '${(await _temporaryDirectory()).path}/$directoryName',
+    );
+    // The media grant is fetched and validated on every resolve. Only an
+    // account-scoped fingerprint of the recording goes into the filename.
+    final fingerprint = media.encrypted
+        ? sha256
+              .convert(
+                utf8.encode(
+                  jsonEncode([
+                    ownerKey,
+                    trackId,
+                    uri.path,
+                    media.qualityCode,
+                    media.format,
+                    media.encryptionMethod,
+                    media.duration.inMilliseconds,
+                    media.bitrate,
+                    media.fileSize,
+                  ]),
+                ),
+              )
+              .toString()
+        : null;
+    if (fingerprint != null) {
+      for (final extension in ['m4a', 'flac']) {
+        final file = File('${root.path}/$fingerprint.$extension');
+        if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+          continue;
+        }
+        try {
+          await inspectFile(
+            file.path,
+            expectedDuration: media.duration,
+            channel: _channel,
+          );
+          if (current()) {
+            await file.setLastModified(DateTime.now());
+            _remember(file);
+            return file.absolute.path;
+          }
+        } on Object {
+          // Corrupt or expired bytes can be replaced by a fresh permissioned read.
+        }
+      }
+    }
+    if (cachedOnly) {
+      throw const QishuiException(
+        '加密音频将在点播后准备',
+        kind: QishuiFailureKind.operation,
       );
     }
     final cancelled = Completer<void>();
@@ -136,9 +192,6 @@ class QishuiOfficialAudioCache {
     try {
       await Future<void>.value();
       check();
-      final root = Directory(
-        '${(await _temporaryDirectory()).path}/$directoryName',
-      );
       await root.create(recursive: true);
       final used = await _removeExpiredFiles(root);
       reservation = 2 * (media.fileSize > 0 ? media.fileSize : maximumBytes);
@@ -251,9 +304,14 @@ class QishuiOfficialAudioCache {
       );
       check();
       record(MusicNetworkOutcome.success);
+      if (fingerprint != null) {
+        final extension = output.uri.pathSegments.last.split('.').last;
+        // Publication happens after decode and duration validation. The
+        // per-operation staging file is never reopened as a cache hit.
+        output = await output.rename('${root.path}/$fingerprint.$extension');
+      }
       published = true;
-      _recentPaths.add(output.absolute.path);
-      if (_recentPaths.length > 16) _recentPaths.removeAt(0);
+      _remember(output);
       return output.absolute.path;
     } on QishuiException catch (error) {
       record(switch (error.kind) {
@@ -313,7 +371,14 @@ class QishuiOfficialAudioCache {
     }
   }
 
-  /// Touch only this adapter's random files. Retain recent playback paths and
+  static void _remember(File file) {
+    final path = file.absolute.path;
+    _recentPaths.remove(path);
+    _recentPaths.add(path);
+    if (_recentPaths.length > 24) _recentPaths.removeAt(0);
+  }
+
+  /// Touch only files created by this adapter. Retain recent playback paths and
   /// every file newer than 24h; if no safe eviction exists, admission refuses
   /// extra space rather than deleting a file an active player may still use.
   static Future<int> _removeExpiredFiles(Directory root) async {
@@ -340,6 +405,14 @@ class QishuiOfficialAudioCache {
       }
     }
     return total;
+  }
+
+  /// Storage maintenance reuses the adapter's playback-safe expiry policy.
+  static Future<void> clearExpired() async {
+    final root = Directory(
+      '${(await getTemporaryDirectory()).path}/$directoryName',
+    );
+    if (await root.exists()) await _removeExpiredFiles(root);
   }
 
   /// Independent file metadata comes from Android's extractor, never the

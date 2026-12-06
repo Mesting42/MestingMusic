@@ -6,6 +6,7 @@ class AudioOrigin {
     this.recordingId, {
     this.mediaHash = '',
     this.albumRecordingId = '',
+    this.encoding = '',
   });
   final String adapter;
   final String recordingId;
@@ -13,6 +14,8 @@ class AudioOrigin {
   // encoding can have a different hash while belonging to the same song.
   final String mediaHash;
   final String albumRecordingId;
+  final String encoding;
+  static const av3a = 'av3a';
   static const qishui = '汽水官方';
   static const netease = '网易云官方';
   static const kugou = '酷狗概念版';
@@ -25,6 +28,7 @@ class AudioOrigin {
     'recordingId': recordingId,
     if (mediaHash.isNotEmpty) 'mediaHash': mediaHash,
     if (albumRecordingId.isNotEmpty) 'albumRecordingId': albumRecordingId,
+    if (encoding.isNotEmpty) 'encoding': encoding,
   };
   static AudioOrigin? fromJson(Object? value) {
     if (value is! Map ||
@@ -37,6 +41,7 @@ class AudioOrigin {
       '${value['recordingId'] ?? ''}',
       mediaHash: '${value['mediaHash'] ?? ''}',
       albumRecordingId: '${value['albumRecordingId'] ?? ''}',
+      encoding: '${value['encoding'] ?? ''}',
     );
   }
 

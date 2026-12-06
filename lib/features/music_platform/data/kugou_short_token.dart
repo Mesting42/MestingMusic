@@ -3,6 +3,20 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../domain/platform_session.dart';
+
+/// Native requests that read the current login token use the short token when
+/// the server issued BI material. Older retained sessions keep their token.
+String kugouNativeToken(PlatformSession owner, int seconds) {
+  final auth = owner.kugouBiCredential;
+  if (auth == null) return owner.kugouOfficialToken;
+  return KugouShortToken.calculate(
+    longToken: auth.longToken,
+    totpKey: auth.totpKey,
+    serverTimeSeconds: seconds,
+  );
+}
+
 /// Cooldown and account ownership are enforced by the caller. This codec only
 /// combines credentials issued by Kugou with an authenticated server clock.
 abstract final class KugouShortToken {

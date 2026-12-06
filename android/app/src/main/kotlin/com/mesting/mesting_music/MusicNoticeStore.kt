@@ -65,6 +65,7 @@ object MusicNoticeStore {
 
     private fun removePlatformData(state: JSONObject, platform: String, scope: String) {
         val feeds = objectAt(state, "feeds")
+        objectAt(state, "delivered").remove(scope)
         if (scope.isNotEmpty()) feeds.keys().asSequence().toList()
             .filter { it.startsWith("$scope|") }.forEach { feeds.remove(it) }
         val inbox = state.optJSONArray("inbox") ?: JSONArray()
@@ -146,6 +147,23 @@ object MusicNoticeStore {
 
     @Synchronized fun release(token: String?) { if (token == lease) lease = null }
 
+    /** Live content is already stored by Dart before this call. It shares the
+     * same account-bound inbox and delivery ledger as the scheduled poll, but
+     * does not contend for its long-running network lease. Disabled alerts are
+     * still observed so enabling a switch cannot replay old live messages. */
+    @Synchronized fun receive(context: Context, args: Map<String, Any?>): Boolean {
+        val state = read(context)
+        val platform = args["platform"] as? String ?: return false
+        val scope = args["scope"] as? String ?: return false
+        if (platform != "kugou" || scope.isEmpty() ||
+            objectAt(state, "owners").optString(platform) != scope) return false
+        val events = (args["events"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: return false
+        require(events.size <= 1000)
+        val privateEvents = events.filter { it["kind"] == "privateMessage" }
+        acceptEvents(context, state, platform, scope, privateEvents, privateEvents)
+        return true
+    }
+
     @Synchronized fun commit(context: Context, args: Map<String, Any?>): Boolean {
         val state = read(context)
         val platform = args["platform"] as? String ?: return false
@@ -162,7 +180,31 @@ object MusicNoticeStore {
         objectAt(state, "feeds").put("$scope|$feed", JSONObject(cursor))
         val fresh = (args["fresh"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
         val all = (args["events"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
+        objectAt(state, "errors").remove("$platform:$feed")
+        acceptEvents(context, state, platform, scope, all, fresh)
+        return true
+    }
+
+    private fun acceptEvents(
+        context: Context,
+        state: JSONObject,
+        platform: String,
+        scope: String,
+        all: List<Map<*, *>>,
+        fresh: List<Map<*, *>>,
+    ) {
         val inbox = state.optJSONArray("inbox") ?: JSONArray()
+        val ledger = objectAt(state, "delivered")
+        val retained = ledger.optJSONArray(scope) ?: JSONArray()
+        val previous = (0 until retained.length()).map { retained.optString(it) }.toMutableList()
+        // Seed upgrades from the existing inbox as well as the new delivery
+        // ledger. Reconnecting must not replay already observed history.
+        for (index in 0 until inbox.length()) {
+            val event = inbox.optJSONObject(index) ?: continue
+            if (event.optString("scope") == scope) previous.add(event.optString("id"))
+        }
+        val plan = MusicNoticeDelivery.plan(previous, all, fresh)
+        ledger.put(scope, JSONArray(plan.remembered))
         val rows = linkedMapOf<String, JSONObject>()
         for (event in all) {
             val id = event["id"] as? String ?: continue
@@ -179,16 +221,16 @@ object MusicNoticeStore {
         }
         state.put("inbox", JSONArray(rows.values.take(100)))
         state.put("lastCheck", System.currentTimeMillis())
-        objectAt(state, "errors").remove("$platform:$feed")
         save(context, state)
-        // Group old backlog into at most four alerts per check. Every event is
-        // still retained in the inbox; notification IDs remain deterministic.
-        if (settings.optBoolean(platform, true)) for ((kind, events) in fresh.groupBy { it["kind"] as? String }) {
-            if (kind !in kinds || !settings.optBoolean("$platform:$kind", true) || events.isEmpty()) continue
+        val settings = objectAt(state, "settings")
+        if (!permitted(context) || !settings.optBoolean("enabled", true) ||
+            !settings.optBoolean(platform, true)) return
+        for (events in plan.alerts) {
+            val kind = events.firstOrNull()?.get("kind") as? String
+            if (kind !in kinds || !settings.optBoolean("$platform:$kind", true)) continue
             val latest = events.maxByOrNull { (it["time"] as? Number)?.toLong() ?: 0 }!!
             post(context, platform, scope, kind!!, latest, events.size)
         }
-        return true
     }
 
     private fun post(context: Context, platform: String, scope: String, kind: String, event: Map<*, *>, count: Int) {
@@ -216,7 +258,12 @@ object MusicNoticeStore {
             .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(if (kind == "privateMessage") Notification.CATEGORY_MESSAGE else Notification.CATEGORY_SOCIAL)
             .setOnlyAlertOnce(true).setPriority(Notification.PRIORITY_HIGH).build()
-        runCatching { manager(context).notify("$TAG_PREFIX$platform:$kind:$id", 121, notification) }
+        val target = event["target"] as? Map<*, *>
+        val conversation = (target?.get("tag") ?: target?.get("id") ?: event["peer"]) as? String
+        val noticeKey = if (kind == "privateMessage" && !conversation.isNullOrEmpty()) {
+            "conversation:$conversation"
+        } else id
+        runCatching { manager(context).notify("$TAG_PREFIX$platform:$kind:$noticeKey", 121, notification) }
     }
 
     @Synchronized fun error(context: Context, platform: String, feed: String) {
@@ -279,7 +326,10 @@ object MusicNoticeStore {
     }
     @Synchronized fun lastPlatform(context: Context, platform: String?) : String {
         val state = read(context)
-        if (platform in platforms) { state.put("lastPlatform", platform); save(context, state) }
+        if (platform in platforms && platform != state.optString("lastPlatform", "kugou")) {
+            state.put("lastPlatform", platform)
+            save(context, state)
+        }
         return state.optString("lastPlatform", "kugou")
     }
 }

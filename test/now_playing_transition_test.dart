@@ -1,5 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesting_music/core/platform/distribution_channel.dart';
+import 'package:mesting_music/features/experience/presentation/player_dismiss_motion.dart';
+import 'package:mesting_music/features/player/presentation/now_playing_route.dart';
 import 'package:mesting_music/features/player/presentation/now_playing_transition.dart';
+import 'package:mesting_music/shared/widgets/beta_page_motion.dart';
 
 void main() {
   test('return transition restores the page while the vinyl is shrinking', () {
@@ -44,4 +52,82 @@ void main() {
     expect(nowPlayingTransitionDuration, const Duration(milliseconds: 480));
     expect(nowPlayingReverseTransitionDuration, nowPlayingTransitionDuration);
   });
+
+  if (DistributionChannel.isBeta) {
+    testWidgets('player reveals only the exposed strip of the retained page', (
+      tester,
+    ) async {
+      final navigation = GlobalKey<NavigatorState>();
+      const underlay = ValueKey('player-underlay-probe');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            key: navigation,
+            pages: const [
+              BetaRootTransitionPage<void>(
+                child: RepaintBoundary(
+                  key: underlay,
+                  child: ColoredBox(color: Colors.blue),
+                ),
+              ),
+            ],
+            onDidRemovePage: (_) {},
+          ),
+        ),
+      );
+      final retained = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(underlay),
+      );
+      expect(retained.debugLayer?.attached, isTrue);
+
+      final clipFinder = find.byKey(
+        const ValueKey('beta-player-underlay-clip'),
+      );
+      Rect visibleStrip() {
+        final region = tester.renderObject<RenderClipRect>(clipFinder);
+        return region.clipper!.getClip(region.size);
+      }
+
+      final route = const NowPlayingTransitionPage(
+        child: ColoredBox(color: Colors.red),
+      ).createRoute(navigation.currentContext!);
+      unawaited(navigation.currentState!.push(route));
+      await tester.pumpAndSettle();
+      expect(retained.debugLayer?.attached, isTrue);
+      expect(visibleStrip(), Rect.zero);
+
+      final motion = (route as PlayerDismissRoute).playerDismissMotion;
+      motion.update(80, 600);
+      await tester.pump();
+      final underlayHeight = tester.getSize(clipFinder).height;
+      expect(
+        visibleStrip().height,
+        closeTo(
+          motion.progress * underlayHeight + 1 / tester.view.devicePixelRatio,
+          .001,
+        ),
+      );
+      expect(retained.debugLayer?.attached, isTrue);
+
+      unawaited(
+        motion.finish(
+          speed: 0,
+          height: 600,
+          cancelled: true,
+          onDismiss: () => fail('Cancelling cannot pop the player'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(visibleStrip(), Rect.zero);
+
+      navigation.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(visibleStrip().height, greaterThan(0));
+      expect(visibleStrip().height, lessThan(underlayHeight));
+      await tester.pumpAndSettle();
+      expect(clipFinder, findsNothing);
+      expect(tester.renderObject(find.byKey(underlay)), same(retained));
+    });
+  }
 }

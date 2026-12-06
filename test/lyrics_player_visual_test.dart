@@ -1,8 +1,16 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:mesting_music/features/experience/presentation/fullscreen_lyrics_stage.dart';
+import 'package:mesting_music/features/lyrics/visuals/lyric_visual_layer.dart';
+import 'package:mesting_music/features/lyrics/visuals/lyric_stage_content.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
+import 'package:mesting_music/core/audio/music_rhythm.dart';
 import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
@@ -11,6 +19,11 @@ import 'package:mesting_music/features/auth/account_capabilities.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/lyrics/domain/lyrics_document.dart';
 import 'package:mesting_music/features/lyrics/lyrics_providers.dart';
+import 'package:mesting_music/features/experience/presentation/beta_now_playing_page.dart';
+import 'package:mesting_music/features/experience/presentation/immersive_lyrics.dart';
+import 'package:mesting_music/features/experience/presentation/player_glass_button.dart';
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
+import 'package:mesting_music/features/music_platform/presentation/platform_quality_button.dart';
 import 'package:mesting_music/features/player/presentation/now_playing_page.dart';
 import 'package:mesting_music/features/player/presentation/player_visual_stages.dart';
 import 'package:mesting_music/features/themes/app_theme.dart';
@@ -20,17 +33,376 @@ import 'package:mesting_music/features/themes/theme_controller.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/deterministic_audio_player.dart';
+import 'support/ui_fix_capture.dart';
+
 class _HiddenLyricsOverlayController extends LyricsOverlayController {
   @override
   LyricsOverlaySettings build() => const LyricsOverlaySettings();
 }
 
 class _TestAudioHandler extends MestingAudioHandler {
-  _TestAudioHandler() : super(tracks: const [_track]);
+  _TestAudioHandler({required bool deterministic})
+    : super(
+        tracks: const [_track],
+        player: deterministic ? DeterministicAudioPlayer() : null,
+      );
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeUiFixCapture);
+
+  testWidgets('quality waveform ticks without PCM and settles on pause', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final playback = StreamController<PlaybackState>.broadcast();
+    var pcmCalls = 0;
+    final meter = MusicRhythmSampler((_) async {
+      pcmCalls++;
+      return {};
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          currentTrackProvider.overrideWithValue(_track),
+          playbackStateProvider.overrideWith((_) => playback.stream),
+          platformAccountProvider.overrideWithBuild((_, _) => null),
+          musicRhythmSamplerProvider.overrideWithValue(meter),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(child: PlatformQualityButton(badge: true)),
+          ),
+        ),
+      ),
+    );
+    final glyph = find.byKey(const ValueKey('player-quality-waveform'));
+    final paint = find.descendant(
+      of: glyph,
+      matching: find.byType(CustomPaint),
+    );
+    await tester.pumpAndSettle();
+    final rest = tester.widget<CustomPaint>(paint).painter!;
+    playback.add(
+      PlaybackState(playing: true, processingState: AudioProcessingState.ready),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(tester.widget<CustomPaint>(paint).painter, isNot(same(rest)));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(pcmCalls, 0);
+    playback.add(
+      PlaybackState(
+        playing: false,
+        processingState: AudioProcessingState.ready,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(glyph), const Size.square(14));
+    expect(
+      tester.widget<CustomPaint>(paint).painter!.shouldRepaint(rest),
+      isFalse,
+    );
+    expect(pcmCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    unawaited(playback.close());
+    meter.dispose();
+  });
+
+  testWidgets(
+    'Beta landscape prioritizes large artwork and lyrics, with controls on demand',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pumpLyricsPlayer(
+        tester,
+        musicThemePresetById('classic-dark'),
+        showLyricsInitially: false,
+        useBetaPlayer: true,
+        leftSafeInset: 46,
+        rightSafeInset: 10,
+      );
+      final cover = find.byKey(const ValueKey('landscape-player-artwork'));
+      final lyrics = find.byType(ImmersiveLyrics);
+      final queue = find.byKey(const ValueKey('player-queue-panel'));
+      expect(cover, findsOneWidget);
+      expect(lyrics, findsOneWidget);
+      expect(tester.getCenter(cover).dx, lessThan(tester.getCenter(lyrics).dx));
+      final seek = find.byKey(const ValueKey('playback-seek-slider'));
+      expect(tester.getSize(cover).width, greaterThan(290));
+      expect(seek, findsNothing);
+      final handle = find.byKey(const ValueKey('landscape-player-handle'));
+      expect(tester.getCenter(handle).dx, closeTo(422, .01));
+      final title = find.text(_track.title);
+      final artist = find.text(_track.artist);
+      expect(tester.getTopLeft(title).dx, tester.getTopLeft(artist).dx);
+      expect(tester.widget<Text>(artist).style?.color?.a, closeTo(.68, .01));
+      final full = find.byTooltip('全屏歌词');
+      final favorite = find.byTooltip('收藏歌曲');
+      final more = find.byTooltip('更多操作');
+      expect(tester.getRect(favorite).left - tester.getRect(full).right, 8);
+      expect(tester.getRect(more).left - tester.getRect(favorite).right, 8);
+      expect(find.byIcon(CupertinoIcons.heart), findsOneWidget);
+      final glass = tester.widgetList<PlayerGlassButton>(
+        find.byType(PlayerGlassButton),
+      );
+      expect(glass.length, 3);
+      expect(
+        glass.every(
+          (button) =>
+              button.menuMaterial &&
+              button.glassTint == PlayerGlassButton.landscapeGlassTint,
+        ),
+        isTrue,
+      );
+      await captureUiFix(tester, 'landscape-lyrics-default');
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放控制'));
+      await tester.pumpAndSettle();
+      expect(seek.hitTestable(), findsOneWidget);
+      expect(cover, findsOneWidget);
+      await captureUiFix(tester, 'landscape-playback-controls');
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('待播列表与播放模式'));
+      await tester.pumpAndSettle();
+      expect(queue, findsOneWidget);
+      expect(seek, findsNothing);
+      expect(cover, findsOneWidget);
+      await tester.tap(find.byTooltip('全屏歌词'));
+      await tester.pumpAndSettle();
+      expect(cover, findsNothing);
+      await tester.tap(find.byTooltip('退出全屏歌词'));
+      await tester.pumpAndSettle();
+      expect(queue, findsNothing);
+      expect(lyrics, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'player menu starts both orientation transitions before display resize',
+    (tester) async {
+      final orientations = <List<Object?>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'SystemChrome.setPreferredOrientations') {
+            orientations.add(List<Object?>.of(call.arguments as List));
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pumpLyricsPlayer(
+        tester,
+        musicThemePresetById('classic-dark'),
+        showLyricsInitially: false,
+        useBetaPlayer: true,
+      );
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('歌词特效'), findsOneWidget);
+      expect(find.text('本地均衡器'), findsNothing);
+      expect(find.text('均衡器'), findsNothing);
+      final canvas = find.byKey(const ValueKey('player-orientation-content'));
+      final flight = find.byKey(const ValueKey('player-orientation-artwork'));
+      final landscape = find.byKey(const ValueKey('landscape-player-split'));
+      await tester.tap(find.text('横屏播放器'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(orientations.single, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
+      expect(flight, findsOneWidget);
+      expect(landscape, findsNothing);
+      expect(tester.widget(canvas), isA<KeyedSubtree>());
+      expect(
+        tester
+            .widget<Opacity>(
+              find.descendant(of: flight, matching: find.byType(Opacity)).first,
+            )
+            .opacity,
+        lessThan(1),
+      );
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pump();
+      expect(landscape, findsOneWidget);
+      expect(flight, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+      expect(tester.widget(canvas), isA<KeyedSubtree>());
+
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('歌词特效'), findsOneWidget);
+      expect(find.text('本地均衡器'), findsNothing);
+      await tester.tap(find.text('歌词特效'));
+      await tester.pumpAndSettle();
+      expect(find.text('字体'), findsOneWidget);
+      expect(find.text('场景'), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('返回竖屏'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(orientations.last, ['DeviceOrientation.portraitUp']);
+      expect(flight, findsOneWidget);
+      expect(landscape, findsOneWidget);
+      expect(tester.widget(canvas), isA<KeyedSubtree>());
+      expect(
+        tester
+            .widget<Opacity>(
+              find.descendant(of: flight, matching: find.byType(Opacity)).first,
+            )
+            .opacity,
+        lessThan(1),
+      );
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pump();
+      expect(landscape, findsNothing);
+      expect(flight, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      final beforeFullscreen = orientations.length;
+      await tester.tap(find.text('全屏歌词'));
+      await tester.pump();
+      final stage = find.byType(FullscreenLyricsStage);
+      expect(stage, findsOneWidget);
+      final stageMotion = find
+          .ancestor(of: stage, matching: find.byType(SlideTransition))
+          .first;
+      double stageOffset() =>
+          tester.widget<SlideTransition>(stageMotion).position.value.dy;
+      expect(stageOffset(), 0);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('fullscreen-lyric-stage'))),
+        const Rect.fromLTWH(0, 0, 390, 844),
+      );
+      expect(canvas, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(orientations, hasLength(beforeFullscreen + 1));
+      expect(orientations.last, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
+      expect(stageOffset(), 0);
+      expect(find.byType(LyricStageBackdrop), findsNothing);
+      expect(find.byKey(const ValueKey('apple-player-controls')), findsWidgets);
+      expect(find.byType(LyricStageContent), findsNothing);
+      await tester.pump(const Duration(milliseconds: 360));
+      expect(stageOffset(), 0);
+      expect(canvas, findsOneWidget);
+      expect(find.byType(LyricStageContent), findsNothing);
+
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pump();
+      expect(find.byType(LyricStageContent), findsOneWidget);
+      expect(find.byType(LyricVisualLayer), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(LyricVisualLayer), findsOneWidget);
+      final beforeFullscreenExit = orientations.length;
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(stageOffset(), 0);
+      expect(find.byType(LyricStageBackdrop), findsOneWidget);
+      expect(find.byType(LyricStageContent), findsNothing);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(orientations, hasLength(beforeFullscreenExit + 1));
+      expect(orientations.last, ['DeviceOrientation.portraitUp']);
+      expect(stage, findsOneWidget);
+      expect(landscape, findsNothing);
+
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pump();
+      expect(stage, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(stage, findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(orientations.last, isEmpty);
+    },
+  );
+
+  testWidgets('fullscreen menu returns to the selected player direction', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpLyricsPlayer(
+      tester,
+      musicThemePresetById('classic-dark'),
+      showLyricsInitially: false,
+      useBetaPlayer: true,
+    );
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全屏歌词'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LyricStageContent), findsNothing);
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+
+    final fullscreen = find.byType(FullscreenLyricsStage);
+    final landscape = find.byKey(const ValueKey('landscape-player-split'));
+    Future<void> choose(String label) async {
+      await tester.tap(
+        find.descendant(of: fullscreen, matching: find.byTooltip('更多操作')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('返回竖屏播放器'), findsOneWidget);
+      expect(find.text('返回横屏播放器'), findsOneWidget);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('返回横屏播放器');
+    expect(fullscreen, findsNothing);
+    expect(landscape, findsOneWidget);
+
+    await tester.tap(find.byTooltip('全屏歌词'));
+    await tester.pumpAndSettle();
+    await choose('返回竖屏播放器');
+    expect(fullscreen, findsOneWidget);
+    expect(find.byType(LyricStageContent), findsNothing);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(fullscreen, findsNothing);
+    expect(landscape, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('经典浅色和深色歌词页共享封面模糊背景与顶部信息', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -322,21 +694,27 @@ Future<List<Color>> _pumpLyricsPlayer(
   bool showLyricsInitially = true,
   String playerVisualStyle = 'classic',
   double topSafeInset = 0,
+  double leftSafeInset = 0,
+  double rightSafeInset = 0,
+  bool useBetaPlayer = false,
 }) async {
   SharedPreferences.setMockInitialValues({
     'player_visual_style': playerVisualStyle,
   });
   final preferences = await SharedPreferences.getInstance();
-  final handler = _TestAudioHandler();
-  final mediaQueryData = MediaQueryData.fromView(tester.view).copyWith(
-    padding: EdgeInsets.only(top: topSafeInset),
-    viewPadding: EdgeInsets.only(top: topSafeInset),
+  final handler = _TestAudioHandler(deterministic: useBetaPlayer);
+  final safeInsets = EdgeInsets.only(
+    top: topSafeInset,
+    left: leftSafeInset,
+    right: rightSafeInset,
   );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
         audioHandlerProvider.overrideWithValue(handler),
+        if (useBetaPlayer)
+          platformAccountProvider.overrideWithBuild((_, _) => null),
         currentTrackProvider.overrideWithValue(_track),
         showPlatformFeaturesProvider.overrideWithValue(false),
         favoriteTrackIdsProvider.overrideWithValue(const <String>{}),
@@ -360,13 +738,21 @@ Future<List<Color>> _pumpLyricsPlayer(
       ],
       child: MaterialApp(
         theme: buildMestingTheme(preset),
-        home: MediaQuery(
-          data: mediaQueryData,
-          child: NowPlayingPage(
-            key: ValueKey(
-              'now-playing-$playerVisualStyle-$showLyricsInitially',
-            ),
-            showLyricsInitially: showLyricsInitially,
+        builder: (_, child) =>
+            RepaintBoundary(key: uiFixCaptureKey, child: child!),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(padding: safeInsets, viewPadding: safeInsets),
+            child: useBetaPlayer
+                ? const BetaNowPlayingPage()
+                : NowPlayingPage(
+                    key: ValueKey(
+                      'now-playing-$playerVisualStyle-$showLyricsInitially',
+                    ),
+                    showLyricsInitially: showLyricsInitially,
+                  ),
           ),
         ),
       ),

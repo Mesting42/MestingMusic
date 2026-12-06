@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/widgets/beta_music_chrome_scope.dart';
 import '../../experience/presentation/player_chrome_reveal.dart';
+import '../../themes/glass_interaction.dart';
 import 'now_playing_page.dart';
 import 'now_playing_route.dart';
 
@@ -22,6 +23,7 @@ Future<void> openNowPlaying(
     return;
   }
   _entries[navigator] = true;
+  GlassInteractionScope.of(context)?.expectMotion();
   final chrome = BetaMusicChromeScope.maybeOf(context);
   final route =
       NowPlayingTransitionPage(

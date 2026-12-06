@@ -26,6 +26,25 @@ final audiobookRepositoryProvider = Provider<AudiobookRepository>((ref) {
   );
 });
 
+enum BookRecommendation {
+  daily('每日推荐', '/longaudio/daily/recommend'),
+  rank('排行榜推荐', '/longaudio/rank/recommend'),
+  week('每周推荐', '/longaudio/week/recommend'),
+  vip('会员推荐', '/longaudio/vip/recommend');
+
+  const BookRecommendation(this.title, this.route);
+  final String title, route;
+}
+
+final bookRecommendationsProvider = FutureProvider.autoDispose
+    .family<List<BookAlbum>, BookRecommendation>((ref, section) {
+      final cancellation = Completer<void>();
+      ref.onDispose(cancellation.complete);
+      return ref
+          .watch(audiobookRepositoryProvider)
+          .recommendations(section, abortTrigger: cancellation.future);
+    });
+
 class AudiobookRepository {
   AudiobookRepository(this.api, this.identity);
   final MusicPlatformApi api;
@@ -78,6 +97,9 @@ class AudiobookRepository {
 
   Future<BookPage<BookAlbum>> albums({
     String category = '906',
+    int sort = 0,
+    int gender = 0,
+    int status = 0,
     int page = 1,
     Future<void>? abortTrigger,
   }) async {
@@ -88,6 +110,9 @@ class AudiobookRepository {
         'page': '$page',
         'page_size': '20',
         'free': '1',
+        'sort': '$sort',
+        'gender': '$gender',
+        'status': '$status',
       },
       abortTrigger: abortTrigger,
     );
@@ -101,6 +126,30 @@ class AudiobookRepository {
       hasMore: data['is_end']?.toString() != '1' && rows.length >= 20,
       page: page,
     );
+  }
+
+  Future<List<BookAlbum>> recommendations(
+    BookRecommendation section, {
+    Future<void>? abortTrigger,
+  }) async {
+    final response = await _get(section.route, abortTrigger: abortTrigger);
+    final rows = bookRows(response);
+    // md3Music wraps each ranking card in its own albums array; the other
+    // shelves return album records directly.
+    final albums = section == BookRecommendation.rank
+        ? [
+            for (final card in rows)
+              if (card['albums'] is List) ...bookRows(card['albums']) else card,
+          ]
+        : rows;
+    final ids = <String>{};
+    return albums
+        .map(BookAlbum.fromJson)
+        .where(
+          (album) =>
+              album.id.isNotEmpty && album.name.isNotEmpty && ids.add(album.id),
+        )
+        .toList(growable: false);
   }
 
   Future<BookPage<BookAlbum>> search(

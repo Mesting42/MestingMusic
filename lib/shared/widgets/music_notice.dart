@@ -21,6 +21,7 @@ void showMusicNotice(
   required String title,
   required String message,
   Color? iconColor,
+  bool solidSurface = false,
 }) {
   if (icon == Icons.check_rounded || icon == Icons.check) {
     appHaptic(context, AppHapticEvent.success);
@@ -43,6 +44,7 @@ void showMusicNotice(
           title: title,
           message: message,
           iconColor: iconColor,
+          solidSurface: solidSurface,
           onDismissed: () {
             if (_activeMusicNotice != entry) return;
             entry.remove();
@@ -62,10 +64,12 @@ class _MusicNoticeOverlay extends StatefulWidget {
     required this.title,
     required this.message,
     required this.onDismissed,
+    required this.solidSurface,
     this.iconColor,
   });
   final IconData? icon;
   final Color? iconColor;
+  final bool solidSurface;
   final String title, message;
   final VoidCallback onDismissed;
   @override
@@ -161,9 +165,13 @@ class _MusicNoticeOverlayState extends State<_MusicNoticeOverlay>
                                 : const Color(0xFAF4F4F6))
                           : dark
                           ? const Color(0x332C2C2E)
-                          : const Color(0x26F9F9FB),
+                          : const Color(0xDDF9F9FB),
                       child: Material(
-                        color: Colors.transparent,
+                        color: widget.solidSurface
+                            ? (dark
+                                  ? const Color(0xFF242426)
+                                  : const Color(0xFFF4F4F6))
+                            : Colors.transparent,
                         child: Container(
                           key: const ValueKey('apple-status-notice'),
                           constraints: const BoxConstraints(

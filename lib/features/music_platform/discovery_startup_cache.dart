@@ -33,7 +33,7 @@ class DiscoveryStartupCache {
   Future<T?> _prime<T>(
     ProviderContainer container,
     ProviderListenable<AsyncValue<T>> provider,
-    void Function() refresh, {
+    void Function()? refresh, {
     bool waitForRefresh = false,
   }) async {
     if (_disposed) return null;
@@ -56,7 +56,7 @@ class DiscoveryStartupCache {
         }
       }, fireImmediately: true),
     );
-    _refresh.add(refresh);
+    if (refresh != null) _refresh.add(refresh);
     try {
       return await restored.future;
     } on Object {
@@ -200,25 +200,31 @@ class DiscoveryStartupCache {
         // restore their own snapshots when the lazy viewport mounts them;
         // pinning all providers here would immediately start their network
         // refreshes after launch, defeating the viewport's deferred loading.
-        final kinds = [PlatformExploreKind.rank];
-        for (final kind in kinds) {
-          final provider = platformExploreProvider(kind);
-          await lease._prime(
-            container,
-            provider,
-            () => container.invalidate(provider),
-          );
-        }
+        final rank = platformExploreProvider(PlatformExploreKind.rank);
+        final nearby = <Future<Object?>>[
+          _prime(container, rank, () => container.invalidate(rank)),
+        ];
         if (netease) {
-          for (final feed in [NeteaseFeed.recommended]) {
+          // Restore first-paint rows concurrently. A slow rank disk read must
+          // not consume the launch budget before today's recommendations.
+          for (final feed in [
+            NeteaseFeed.recommended,
+            NeteaseFeed.podcastTop,
+          ]) {
             final provider = neteaseFeedPreviewProvider(feed);
-            await lease._prime(
-              container,
-              provider,
-              () => container.invalidate(provider),
+            nearby.add(
+              _prime(container, provider, () => container.invalidate(provider)),
             );
           }
+          await Future.wait([
+            ...nearby,
+            tracks(
+              platformDailyProvider,
+              () => container.invalidate(platformDailyProvider),
+            ),
+          ]);
         } else {
+          await Future.wait(nearby);
           await lease._prime(
             container,
             platformFeaturedProvider,
@@ -235,7 +241,7 @@ class DiscoveryStartupCache {
           localCovers.addAll(
             (recent ?? []).take(2).map((v) => v.track.coverAsset),
           );
-          if (!prepareLive) {
+          if (!prepareLive && prepareArtwork) {
             final favorites = await lease._prime(
               container,
               favoriteTracksProvider,
@@ -248,12 +254,21 @@ class DiscoveryStartupCache {
         }
         // Top modules go last, so their decoded pixels are available when the
         // native startup surface yields to the routed discovery screen.
-        covers.clear();
-        await tracks(
-          platformDailyProvider,
-          () => container.invalidate(platformDailyProvider),
-        );
-        covers.addAll(localCovers);
+        if (!netease) {
+          covers.clear();
+          await tracks(
+            platformDailyProvider,
+            () => container.invalidate(platformDailyProvider),
+          );
+          covers.addAll(localCovers);
+          if (!prepareLive && !prepareArtwork && !_disposed) {
+            // Platform handoff skips cover prewarming. The library snapshot
+            // can start after the home settles, using the same account lease.
+            _refresh.add(() {
+              unawaited(_prime(container, favoriteTracksProvider, null));
+            });
+          }
+        }
       });
       if (_disposed) return;
       // Restored playback mounts its capsule after the first app frame. Warm
@@ -268,7 +283,9 @@ class DiscoveryStartupCache {
       if (_disposed) return;
       if (playback != null) {
         try {
-          final queue = await decodeJsonText(playback.queueSnapshot) as List;
+          final snapshot = await decodeJsonText(playback.queueSnapshot);
+          final queue =
+              (snapshot is Map ? snapshot['queue'] : snapshot) as List;
           if (queue.isNotEmpty) {
             final track = Track.fromJson(
               Map<String, Object?>.from(

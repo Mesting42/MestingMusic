@@ -23,6 +23,9 @@ import '../music_platform/domain/platform_audio_quality.dart';
 import '../music_platform/netease/netease_fallback.dart';
 import '../search/search_providers.dart';
 import 'netease_download_resolver.dart';
+import '../../core/cache/playback_disk_storage.dart';
+import '../lyrics/lyrics_providers.dart';
+import '../lyrics/data/downloaded_lyrics_store.dart';
 
 enum AudioDownloadPhase {
   queued,
@@ -148,6 +151,7 @@ class AudioDownloadManager extends ChangeNotifier {
     required this.currentOwner,
     required this.directory,
     required this.persist,
+    this.onDownloaded,
     List<AudioDownloadTask> restored = const [],
   }) : assert(
          [
@@ -174,6 +178,7 @@ class AudioDownloadManager extends ChangeNotifier {
   final String? Function() currentOwner;
   final Future<Directory> Function() directory;
   final Future<void> Function(List<AudioDownloadTask>) persist;
+  final Future<void> Function(AudioDownloadTask, bool Function())? onDownloaded;
   final List<AudioDownloadTask> _tasks;
   // Process-local intent only. Restoring queue records must not replay a modal
   // from a prior process. Explicit enqueue/retry/resume grants foreground UI.
@@ -458,6 +463,9 @@ class AudioDownloadManager extends ChangeNotifier {
     _resume.remove(id);
     _interactiveTasks.remove(id);
     _tasks.removeWhere((t) => t.id == id);
+    if (task.uri.isNotEmpty) {
+      unawaited(const DownloadedLyricsStore().remove(task.uri));
+    }
     _save();
     _notify();
     // The active worker cleans up after closing its sink; idle partials can be
@@ -896,14 +904,26 @@ class AudioDownloadManager extends ChangeNotifier {
       // The platform exporter is asynchronous too. Disposed/account-invalid
       // workers must not publish a late successful-looking history entry.
       if (!_current(task, attempt)) return;
-      _replace(
-        task.copy(
-          phase: AudioDownloadPhase.completed,
-          received: received,
-          total: received,
-          uri: uri,
-        ),
+      final completed = task.copy(
+        phase: AudioDownloadPhase.completed,
+        received: received,
+        total: received,
+        uri: uri,
       );
+      _replace(completed);
+      final sidecar = onDownloaded;
+      if (sidecar != null) {
+        unawaited(
+          sidecar(
+            completed,
+            () =>
+                !_disposed &&
+                currentOwner() == completed.owner &&
+                taskById(completed.id)?.uri == completed.uri &&
+                taskById(completed.id)?.phase == AudioDownloadPhase.completed,
+          ).catchError((Object _) {}),
+        );
+      }
     } catch (error) {
       if (_current(task, attempt)) {
         final chooseSource =
@@ -1003,8 +1023,12 @@ Track downloadedPlaybackTrack(AudioDownloadTask task) {
   if (uri == null || !{'content', 'file'}.contains(uri.scheme)) {
     throw const MusicPlatformException('下载文件地址不可用，请重新下载');
   }
+  final lyrics = task.track.resolvedLyricsAsset;
   return task.track.copyWith(
     audioAsset: task.uri,
+    lyricsAsset: lyrics.isEmpty
+        ? null
+        : DownloadedLyricsStore.locator(task.uri, lyrics),
     audioHeaders: const {},
     audioAlternatives: const [],
     isPreview: false,
@@ -1167,6 +1191,17 @@ final audioDownloadManagerProvider = Provider<AudioDownloadManager>((ref) {
       throw const MusicPlatformException('请使用当前平台的在线歌曲下载');
     },
     publish: const AudioDownloadStorage().publish,
+    onDownloaded: (task, current) async {
+      if (!ref.mounted ||
+          !current() ||
+          !ref.read(playbackDiskStorageProvider).downloadLyrics) {
+        return;
+      }
+      final locator = task.track.resolvedLyricsAsset;
+      if (locator.isEmpty) return;
+      final text = await ref.read(lyricsRepositoryProvider).loadText(locator);
+      await const DownloadedLyricsStore().write(task.uri, text, current);
+    },
   );
   if (largeSnapshot) {
     unawaited(manager.restoreSnapshot(decodeAudioDownloadSnapshot(raw)));

@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
@@ -22,7 +23,8 @@ import 'package:mesting_music/features/auth/beta_entry_flow.dart';
 import 'package:mesting_music/features/auth/presentation/beta_entry_coordinator.dart';
 import 'package:mesting_music/features/auth/presentation/beta_welcome_page.dart';
 import 'package:mesting_music/features/auth/presentation/beta_onboarding_page.dart';
-import 'package:mesting_music/features/auth/presentation/mesting_music_companions.dart';
+import 'package:mesting_music/features/auth/presentation/entry_glass.dart';
+import 'package:mesting_music/shared/widgets/success_confetti.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/player/player_visual_style.dart';
@@ -67,8 +69,10 @@ void _betaEntryTests() {
         )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
       }
       await (FontLoader('MaterialIcons')..addFont(
-            File(
-              'D:/flutter/mesting-beta5/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+            File.fromUri(
+              File(
+                Platform.resolvedExecutable,
+              ).uri.resolve('../../material_fonts/MaterialIcons-Regular.otf'),
             ).readAsBytes().then(ByteData.sublistView),
           ))
           .load();
@@ -176,13 +180,33 @@ void _betaEntryTests() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'welcome has living companions, both primary entries and guest ($dark)',
+      'welcome uses the glass emblem and exposes all login and guest entries ($dark)',
       (tester) async {
-        await prepare(tester, const BetaWelcomePage(), dark: dark);
+        final qr = (await tester.runAsync(
+          () => QrPainter(
+            data: 'Mesting UI fixture',
+            version: QrVersions.auto,
+          ).toImageData(220, format: ui.ImageByteFormat.png),
+        ))!;
+        final api = MusicPlatformApi(
+          server: _Server(),
+          client: MockClient((request) async {
+            final data = switch (request.url.path) {
+              '/login/qr/key' => {'qrcode': 'host-test'},
+              '/login/qr/create' => {
+                'base64': base64Encode(qr.buffer.asUint8List()),
+              },
+              _ => throw StateError('Unexpected UI fixture request'),
+            };
+            return http.Response(jsonEncode({'status': 1, 'data': data}), 200);
+          }),
+        );
+        await prepare(tester, const BetaWelcomePage(), dark: dark, api: api);
         expect(find.text('酷狗登录'), findsOneWidget);
         expect(find.text('网易云登录'), findsOneWidget);
+        expect(find.text('汽水登录'), findsOneWidget);
         expect(find.text('游客体验'), findsOneWidget);
-        expect(find.byType(MestingMusicCompanions), findsOneWidget);
+        expect(find.byType(EntryGlassMark), findsOneWidget);
         await capture(tester, 'welcome-${dark ? 'dark' : 'light'}');
         await tester.tap(find.bySemanticsLabel('我已阅读并同意用户协议和隐私政策'));
         await tester.pump();
@@ -193,7 +217,19 @@ void _betaEntryTests() {
         expect(find.text('酷狗扫码登录'), findsOneWidget);
         expect(find.text('QQ 扫码登录'), findsOneWidget);
         await capture(tester, 'other-logins-${dark ? 'dark' : 'light'}');
+        await tester.tap(find.text('手机号登录'));
+        await tester.pumpAndSettle();
+        expect(find.byType(EntryLoginField), findsNWidgets(2));
+        await capture(tester, 'kugou-phone-${dark ? 'dark' : 'light'}');
+        await tester.tap(find.byTooltip('返回'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('酷狗扫码登录'));
+        await tester.pumpAndSettle();
+        expect(find.text('等待扫码确认'), findsOneWidget);
+        expect(find.text('刷新二维码'), findsOneWidget);
+        await capture(tester, 'kugou-qr-${dark ? 'dark' : 'light'}');
         await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 2));
       },
     );
     testWidgets(
@@ -206,6 +242,7 @@ void _betaEntryTests() {
           dark: dark,
         );
         for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 850));
           final progress = tester.widget<AnimatedContainer>(
             find.byKey(ValueKey('guide-progress-$i')),
           );
@@ -248,7 +285,7 @@ void _betaEntryTests() {
         await tester.tap(find.bySemanticsLabel('上一页'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 420));
-        expect(find.text('五种播放器风格'), findsOneWidget);
+        expect(find.text(betaGuidePages[6].title), findsOneWidget);
         await tester.tap(find.text('跳过'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 420));
@@ -494,11 +531,13 @@ void _betaEntryTests() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(BetaLoginSuccess), findsOneWidget);
+      expect(find.byType(SuccessConfetti), findsOneWidget);
       c.read(betaEntryFlowProvider.notifier).authenticated();
       await tester.pump(const Duration(milliseconds: 1200));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(BetaOnboardingPage), findsOneWidget);
+      expect(find.byType(SuccessConfetti), findsNothing);
       await tester.tap(find.text('跳过'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -604,6 +643,7 @@ void _betaEntryTests() {
       c.read(betaEntryFlowProvider.notifier).authenticated();
       await tester.pump();
       expect(find.byType(BetaOnboardingPage), findsOneWidget);
+      expect(find.byType(SuccessConfetti), findsOneWidget);
       final guideState = tester.state(find.byType(BetaOnboardingPage));
       expect(
         TickerMode.valuesOf(
@@ -614,7 +654,22 @@ void _betaEntryTests() {
       expect(find.bySemanticsLabel('下一步'), findsOneWidget);
       expect(find.bySemanticsLabel('跳过'), findsOneWidget);
       expect(find.byKey(const ValueKey('beta13-success-cover')), findsNothing);
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 112));
+      double moduleOpacity(int stage) => tester
+          .widget<Opacity>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('guide-module-0-$stage')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(moduleOpacity(0), inExclusiveRange(0, 1));
+      expect(moduleOpacity(1), 0);
+      expect(moduleOpacity(2), 0);
+      await capture(tester, 'login-success-title-and-confetti');
+      await tester.pump(const Duration(milliseconds: 238));
       final card = tester.getRect(
         find.byKey(const ValueKey('beta10-login-success')),
       );
@@ -642,6 +697,7 @@ void _betaEntryTests() {
         true,
       );
       expect(find.byType(BetaLoginSuccess), findsNothing);
+      expect(find.byType(SuccessConfetti), findsNothing);
       expect(tester.state(find.byType(BetaOnboardingPage)), same(guideState));
       expect(find.text('播放与歌词'), findsOneWidget);
       expect(find.bySemanticsLabel('下一步'), findsOneWidget);

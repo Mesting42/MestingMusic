@@ -96,39 +96,38 @@ class QishuiNowPlaying extends ConsumerWidget {
             child: const QishuiPlaybackProgress(),
           ),
           const SizedBox(height: 20),
-          Wrap(
-            spacing: 16,
-            runSpacing: 12,
-            alignment: WrapAlignment.center,
+          Row(
+            key: const ValueKey('qishui-transport-row'),
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => _playback(context, handler.skipToPrevious),
                 label: '上一首',
-                child: const Icon(Icons.skip_previous),
+                icon: const Icon(Icons.skip_previous_rounded),
               ),
               BetaGlassButton(
                 onPressed: () => _playback(context, handler.togglePlayPause),
                 label: '播放或暂停',
+                width: 58,
+                height: 58,
+                borderRadius: 29,
+                horizontalPadding: 0,
                 child: Icon(
                   ref.watch(playbackStateProvider).value?.playing == true
                       ? Icons.pause_rounded
                       : Icons.play_arrow_rounded,
+                  size: 30,
                 ),
               ),
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => _playback(context, handler.skipToNext),
                 label: '下一首',
-                child: const Icon(Icons.skip_next),
+                icon: const Icon(Icons.skip_next_rounded),
               ),
-              BetaGlassButton(
-                onPressed: () =>
-                    ref.read(qishuiMusicLyricsProvider.notifier).showLyrics(),
-                child: const Text('歌词'),
-              ),
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => showPlaybackQueueSheet(context),
                 label: '待播列表',
-                child: const Icon(Icons.queue_music_rounded),
+                icon: const Icon(Icons.queue_music_rounded),
               ),
             ],
           ),

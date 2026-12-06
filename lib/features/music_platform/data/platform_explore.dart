@@ -1,4 +1,5 @@
 import '../../../shared/models/track.dart';
+import '../../../shared/models/playlist_play_count.dart';
 import '../../../shared/models/track_page.dart';
 import 'track_page_utils.dart';
 import '../../../core/cache/browse_response_cache.dart';
@@ -33,11 +34,13 @@ class PlatformExploreItem {
     this.subtitle = '',
     this.moduleId = '',
     this.tag = '',
+    this.playCount,
     this.sceneContent = PlatformSceneContent.tracks,
   });
   final String id, title, cover, rankCid;
   final String subtitle, moduleId, tag;
   final PlatformExploreKind kind;
+  final int? playCount;
   final PlatformSceneContent sceneContent;
 }
 
@@ -137,6 +140,7 @@ class PlatformExploreRepository {
             ]),
             cover: cover,
             kind: kind,
+            playCount: playlistPlayCount(row),
             rankCid: text(['rank_cid']),
             subtitle: text([
               'singername',
@@ -374,6 +378,7 @@ class PlatformExploreRepository {
             title: '${row['title'] ?? row['name'] ?? ''}',
             cover: PlatformArtwork.fromPayload(row),
             kind: PlatformExploreKind.playlist,
+            playCount: playlistPlayCount(row),
             subtitle:
                 '${MusicPlatformApi.objectMap(row['author_info'])['user_name'] ?? ''}',
           ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../../../core/performance/background_json.dart' show largeJsonValue;
 import '../../../shared/models/track.dart';
+import '../../../shared/models/playlist_play_count.dart';
 import '../../../shared/models/track_page.dart';
 import '../../../core/cache/browse_response_cache.dart';
 import '../data/track_page_utils.dart';
@@ -10,27 +11,39 @@ import '../data/platform_category_search.dart';
 import '../data/platform_explore.dart';
 import '../data/platform_search_repository.dart';
 import '../domain/platform_audio_quality.dart';
+import 'netease_android_playback_protocol.dart';
 import '../domain/membership_badge.dart';
+import 'together/netease_together_rights.dart';
 import 'netease_api.dart';
 import 'netease_song_metadata.dart';
 import '../domain/platform_search_user.dart';
 import 'netease_playback_log.dart';
+import 'netease_playback_recovery.dart';
 import 'netease_footprint.dart';
 import 'netease_preview.dart';
+import 'netease_media_uri.dart';
 import '../../../shared/models/song_search_facts.dart';
 
 /// NetEase DTOs stop here. Existing pages, bottom controls and search fields use
 /// the same Track / catalogue models as Kugou, with provider-qualified IDs.
 class NeteaseMusicRepository {
+  static const _accountPlaybackErrors = {'301', '302', '405', '415', '460'};
+
   NeteaseMusicRepository(
     this.api, {
+    this.supportsVivid,
     this.nativeLogEnabled = const bool.fromEnvironment(
       'MESTING_NATIVE_PLAYBACK_LOGGING',
+    ),
+    this.desktopLogEnabled = const bool.fromEnvironment(
+      'MESTING_DESKTOP_PLAYBACK_LOGGING',
     ),
   }) : credential = api.session?.credentialId;
   final NeteaseApi api;
   final String? credential;
+  final Future<bool> Function()? supportsVivid;
   final bool nativeLogEnabled;
+  final bool desktopLogEnabled;
   final _playlistIndexes = <String, Future<_NeteasePlaylistIndex>>{};
   final _playlistPages = <String, Future<TrackPage>>{};
   final _fixedCollections = <String, Future<List<Track>>>{};
@@ -47,8 +60,7 @@ class NeteaseMusicRepository {
 
   /// `startplay` updates recent plays; the separate `play` event carries only
   /// actual elapsed seconds. A 200 response is receipt, not proof of indexing.
-  /// Real/media clocks and original timestamps were checked against official
-  /// Android 9.6.15. The existing weblog transport remains request-local.
+  /// The journal chooses the transport used for each captured playback.
   Future<Map<String, dynamic>> reportPlayback({
     required String id,
     required bool started,
@@ -59,7 +71,35 @@ class NeteaseMusicRepository {
     int? nativeSequence,
     DateTime? eventTime,
     String endReason = 'playend',
+    bool desktop = false,
+    int durationSeconds = 0,
+    bool downloaded = false,
   }) {
+    if (desktop) {
+      if (!desktopLogEnabled ||
+          nativeSequence == null ||
+          startedAt == null ||
+          eventTime == null) {
+        return Future.error(const MusicPlatformException('网易云桌面播放日志未就绪'));
+      }
+      return api.reportNativePlayback(
+        log: neteaseDesktopPlaybackLog(
+          id: id,
+          started: started,
+          mediaSeconds: seconds,
+          realSeconds: realSeconds ?? seconds,
+          durationSeconds: durationSeconds,
+          startedAt: startedAt,
+          sourceId: sourceId,
+          downloaded: downloaded,
+          endReason: endReason,
+        ),
+        sequence: nativeSequence,
+        eventTime: eventTime,
+        expectedCredential: credential,
+        desktop: true,
+      );
+    }
     final log = neteasePlaybackLog(
       id: id,
       started: started,
@@ -417,6 +457,9 @@ class NeteaseMusicRepository {
                 song?.coverAsset ??
                 '${row['coverImgUrl'] ?? row['picUrl'] ?? row['img1v1Url'] ?? ''}',
             count: int.tryParse('${row['trackCount']}'),
+            playCount: kind == PlatformSearchKind.playlists
+                ? playlistPlayCount(row)
+                : null,
             track: song,
             lyric: lyric is List ? lyric.map(clean).join('\n') : clean(lyric),
           );
@@ -651,6 +694,9 @@ class NeteaseMusicRepository {
             title: clean(r['name']),
             cover: '${r['coverImgUrl'] ?? r['picUrl'] ?? ''}',
             kind: kind,
+            playCount: kind == PlatformExploreKind.playlist
+                ? playlistPlayCount(r)
+                : null,
             subtitle: clean(r['description'] ?? object(r['artist'])['name']),
           ),
         )
@@ -663,13 +709,26 @@ class NeteaseMusicRepository {
   }
 
   Future<Set<PlatformAudioQuality>> qualities(String id) async {
+    final recordingId = songId(id);
     final payload = await call('/song/detail', {
-      'ids': [songId(id)],
+      'ids': [recordingId],
     });
     final values = rows(payload['songs']);
     if (values.isEmpty) throw const MusicPlatformException('暂未获取网易云音质信息');
-    final row = values.where((row) => '${row['id']}' == songId(id)).firstOrNull;
+    final row = values
+        .where((row) => '${row['id']}' == recordingId)
+        .firstOrNull;
     if (row == null) throw const MusicPlatformException('网易云返回的歌曲音质信息不匹配');
+    final privilege = rows(
+      payload['privileges'],
+    ).where((value) => '${value['id']}' == recordingId).firstOrNull;
+    final flags =
+        int.tryParse(
+          '${privilege?['flag'] ?? object(row['privilege'])['flag']}',
+        ) ??
+        0;
+    bool hasFlag(int flag) => flags >= 0 && (flags & flag) != 0;
+
     bool has(String key) {
       final resource = object(row[key]);
       return resource.isNotEmpty &&
@@ -686,10 +745,15 @@ class NeteaseMusicRepository {
       if (has('hr')) PlatformAudioQuality.hiRes,
       if (has('m')) PlatformAudioQuality.higher,
       if (has('je')) PlatformAudioQuality.jyEffect,
-      if (has('sk')) PlatformAudioQuality.sky,
-      if (has('jm')) PlatformAudioQuality.jyMaster,
+      if (has('sk') ||
+          hasFlag(NeteaseAndroidPlaybackProtocol.immersivePrivilege))
+        PlatformAudioQuality.sky,
+      if (has('jm') || hasFlag(NeteaseAndroidPlaybackProtocol.masterPrivilege))
+        PlatformAudioQuality.jyMaster,
       if (has('db')) PlatformAudioQuality.dolby,
-      if (has('vivid')) PlatformAudioQuality.vivid,
+      if (has('vivid') ||
+          hasFlag(NeteaseAndroidPlaybackProtocol.vividPrivilege))
+        PlatformAudioQuality.vivid,
     };
   }
 
@@ -718,13 +782,118 @@ class NeteaseMusicRepository {
     }
   }
 
+  /// A room with unconfirmed or lower rights uses only anonymously granted
+  /// official audio. An authenticated host's URL cannot be reused here.
+  Future<Track?> resolveTogetherPublic(
+    Track track,
+    PlatformAudioQuality preferred, {
+    required bool strict,
+    required bool Function() current,
+    Future<void>? abortTrigger,
+  }) async {
+    if (credential != null ||
+        api.session != null ||
+        !togetherFreeQuality(preferred)) {
+      return null;
+    }
+    final tiers = PlatformAudioQuality.neteaseOrder;
+    final candidates = strict
+        ? [preferred]
+        : tiers.take(tiers.indexOf(preferred) + 1).toList().reversed;
+    for (final tier in candidates) {
+      if (!current()) return null;
+      try {
+        final resolved = await _resolveTier(
+          track,
+          tier,
+          requireQuality: strict,
+          abortTrigger: abortTrigger,
+          guest: true,
+        );
+        final delivered = PlatformAudioQuality.fromCode(
+          resolved.playbackQuality,
+        );
+        if (!resolved.isPreview &&
+            delivered != null &&
+            togetherFreeQuality(delivered) &&
+            tiers.indexOf(delivered) <= tiers.indexOf(tier)) {
+          return resolved;
+        }
+      } on MusicPlatformException {
+        // An unavailable level may have a lower public level or a lawful
+        // independently accessible copy of the same recording.
+      }
+    }
+    return null;
+  }
+
+  /// Collect both outcomes from the exact official recording. A trial is
+  /// remembered for the room policy while other versions are still checked.
+  Future<({Track? full, Track? preview, bool pending})> resolveRoomOfficial(
+    Track track,
+    PlatformAudioQuality preferred, {
+    required bool limited,
+    required bool strict,
+    required bool Function() current,
+    required Future<void> abortTrigger,
+  }) async {
+    if (limited
+        ? credential != null || api.session != null
+        : credential == null || api.session?.credentialId != credential) {
+      return (full: null, preview: null, pending: true);
+    }
+    Track? preview;
+    var pending = false;
+    final tiers = PlatformAudioQuality.neteaseOrder;
+    final candidates = strict
+        ? [preferred]
+        : tiers.take(tiers.indexOf(preferred) + 1).toList().reversed;
+    for (final tier in candidates) {
+      if (!current()) break;
+      try {
+        final song = await _resolveTier(
+          track,
+          tier,
+          requireQuality: strict,
+          abortTrigger: abortTrigger,
+          guest: limited,
+        );
+        if (!current()) break;
+        if (song.isPreview) {
+          preview ??= song;
+          continue;
+        }
+        final delivered = PlatformAudioQuality.fromCode(song.playbackQuality);
+        if (!limited || (delivered != null && togetherFreeQuality(delivered))) {
+          return (full: song, preview: preview, pending: pending);
+        }
+      } on MusicPlatformException catch (failure) {
+        if (failure.code != 'mediaUnavailable') pending = true;
+      }
+    }
+    return (full: null, preview: preview, pending: pending || !current());
+  }
+
   Future<Track> resolve(
     Track track,
     PlatformAudioQuality quality, {
     bool requireQuality = false,
     Future<void>? abortTrigger,
+    bool guest = false,
   }) async {
     if (track.source != TrackSource.netease) return track;
+    if (guest) {
+      if (credential != null || api.session != null) {
+        throw const MusicPlatformException('账号已变化，请重新选择歌曲');
+      }
+      return _resolveTier(
+        track,
+        PlatformAudioQuality.standard,
+        requireQuality: false,
+        abortTrigger: abortTrigger,
+        guest: true,
+      );
+    }
     if (api.session == null) throw const MusicPlatformException('请先登录网易云账号');
     // The normal playback policy may downgrade. A current-song manual switch
     // remains strict and must never report success for a different tier.
@@ -733,7 +902,8 @@ class NeteaseMusicRepository {
     final candidates = requireQuality
         ? [quality]
         : tiers.take(start + 1).toList().reversed.toList();
-    Object? failure;
+    MusicPlatformException? failure;
+    MusicPlatformException? unconfirmed;
     Track? preview;
     for (final tier in candidates) {
       try {
@@ -751,14 +921,18 @@ class NeteaseMusicRepository {
       } on MusicPlatformException catch (error) {
         if (api.session?.credentialId != credential ||
             requireQuality ||
-            {'301', '302', '405', '415', '460'}.contains(error.code)) {
+            _accountPlaybackErrors.contains(error.code)) {
           rethrow;
         }
+        // A tier with an incomplete response may still have playable media.
+        if (error is! NeteaseRecordingUnavailable) unconfirmed = error;
         failure = error;
       }
     }
     if (preview != null) return preview;
-    throw failure ?? const MusicPlatformException('网易云暂未提供可播放音质');
+    throw unconfirmed ??
+        failure ??
+        const MusicPlatformException('网易云暂未提供可播放音质');
   }
 
   Future<Track> _resolveTier(
@@ -766,6 +940,7 @@ class NeteaseMusicRepository {
     PlatformAudioQuality quality, {
     required bool requireQuality,
     Future<void>? abortTrigger,
+    bool guest = false,
   }) async {
     final level = quality.neteaseLevel;
     final recordingId = songId(track.id);
@@ -774,26 +949,60 @@ class NeteaseMusicRepository {
       'level': level,
     }, abortTrigger);
     final values = rows(payload['data']);
-    final row = values.isEmpty ? <String, dynamic>{} : values.first;
-    if (row['id'] != null && '${row['id']}' != recordingId) {
+    final row =
+        values.where((value) => '${value['id']}' == recordingId).firstOrNull ??
+        (values.length == 1 && values.single['id'] == null
+            ? values.single
+            : const <String, dynamic>{});
+    if (values.isNotEmpty && row.isEmpty) {
       throw const MusicPlatformException('网易云返回的音源与所选歌曲不匹配');
     }
+    final code = '${row['code'] ?? ''}';
     final url = '${row['url'] ?? ''}';
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        !{'http', 'https'}.contains(uri.scheme) ||
-        uri.host.isEmpty) {
-      throw const MusicPlatformException('网易云暂未提供播放权限，请核对账号会员或版权范围');
+    // The media CDN may offer an HTTP URL even though Android only opens it
+    // over TLS. Preserve the platform's signed path and query when upgrading.
+    final uri = neteaseMediaUri(url);
+    if ((code.isNotEmpty && code != '200') || uri == null) {
+      final message = guest ? '网易云暂未提供游客播放或试听地址' : '网易云暂未提供播放权限，请核对账号会员或版权范围';
+      if (_accountPlaybackErrors.contains(code)) {
+        throw MusicPlatformException(message, code: code);
+      }
+      // The per-song row must confirm a missing URL or unavailable recording.
+      // Empty lists, malformed addresses and server errors can be retried.
+      final missingUrl =
+          row.containsKey('url') && (row['url'] == null || url.trim().isEmpty);
+      if (row.isNotEmpty &&
+          ((missingUrl && (code.isEmpty || code == '200')) ||
+              (uri == null && const {'403', '404', '410'}.contains(code)))) {
+        throw NeteaseRecordingUnavailable(message, code: 'mediaUnavailable');
+      }
+      throw MusicPlatformException(message, code: 'mediaUnavailable');
     }
     final delivered =
         PlatformAudioQuality.fromNeteaseLevel(row['level'])?.code ?? '';
-    if (requireQuality && delivered != quality.code) {
-      throw const MusicPlatformException('网易云未返回所选音质，已保留原音源');
-    }
     final preview = neteaseResponseIsPreview(row, track.duration);
+    if (requireQuality && (delivered != quality.code || preview)) {
+      throw const MusicPlatformException('网易云未返回所选音质的完整音频，已保留原音源');
+    }
+    final isAv3a = NeteaseAndroidPlaybackProtocol.requiresAv3aDecoder(
+      row['type'],
+      uri,
+    );
+    if (isAv3a && (guest || preview || await supportsVivid?.call() != true)) {
+      // The ordinary resolver may try a lower official tier. Manual quality
+      // selection still requires the full requested recording on this route.
+      throw const MusicPlatformException(
+        '当前歌曲或音频输出不支持臻音全景声',
+        code: 'mediaUnavailable',
+      );
+    }
     return track.copyWith(
-      audioAsset: url,
-      audioOrigin: AudioOrigin(AudioOrigin.netease, track.id),
+      audioAsset: uri.toString(),
+      audioOrigin: AudioOrigin(
+        AudioOrigin.netease,
+        track.id,
+        encoding: isAv3a ? AudioOrigin.av3a : '',
+      ),
       audioHeaders: const {},
       audioBitrate: int.tryParse('${row['br']}') ?? 0,
       playbackQuality: delivered,

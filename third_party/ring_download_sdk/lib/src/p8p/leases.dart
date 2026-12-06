@@ -51,11 +51,17 @@ class P8PLeaseBook {
     required this.pieceBytes,
     required int Function() clockMicros,
     this.maxReservations = 4,
+    int? prefetchWindowPieces,
+    int? prefetchLookaheadPieces,
     this.maxAttempts = 3,
     this.repeatBudgetBytes = 0,
     this.taskBudget = const Duration(minutes: 5),
     int persistedPieces = 0,
-  }) : _clock = clockMicros,
+  }) : maxBufferedReservations = prefetchWindowPieces ?? maxReservations,
+       lookaheadPieces =
+           prefetchLookaheadPieces ?? prefetchWindowPieces ?? maxReservations,
+       prefetchEnabled = prefetchWindowPieces != null,
+       _clock = clockMicros,
        _persisted = persistedPieces {
     if (contentKey.isEmpty ||
         contentKey.length > 1024 ||
@@ -65,7 +71,12 @@ class P8PLeaseBook {
         pieceBytes < 1 ||
         pieceBytes > 1024 * 1024 ||
         maxReservations < 1 ||
-        maxReservations > 4 ||
+        maxReservations > (prefetchEnabled ? 8 : 4) ||
+        maxBufferedReservations < maxReservations ||
+        maxBufferedReservations > 32 ||
+        lookaheadPieces < maxBufferedReservations ||
+        lookaheadPieces > 256 ||
+        (prefetchLookaheadPieces != null && !prefetchEnabled) ||
         maxAttempts < 1 ||
         maxAttempts > 8 ||
         repeatBudgetBytes < 0 ||
@@ -81,6 +92,12 @@ class P8PLeaseBook {
   final String contentKey, fileSha256;
   final int generation, fileBytes, pieceBytes;
   final int maxReservations, maxAttempts, repeatBudgetBytes;
+  // Selection distance is not an allocation. A distant slow request can run
+  // while the prefix advances, without retaining a payload for every skipped
+  // index. Ready payloads and physical owners still share the independent cap.
+  final int lookaheadPieces;
+  final bool prefetchEnabled;
+  final int maxBufferedReservations;
   final Duration taskBudget;
   final int Function() _clock;
   final _leases = <int, P8PLease>{};
@@ -102,6 +119,8 @@ class P8PLeaseBook {
   bool get closed => _closed;
   bool get complete => _persisted == pieceCount;
   int get reservations => _leases.length + _ready.length;
+  int get activeReservations => _leases.length;
+  int get readyReservations => _ready.length;
 
   /// An immutable bounded ownership view. Reading it never expires a lease.
   List<P8PReservationSnapshot> get diagnosticReservations => List.unmodifiable([
@@ -158,9 +177,11 @@ class P8PLeaseBook {
     if (_closed ||
         complete ||
         now >= _taskDeadline ||
-        reservations >= maxReservations ||
+        activeReservations >= maxReservations ||
+        reservations >= maxBufferedReservations ||
         sizeOf(index) == 0 ||
         index < _persisted ||
+        (prefetchEnabled && index >= _persisted + lookaheadPieces) ||
         _ready.containsKey(index) ||
         source.isEmpty ||
         source.length > 128 ||
@@ -213,6 +234,47 @@ class P8PLeaseBook {
         attempts > 0 &&
         attempts < maxAttempts &&
         _repeatReserved + sizeOf(index) <= repeatBudgetBytes;
+  }
+
+  /// A missing writable prefix cannot use later pieces when its attempts or
+  /// finite repeat credit are exhausted. This query never releases ownership,
+  /// refunds credit or changes the deadline. A trusted zero-body HTTP owner may
+  /// still receive an admission rejection and refund its charged repeat only
+  /// after physical stop; price those limited possible refunds conservatively.
+  bool hasUnrecoverablePrefix({
+    Iterable<P8PLease> pendingBodylessAdmissions = const [],
+  }) {
+    if (_closed || complete || phase(_persisted) != P8PPiecePhase.missing) {
+      return false;
+    }
+    final attempts = _attempts[_persisted] ?? 0;
+    if (attempts == 0) return false;
+    if (attempts >= maxAttempts) return true;
+    var refund = 0;
+    final admissionSlots = 2 - _admissionRejections;
+    final possibleRefunds = <int>[];
+    final counted = <int>{};
+    for (final lease in pendingBodylessAdmissions) {
+      if (!counted.add(lease.id) ||
+          !identical(_leases[lease.id], lease) ||
+          lease.source != 'https' ||
+          !lease._repeatCharged) {
+        continue;
+      }
+      if (_admissionRejected.contains(lease.id)) {
+        refund += lease.bytes;
+      } else if (!_cancelling.contains(lease.id)) {
+        possibleRefunds.add(lease.bytes);
+      }
+    }
+    // One remaining rejection may apply to either live HTTP request. Wait
+    // whenever the largest legal refund can restore the missing prefix; the
+    // caller's iteration order cannot rule out that still-possible recovery.
+    possibleRefunds.sort((a, b) => b.compareTo(a));
+    for (final bytes in possibleRefunds.take(admissionSlots)) {
+      refund += bytes;
+    }
+    return _repeatReserved - refund + sizeOf(_persisted) > repeatBudgetBytes;
   }
 
   bool accepts(P8PLease lease) =>

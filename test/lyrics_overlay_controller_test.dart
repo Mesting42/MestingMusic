@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
+import 'package:mesting_music/core/platform/lyric_presentation.dart';
 import 'package:mesting_music/core/platform/lyrics_overlay_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -95,13 +98,17 @@ void main() {
     expect(bridge.permissionRequestCount, 0);
     expect(bridge.lastShow, isNull);
 
+    final visible = Completer<void>();
+    final listener = container.listen(lyricsOverlayProvider, (_, next) {
+      if (next.visible && !visible.isCompleted) visible.complete();
+    });
+    addTearDown(listener.close);
     bridge.permitted = true;
     bridge.onAction?.call({
       'action': 'notificationPermissionResult',
       'granted': true,
     });
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+    await visible.future.timeout(const Duration(seconds: 2));
 
     expect(bridge.permissionRequestCount, 0);
     expect(bridge.lastShow?['current'], '风吹过的地方');
@@ -125,6 +132,7 @@ void main() {
     bridge.onAction?.call({
       'action': 'settingsChanged',
       'fontSize': 24,
+      'fontStyle': 'kai',
       'textColor': '#FFFF7FA0',
       'locked': true,
     });
@@ -132,11 +140,42 @@ void main() {
 
     final settings = container.read(lyricsOverlayProvider);
     expect(settings.fontSize, 24);
+    expect(settings.fontStyle, 'kai');
+    expect(preferences.getString('lyrics_overlay_font_style_v1'), 'kai');
     expect(settings.textColor, '#FFFF7FA0');
     expect(settings.locked, isTrue);
     expect(preferences.getDouble('lyrics_overlay_font_size'), 24);
     expect(preferences.getString('lyrics_overlay_text_color'), '#FFFF7FA0');
     expect(preferences.getBool('lyrics_overlay_locked'), isTrue);
+  });
+
+  test('等待桌面授权结果期间选择状态栏时保留后一次选择', () async {
+    SharedPreferences.setMockInitialValues({});
+    final bridge = _FakeLyricsOverlayBridge();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(
+          await SharedPreferences.getInstance(),
+        ),
+        lyricsOverlayBridgeProvider.overrideWithValue(bridge),
+      ],
+    );
+    addTearDown(container.dispose);
+    final desktop = container.read(lyricsOverlayProvider.notifier);
+    await desktop.refreshPermissions();
+    final gate = Completer<bool>();
+    bridge.permissionGate = gate.future;
+    final show = desktop.show(current: '等待授权');
+    await container
+        .read(lyricPresentationProvider.notifier)
+        .select(LyricPresentation.statusText);
+    gate.complete(true);
+    await show;
+    expect(bridge.lastShow, isNull);
+    expect(
+      container.read(lyricPresentationProvider),
+      LyricPresentation.statusText,
+    );
   });
 
   test('通知栏解锁桌面歌词时保留当前歌词内容', () async {
@@ -211,10 +250,11 @@ class _FakeLyricsOverlayBridge extends LyricsOverlayBridge {
   Map<String, Object>? lastShow;
   Map<String, Object>? lastUpdate;
   bool permitted = true;
+  Future<bool>? permissionGate;
   int permissionRequestCount = 0;
 
   @override
-  Future<bool> canDrawOverlays() async => permitted;
+  Future<bool> canDrawOverlays() async => await permissionGate ?? permitted;
 
   @override
   Future<bool> notificationPermissionGranted() async => true;

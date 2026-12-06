@@ -1,3 +1,4 @@
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import 'qishui_models.dart';
@@ -44,7 +45,10 @@ class QishuiPlaylistGrid extends StatelessWidget {
                     aspectRatio: 1,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
-                      child: ArtworkImage(uri: list.cover, fit: BoxFit.cover),
+                      child: PlaylistPlayCountOverlay(
+                        count: list.playCount,
+                        child: ArtworkImage(uri: list.cover, fit: BoxFit.cover),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:mesting_music/features/experience/presentation/music_library_page.dart';
 import 'package:mesting_music/features/music_platform/presentation/beta_personal_profile.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_avatar.dart';
 import 'package:mesting_music/features/themes/app_theme.dart';
@@ -31,6 +32,7 @@ void main() {
     WidgetTester tester, {
     bool dark = false,
     bool narrow = false,
+    bool realLibrary = false,
   }) async {
     final fixture = await PersonalProfileFixture.create();
     final router = GoRouter(
@@ -38,8 +40,9 @@ void main() {
       routes: [
         GoRoute(
           path: '/music/library',
-          builder: (_, _) =>
-              const Scaffold(body: Center(child: Text('固定音乐库入口'))),
+          builder: (_, _) => realLibrary
+              ? const Scaffold(body: MusicLibraryPage())
+              : const Scaffold(body: Center(child: Text('固定音乐库入口'))),
         ),
         GoRoute(
           path: '/profile',
@@ -100,8 +103,9 @@ void main() {
             find.byKey(const ValueKey('netease-personal-statistics')),
             findsOneWidget,
           );
-          expect(find.text('创建的歌单 · 2'), findsOneWidget);
-          expect(find.text('收藏的歌单 · 2', skipOffstage: false), findsOneWidget);
+          expect(find.text('创建的歌单 · 2'), findsNothing);
+          expect(find.text('收藏的歌单 · 2', skipOffstage: false), findsNothing);
+          expect(find.text('网易云听歌排行'), findsNothing);
           expect(find.text('Lv.9'), findsOneWidget);
           expect(find.byType(BetaGlassButton), findsNWidgets(6));
           final scroll = find.byType(CustomScrollView);
@@ -176,7 +180,7 @@ void main() {
         fixture.favorites.add(next.take(673).toList());
         await tester.pump();
         await tester.pump();
-        expect(find.text('673 首歌曲'), findsOneWidget);
+        expect(find.text('673 首歌曲'), findsNothing);
         expect(avatarBuilds, 0);
         expect(buttonBuilds, 0);
       } finally {
@@ -188,7 +192,9 @@ void main() {
   testWidgets('liked cover uses its 64 logical pixel decode budget', (
     tester,
   ) async {
-    await mount(tester);
+    final (_, router) = await mount(tester, realLibrary: true);
+    router.go('/music/library');
+    await settle188(tester);
     final artwork = tester.widget<ArtworkImage>(
       find.descendant(
         of: find.widgetWithText(ListTile, '我喜欢的音乐'),

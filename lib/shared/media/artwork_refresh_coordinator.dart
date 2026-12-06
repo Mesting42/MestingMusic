@@ -99,7 +99,9 @@ class ArtworkRefreshCoordinator {
   }
 
   Future<void> prepareCached(Map<String, dynamic> body) async {
-    final pictures = _pictures(body).values.take(12);
+    // Warming consumes only the leading covers. Avoid projecting every row
+    // in a restored catalogue before the destination's first frame.
+    final pictures = _pictures(body, limit: 12).values;
     final deadline = DateTime.now().add(const Duration(seconds: 2));
     await Future.wait([
       for (final uri in pictures)
@@ -294,23 +296,30 @@ class ArtworkRefreshCoordinator {
     }
   }
 
-  Map<String, String> _pictures(Object? body, {bool includeEmpty = false}) {
+  Map<String, String> _pictures(
+    Object? body, {
+    bool includeEmpty = false,
+    int? limit,
+  }) {
+    final found = <String, String>{};
     final projection = body is Map ? body[browseArtworkProjectionKey] : null;
     if (projection is Map && projection.length <= 8192) {
       // Protocol adapters resolve their own picture DTOs. Only the preferred
       // rendered URI participates in readiness; raw base URLs and unused CDN
       // alternatives must never allow an unprepared page to be published.
-      return {
-        for (final entry in projection.entries)
-          if (entry.key is String &&
-              entry.value is String &&
-              (includeEmpty && entry.value == '' ||
-                  entry.value.length < 8192 &&
-                      _httpScheme.hasMatch(entry.value)))
-            entry.key as String: entry.value as String,
-      };
+      for (final entry in projection.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String &&
+            value is String &&
+            (includeEmpty && value.isEmpty ||
+                value.length < 8192 && _httpScheme.hasMatch(value))) {
+          found[key] = value;
+          if (found.length == limit) break;
+        }
+      }
+      return found;
     }
-    final found = <String, String>{};
     final stack = <({Object? value, String path, int depth, bool image})>[
       (value: body, path: '', depth: 0, image: false),
     ];
@@ -349,6 +358,7 @@ class ArtworkRefreshCoordinator {
           _httpScheme.hasMatch(value)) {
         found[node.path] = value;
       }
+      if (found.length == limit) break;
     }
     return found;
   }

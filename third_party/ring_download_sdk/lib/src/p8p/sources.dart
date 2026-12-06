@@ -101,10 +101,13 @@ class P8PHttpPieceSource implements P8PPieceSource {
     this.read, {
     this.id = 'https',
     this.readWithProgress,
+    this.mayReadLocalCache = false,
   });
   final P8POrderedWriter writer;
   final P8PRangeReader read;
   final P8PProgressRangeReader? readWithProgress;
+  // Cache reads verify normally but do not report network body progress.
+  final bool mayReadLocalCache;
   @override
   final String id;
   final _active = <int, P8PSourceRequest>{};
@@ -150,7 +153,13 @@ class P8PHttpPieceSource implements P8PPieceSource {
         verified.complete();
       } catch (error, stack) {
         if (error is P8PSourceDeferred) {
-          if (received != 0 || !writer.book.rejectAdmission(lease)) {
+          if (token.isCancelled || _closed || !writer.book.accepts(lease)) {
+            // Another verified owner or a deadline can cancel this request
+            // while its bodyless response is in flight. That late response
+            // cannot turn the acknowledged cancellation into a source fault.
+            writer.book.cancel(lease);
+            verified.completeError(P8PLeaseCancelled(), stack);
+          } else if (received != 0 || !writer.book.rejectAdmission(lease)) {
             writer.book.cancel(lease);
             verified.completeError(
               StateError('p8p_invalid_admission_rejection'),

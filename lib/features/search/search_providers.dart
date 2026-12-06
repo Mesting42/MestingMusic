@@ -280,6 +280,12 @@ class MusicSearchController extends Notifier<MusicSearchState> {
 
   Future<void> retry() => submit(state.query);
 
+  /// Search pages with their own repository share the account-scoped history.
+  void rememberRecentSearch(String value) {
+    final query = value.trim();
+    if (query.isNotEmpty) _rememberQuery(query);
+  }
+
   void removeRecentSearch(String query) {
     final recent = [...state.recentSearches]..remove(query);
     _saveRecentSearches(recent);

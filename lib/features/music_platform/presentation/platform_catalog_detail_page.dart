@@ -1,9 +1,12 @@
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import 'platform_search_landing.dart' show PlatformExploreSongsPage;
 import '../data/platform_explore.dart';
 import '../../../shared/widgets/music_list_footer.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../platform_backend_providers.dart';
 import '../domain/platform_session.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'package:flutter/material.dart';
 import '../../../core/cache/cached_browse_loader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +24,11 @@ import '../data/music_platform_api.dart';
 import 'platform_design.dart';
 import '../netease/netease_features_page.dart';
 import '../netease/netease_features_repository.dart';
+import '../netease/netease_user_providers.dart';
+import '../../../shared/widgets/music_glass_segments.dart';
+import '../../../shared/widgets/beta_glass_controls.dart';
 import 'platform_play_all_button.dart';
+import '../../../shared/widgets/collection_play_all_button.dart';
 import '../../player/presentation/beta_playback_actions.dart';
 import 'platform_feedback.dart';
 
@@ -43,6 +50,9 @@ class _PlatformCatalogDetailPageState
   int _page = 0;
   String? _error;
   int _sourceOffset = 0;
+  String _artistSection = '音乐';
+  Future<NeteaseBatch>? _artistAlbums;
+  Future<List<String>>? _artistActivity;
   late final String? _owner, _token;
   @override
   void initState() {
@@ -176,31 +186,48 @@ class _PlatformCatalogDetailPageState
     super.dispose();
   }
 
-  Future<void> _playAll() async {
+  bool get _currentCollection =>
+      mounted &&
+      ref.read(platformAccountProvider).value?.ownerId == _owner &&
+      ref.read(platformAccountProvider).value?.token == _token;
+
+  Future<List<Track>> _completeTracks() async {
+    while (_more && _currentCollection) {
+      final before = _page;
+      final itemCount = _tracks.length;
+      await _load();
+      if (_error != null) throw StateError(_error!);
+      if (_more && _page == before) throw StateError('完整歌曲列表尚未加载，请重试');
+      if (_more && _tracks.length == itemCount) {
+        throw StateError('来源重复返回相同内容，请重试');
+      }
+    }
+    return _currentCollection ? List<Track>.of(_tracks) : <Track>[];
+  }
+
+  Future<void> _playAll([PlaybackOrder? order]) async {
     if (_busy || _playingAll) return;
     setState(() => _playingAll = true);
-    bool current() =>
-        mounted &&
-        ref.read(platformAccountProvider).value?.ownerId == _owner &&
-        ref.read(platformAccountProvider).value?.token == _token;
     try {
-      while (_more && current()) {
-        final before = _page;
-        final itemCount = _tracks.length;
-        await _load();
-        if (_error != null) throw StateError(_error!);
-        if (_more && _page == before) throw StateError('完整歌曲列表尚未加载，请重试');
-        if (_more && _tracks.length == itemCount) {
-          throw StateError('来源重复返回相同内容，未更改播放队列，请重试');
+      final queue = await _completeTracks();
+      if (mounted && _currentCollection && queue.isNotEmpty) {
+        if (order == null) {
+          await playBetaSelection(
+            context,
+            ref,
+            queue.first,
+            playAll: queue,
+            stillCurrent: () => _currentCollection,
+          );
+        } else {
+          await playBetaCollection(
+            context,
+            ref,
+            queue,
+            order,
+            stillCurrent: () => _currentCollection,
+          );
         }
-      }
-      if (mounted && current() && _tracks.isNotEmpty) {
-        await playBetaSelection(
-          context,
-          ref,
-          _tracks.first,
-          playAll: List.of(_tracks),
-        );
       }
     } catch (error) {
       if (mounted) showPlatformFailure(context, error);
@@ -211,55 +238,203 @@ class _PlatformCatalogDetailPageState
 
   /// Artist information has its own compact navigation. Album/song collection
   /// headers must not push the artist's album/MV/follow actions out of reach.
-  Widget _artistHeader(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(22),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(50),
-              child: ref.watch(usesNeteaseProvider)
-                  ? ArtworkImage(uri: widget.hit.cover, width: 80, height: 80)
-                  : KugouArtistPortrait(
+  Widget _artistHeader(BuildContext context) => ref.watch(usesNeteaseProvider)
+      ? _neteaseArtistHeader(context)
+      : Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(50),
+                    child: KugouArtistPortrait(
                       artistId: widget.hit.id,
                       cover: widget.hit.cover,
                       size: 80,
                     ),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.hit.subtitle.isNotEmpty) ...[
-                    Text(
-                      widget.hit.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (widget.hit.subtitle.isNotEmpty) ...[
+                          Text(
+                            widget.hit.subtitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        PlatformPlayAllButton(
+                          loading: _playingAll,
+                          onPressed: _busy || _tracks.isEmpty ? null : _playAll,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                  ],
-                  PlatformPlayAllButton(
-                    loading: _playingAll,
-                    onPressed: _busy || _tracks.isEmpty ? null : _playAll,
                   ),
                 ],
               ),
+            ],
+          ),
+        );
+
+  Widget _neteaseArtistHeader(BuildContext context) {
+    final hit = widget.hit;
+    final info = ref.watch(neteaseArtistProfileProvider(hit.id)).value;
+    final cover = info?.cover.isNotEmpty == true ? info!.cover : hit.cover;
+    final role = info?.role.isNotEmpty == true ? info!.role : hit.subtitle;
+    final uid = info?.userId;
+    final features = NeteaseFeaturesRepository(
+      ref.watch(neteaseMusicRepositoryProvider),
+    );
+    Future<NeteaseBatch> albums() =>
+        features.load(NeteaseFeed.artistAlbums, id: hit.id);
+    Future<List<String>> activity() =>
+        ref.read(neteaseUserRepositoryProvider).publicActivity(uid!);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (cover.isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: ArtworkImage(
+                uri: cover,
+                height: 150,
+                width: double.infinity,
+              ),
             ),
+            const SizedBox(height: 14),
           ],
-        ),
-        if (ref.watch(usesNeteaseProvider))
+          Text(
+            info?.name.isNotEmpty == true ? info!.name : hit.title,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          if (role.isNotEmpty || info?.fans != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                [
+                  if (role.isNotEmpty) role,
+                  if (info?.fans case final int fans) '$fans 粉丝',
+                ].join(' · '),
+              ),
+            ),
+          if (info?.bio.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                info!.bio,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           NeteaseResourceActions(
             item: NeteaseItem(
-              id: widget.hit.id,
-              name: widget.hit.title,
+              id: hit.id,
+              name: hit.title,
               kind: NeteaseEntity.artist,
             ),
           ),
-      ],
-    ),
-  );
+          const SizedBox(height: 6),
+          MusicGlassSegments<String>(
+            expand: true,
+            groupValue: _artistSection,
+            children: const {
+              '音乐': Text('音乐'),
+              '专辑': Text('专辑'),
+              '动态': Text('动态'),
+            },
+            onValueChanged: (section) {
+              if (section == null) return;
+              setState(() {
+                _artistSection = section;
+                if (section == '专辑') _artistAlbums ??= albums();
+                if (section == '动态' && uid != null) {
+                  _artistActivity ??= activity();
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 14),
+          if (_artistSection == '音乐')
+            PlatformPlayAllButton(
+              loading: _playingAll,
+              onPressed: _busy || _tracks.isEmpty ? null : _playAll,
+            )
+          else if (_artistSection == '专辑')
+            FutureBuilder<NeteaseBatch>(
+              future: _artistAlbums,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return TextButton(
+                    onPressed: () => setState(() => _artistAlbums = albums()),
+                    child: const Text('专辑读取失败，重试'),
+                  );
+                }
+                final page = snapshot.data;
+                if (page == null) {
+                  return const Center(child: BetaActivityIndicator());
+                }
+                if (page.items.isEmpty) return const Text('暂无公开专辑');
+                return Column(
+                  children: [
+                    for (final item in page.items)
+                      ListTile(
+                        leading: ArtworkImage(
+                          uri: item.cover,
+                          width: 44,
+                          height: 44,
+                        ),
+                        title: Text(item.name),
+                        onTap: () => openNeteaseItem(context, item),
+                      ),
+                    if (page.more)
+                      TextButton(
+                        onPressed: () => openNeteaseFeed(
+                          context,
+                          NeteaseFeed.artistAlbums,
+                          id: hit.id,
+                        ),
+                        child: const Text('查看全部专辑'),
+                      ),
+                  ],
+                );
+              },
+            )
+          else if (uid == null)
+            const Text('平台暂未提供关联的动态主页')
+          else
+            FutureBuilder<List<String>>(
+              future: _artistActivity ??= activity(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return TextButton(
+                    onPressed: () =>
+                        setState(() => _artistActivity = activity()),
+                    child: const Text('动态读取失败，重试'),
+                  );
+                }
+                final posts = snapshot.data;
+                if (posts == null) {
+                  return const Center(child: BetaActivityIndicator());
+                }
+                return posts.isEmpty
+                    ? const Text('暂无可查看的公开动态')
+                    : Column(
+                        children: posts
+                            .map((post) => ListTile(title: Text(post)))
+                            .toList(),
+                      );
+              },
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -281,81 +456,120 @@ class _PlatformCatalogDetailPageState
       );
     }
     final coverHeader = widget.hit.kind != PlatformSearchKind.artists;
+    final tracksVisible =
+        coverHeader ||
+        account?.platform != MusicPlatform.netease ||
+        _artistSection == '音乐';
     return PlatformPageFrame(
       title: widget.hit.title,
       headerInScroll: coverHeader,
       child: PlatformRankingScrollShell(
         title: widget.hit.title,
         enabled: coverHeader,
-        child: AutomaticSongPaging(
-          songListId:
-              'catalog:${widget.hit.kind.name}:${widget.hit.globalId.isEmpty ? widget.hit.id : widget.hit.globalId}',
-          enabled: _more && !_busy && !_playingAll && _error == null,
-          onLoadMore: _load,
-          child: ListView.builder(
-            cacheExtent: MediaQuery.sizeOf(context).height,
-            key: PageStorageKey(
-              'catalog-${widget.hit.kind.name}-${widget.hit.id}',
-            ),
-            padding: BetaContentInsets.musicPaddingOf(
-              context,
-              EdgeInsets.only(bottom: 190),
-            ),
-            itemCount: _tracks.length + 2,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                if (!coverHeader) return _artistHeader(context);
-                return Column(
-                  children: [
-                    LibraryCollectionMasthead(
-                      title: widget.hit.title,
-                      cover: widget.hit.cover.isNotEmpty
-                          ? widget.hit.cover
-                          : _tracks.firstOrNull?.coverAsset ?? '',
-                      total: _tracks.length,
-                      countLabel: _more ? '已加载 ${_tracks.length} 首歌曲' : null,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: PlatformPlayAllButton(
+        child: PlaylistLoading(
+          // The first frame precedes the scheduled request. A completed empty
+          // page also advances this counter and should show its empty state.
+          loading: coverHeader && _page == 0 && _error == null,
+          cover: true,
+          child: AutomaticSongPaging(
+            songListId:
+                'catalog:${widget.hit.kind.name}:${widget.hit.globalId.isEmpty ? widget.hit.id : widget.hit.globalId}',
+            enabled:
+                tracksVisible &&
+                _more &&
+                !_busy &&
+                !_playingAll &&
+                _error == null,
+            onLoadMore: _load,
+            child: ListView.builder(
+              cacheExtent: MediaQuery.sizeOf(context).height,
+              key: PageStorageKey(
+                'catalog-${widget.hit.kind.name}-${widget.hit.id}',
+              ),
+              padding: BetaContentInsets.musicPaddingOf(
+                context,
+                EdgeInsets.only(bottom: 190),
+              ),
+              itemCount: tracksVisible ? _tracks.length + 2 : 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  if (!coverHeader) return _artistHeader(context);
+                  return Column(
+                    children: [
+                      LibraryCollectionMasthead(
+                        title: widget.hit.title,
+                        cover: widget.hit.cover.isNotEmpty
+                            ? widget.hit.cover
+                            : _tracks.firstOrNull?.coverAsset ?? '',
+                        total: _tracks.length,
+                        showCount: false,
+                        hidePlaylistPlatformLabel:
+                            widget.hit.kind == PlatformSearchKind.playlists,
+                        search: CollectionTrackSearch(
+                          tracks: List<Track>.of(_tracks),
+                          loadAll: _busy ? null : _completeTracks,
+                          onSelected: (track) => playBetaSelection(
+                            context,
+                            ref,
+                            track,
+                            stillCurrent: () =>
+                                mounted &&
+                                ref
+                                        .read(platformAccountProvider)
+                                        .value
+                                        ?.ownerId ==
+                                    _owner &&
+                                ref
+                                        .read(platformAccountProvider)
+                                        .value
+                                        ?.token ==
+                                    _token,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
+                        child: PlaylistSongToolbar(
+                          playLeading: true,
                           loading: _playingAll,
                           total: _more ? null : _tracks.length,
-                          onPressed: _busy || _tracks.isEmpty ? null : _playAll,
+                          loadedCount: _more ? _tracks.length : null,
+                          onPlayWithOrder: _busy || _tracks.isEmpty
+                              ? null
+                              : _playAll,
                         ),
                       ),
-                    ),
-                    if (ref.watch(usesNeteaseProvider) &&
-                        widget.hit.kind != PlatformSearchKind.playlists)
-                      NeteaseResourceActions(
-                        item: NeteaseItem(
-                          id: widget.hit.id,
-                          name: widget.hit.title,
-                          kind: widget.hit.kind == PlatformSearchKind.artists
-                              ? NeteaseEntity.artist
-                              : NeteaseEntity.album,
+                      if (ref.watch(usesNeteaseProvider) &&
+                          widget.hit.kind != PlatformSearchKind.playlists)
+                        NeteaseResourceActions(
+                          item: NeteaseItem(
+                            id: widget.hit.id,
+                            name: widget.hit.title,
+                            kind: widget.hit.kind == PlatformSearchKind.artists
+                                ? NeteaseEntity.artist
+                                : NeteaseEntity.album,
+                          ),
                         ),
-                      ),
-                  ],
-                );
-              }
-              if (index <= _tracks.length) {
-                return EditorialTrackRow(
-                  track: _tracks[index - 1],
-                  contextTracks: _tracks,
-                );
-              }
-              if (_busy) return const PlatformFeedbackState(loading: true);
-              if (_error != null) {
-                return TextButton(onPressed: _load, child: Text(_error!));
-              }
-              return _tracks.isEmpty
-                  ? const EditorialEmpty('平台暂未返回歌曲')
-                  : _more
-                  ? const SizedBox(height: 12)
-                  : const MusicListEnd();
-            },
+                    ],
+                  );
+                }
+                if (index <= _tracks.length) {
+                  return EditorialTrackRow(
+                    track: _tracks[index - 1],
+                    contextTracks: _tracks,
+                  );
+                }
+                if (_busy) return const PlatformFeedbackState(loading: true);
+                if (_error != null) {
+                  return TextButton(onPressed: _load, child: Text(_error!));
+                }
+                return _tracks.isEmpty
+                    ? const EditorialEmpty('平台暂未返回歌曲')
+                    : _more
+                    ? const SizedBox(height: 12)
+                    : const MusicListEnd();
+              },
+            ),
           ),
         ),
       ),

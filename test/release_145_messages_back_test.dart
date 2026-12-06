@@ -43,6 +43,41 @@ class _Messages extends NeteaseMessagesRepository {
 
 void main() {
   setUpAll(initialize151QA);
+  testWidgets('message shortcuts use three columns on the same row', (
+    tester,
+  ) async {
+    final fixture = await PersonalProfileFixture.create(
+      extraOverrides: [
+        neteaseMessagesRepositoryProvider.overrideWith((ref) {
+          final repo = _Messages(ref.watch(neteaseMusicRepositoryProvider));
+          ref.onDispose(repo.dispose);
+          return repo;
+        }),
+      ],
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: fixture.container,
+        child: MaterialApp(
+          theme: theme151(false),
+          home: const NeteaseMessagesPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final fans = tester.getCenter(find.text('新增粉丝'));
+    final comments = tester.getCenter(find.text('评论和@提及'));
+    final notices = tester.getCenter(find.text('赞和通知'));
+    expect(fans.dy, closeTo(comments.dy, 1));
+    expect(comments.dy, closeTo(notices.dy, 1));
+    expect(fans.dx, lessThan(comments.dx));
+    expect(comments.dx, lessThan(notices.dx));
+    expect(tester.takeException(), isNull);
+  });
   for (final edge in [false, true]) {
     testWidgets(
       'actual inbox/chat retain My stack after two backs edge=$edge',

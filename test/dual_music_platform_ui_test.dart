@@ -17,7 +17,7 @@ import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/core/platform/distribution_channel.dart';
 import 'package:mesting_music/features/auth/beta_account_choice.dart';
 import 'package:mesting_music/features/auth/presentation/beta_welcome_page.dart';
-import 'package:mesting_music/features/auth/presentation/mesting_music_companions.dart';
+import 'package:mesting_music/features/auth/presentation/entry_glass.dart';
 import 'package:mesting_music/features/music_platform/data/embedded_music_server.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/data/platform_session_store.dart';
@@ -223,7 +223,12 @@ void main() {
         await capture(tester, 'netease-account-$dark');
         await tester.tap(find.text('切换音乐平台'));
         await tester.pumpAndSettle();
-        expect(find.text('网易云音乐 · 当前平台'), findsOneWidget);
+        expect(find.text('网易云音乐'), findsOneWidget);
+        expect(find.text('当前平台'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('glass-platform-switch')),
+          findsOneWidget,
+        );
         await tester.tap(find.text('酷狗音乐'));
         await tester.pumpAndSettle();
         expect(find.text('手机号登录'), findsOneWidget);
@@ -263,7 +268,7 @@ void main() {
       'welcome groups platforms and retains incumbent controls ($dark)',
       (tester) async {
         await mount(tester, const BetaWelcomePage(), dark: dark);
-        expect(find.byType(MestingMusicCompanions), findsOneWidget);
+        expect(find.byType(EntryGlassMark), findsOneWidget);
         expect(find.text('酷狗登录'), findsOneWidget);
         expect(find.text('网易云登录'), findsOneWidget);
         expect(find.text('游客体验'), findsOneWidget);
@@ -286,14 +291,14 @@ void main() {
           find.byKey(const ValueKey('beta11-phone-field')),
           findsOneWidget,
         );
-        expect(find.byType(BetaGlassField), findsWidgets);
+        expect(find.byType(EntryLoginField), findsNWidgets(2));
         expect(tester.takeException(), isNull);
       },
       skip: !DistributionChannel.isBeta,
     );
 
     testWidgets(
-      'NetEase method selection uses existing glass buttons ($dark)',
+      'NetEase methods share the branded glass entry frame ($dark)',
       (tester) async {
         await mount(
           tester,
@@ -303,7 +308,7 @@ void main() {
         for (final method in NeteaseLoginMethod.values) {
           expect(find.text(method.label), findsOneWidget);
         }
-        expect(find.byType(BetaGlassButton), findsNWidgets(5));
+        expect(find.byType(EntryChoiceTile), findsNWidgets(4));
         await capture(tester, 'netease-methods-$dark');
         await tester.tap(find.text(NeteaseLoginMethod.email.label));
         await tester.pumpAndSettle();
@@ -315,7 +320,7 @@ void main() {
           find.byKey(const ValueKey('netease-login-password')),
           findsOneWidget,
         );
-        expect(find.byType(BetaGlassField), findsNWidgets(2));
+        expect(find.byType(EntryLoginField), findsNWidgets(2));
         expect(find.text('网易邮箱'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

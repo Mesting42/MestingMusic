@@ -194,6 +194,13 @@ class _RingShadowPainter extends CustomPainter {
           defaultTargetPlatform == TargetPlatform.linux ||
           defaultTargetPlatform == TargetPlatform.macOS);
 
+  // The product's default black ring has the same premultiplied output
+  // under Multiply and SrcOver, including on a translucent backdrop.
+  // Only a coloured shadow needs to read and multiply the destination.
+  BlendMode get _blendMode => color.r == 0 && color.g == 0 && color.b == 0
+      ? BlendMode.srcOver
+      : BlendMode.multiply;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || opacity <= 0 || blur <= 0) return;
@@ -266,7 +273,7 @@ class _RingShadowPainter extends CustomPainter {
       Paint()
         ..color = color.withValues(alpha: opacity)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur)
-        ..blendMode = BlendMode.multiply,
+        ..blendMode = _blendMode,
     );
   }
 
@@ -280,7 +287,7 @@ class _RingShadowPainter extends CustomPainter {
     canvas.saveLayer(
       layer,
       Paint()
-        ..blendMode = BlendMode.multiply
+        ..blendMode = _blendMode
         ..colorFilter = ColorFilter.matrix(<double>[
           0, 0, 0, 0, color.r * 255, //
           0, 0, 0, 0, color.g * 255, //

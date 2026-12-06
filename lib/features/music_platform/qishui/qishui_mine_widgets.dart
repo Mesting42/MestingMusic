@@ -1,3 +1,4 @@
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import '../../themes/music_typography.dart';
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ class QishuiMineHeader extends StatelessWidget {
     this.onFollowers,
     this.onLikes,
     this.onListening,
+    this.onRetrySocialStats,
     super.key,
   });
   final String nickname, avatar;
@@ -47,6 +49,7 @@ class QishuiMineHeader extends StatelessWidget {
   final int? following, followers, likes;
   final String? listeningLabel;
   final VoidCallback? onFollowing, onFollowers, onLikes, onListening;
+  final VoidCallback? onRetrySocialStats;
 
   Widget _stat(
     BuildContext context,
@@ -180,6 +183,11 @@ class QishuiMineHeader extends StatelessWidget {
                                   _stat(context, '获赞', likes, onLikes),
                                 ],
                               ),
+                              if (onRetrySocialStats != null)
+                                TextButton(
+                                  onPressed: onRetrySocialStats,
+                                  child: const Text('重试读取关注、粉丝和获赞'),
+                                ),
                             ],
                           ),
                         ),
@@ -323,7 +331,10 @@ class _QishuiMineCoverWall extends StatelessWidget {
                     for (final list in covers)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(20),
-                        child: ArtworkImage(uri: list.cover),
+                        child: PlaylistPlayCountOverlay(
+                          count: list.playCount,
+                          child: ArtworkImage(uri: list.cover),
+                        ),
                       ),
                   ],
                 ),
@@ -430,7 +441,11 @@ class QishuiMinePlaylistList extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ArtworkImage(uri: list.cover),
+                PlaylistPlayCountOverlay(
+                  count: list.playCount,
+                  compact: true,
+                  child: ArtworkImage(uri: list.cover),
+                ),
                 if (list.kind == 1)
                   const Icon(
                     Icons.favorite_rounded,

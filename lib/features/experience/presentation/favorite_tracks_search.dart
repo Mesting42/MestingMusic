@@ -1,6 +1,6 @@
+import '../../../shared/widgets/collection_track_search.dart';
 import '../../library/favorite_pins_provider.dart';
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/models/track.dart';
@@ -11,11 +11,14 @@ import '../../../shared/widgets/music_refresh_indicator.dart';
 import '../../../shared/widgets/keyboard_overlay_layout.dart';
 import '../../../shared/widgets/music_activity_indicator.dart';
 import '../../library/library_providers.dart';
+import '../../music_platform/presentation/platform_design.dart'
+    show PlatformFeedbackState;
 import '../../music_platform/presentation/library_collection_masthead.dart';
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../library/data/favorite_track_window.dart';
 import '../../../shared/widgets/automatic_song_paging.dart';
-import '../../music_platform/presentation/platform_comment_composer.dart';
 import 'editorial_widgets.dart';
+import '../../player/presentation/beta_playback_actions.dart';
 
 /// Filtering receives the full account-owned collection. It has no dependency
 /// on a global search client, and never limits matches to painted/lazy rows.
@@ -34,11 +37,22 @@ class FavoriteTracksSearch extends ConsumerStatefulWidget {
     required this.tracks,
     required this.header,
     required this.onRefresh,
-    required this.onCreatePlaylist,
+    required VoidCallback this.onCreatePlaylist,
     this.coverHeader = false,
     super.key,
-  });
-  final VoidCallback onCreatePlaylist;
+  }) : _inSongsTab = false;
+
+  const FavoriteTracksSearch.songsTab({
+    required this.tracks,
+    required this.header,
+    required this.onRefresh,
+    super.key,
+  }) : _inSongsTab = true,
+       coverHeader = false,
+       onCreatePlaylist = null;
+
+  final bool _inSongsTab;
+  final VoidCallback? onCreatePlaylist;
   final bool coverHeader;
   final List<Track> tracks;
   final Widget header;
@@ -50,6 +64,7 @@ class FavoriteTracksSearch extends ConsumerStatefulWidget {
 
 class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   final _text = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: 'Favorite tracks search');
   Object? _owner;
   String _query = '';
   bool _editing = false;
@@ -59,6 +74,43 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   Object? _searchError;
   List<Track> _results = const [];
 
+  @override
+  void initState() {
+    super.initState();
+    _searchFocus.addListener(_onSearchFocus);
+  }
+
+  void _onSearchFocus() {
+    if (widget._inSongsTab) {
+      if (_editing != _searchFocus.hasFocus) {
+        setState(() => _editing = _searchFocus.hasFocus);
+      }
+      return;
+    }
+    if (_searchFocus.hasFocus && !_editing) setState(() => _editing = true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Library tabs stay mounted. A hidden search must release the keyboard.
+    if (widget._inSongsTab && !TickerMode.valuesOf(context).enabled) {
+      _searchFocus.unfocus();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant FavoriteTracksSearch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget._inSongsTab &&
+        _query.trim().isNotEmpty &&
+        !identical(oldWidget.tracks, widget.tracks) &&
+        ref.exists(favoriteTrackWindowProvider)) {
+      // Refresh after an account's collection changes while a filter is open.
+      _setQuery(_query);
+    }
+  }
+
   void _setQuery(String value) {
     _debounce?.cancel();
     final generation = ++_searchGeneration;
@@ -67,6 +119,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
       _searchOffset = 0;
       _searchMore = false;
       _searchError = null;
+      _results = const [];
       _searching =
           value.trim().isNotEmpty && ref.exists(favoriteTrackWindowProvider);
     });
@@ -79,7 +132,9 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   }
 
   Future<void> _search(int generation, {bool append = false}) async {
-    if (!mounted || generation != _searchGeneration) return;
+    if (!mounted || generation != _searchGeneration || (append && _searching)) {
+      return;
+    }
     final window = ref.read(favoriteTrackWindowProvider);
     setState(() {
       _searching = true;
@@ -119,7 +174,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
     _debounce?.cancel();
     ++_searchGeneration;
     _text.clear();
-    FocusScope.of(context).unfocus();
+    _searchFocus.unfocus();
     setState(() {
       _editing = false;
       _query = '';
@@ -131,6 +186,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   void dispose() {
     _debounce?.cancel();
     ++_searchGeneration;
+    _searchFocus.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -142,6 +198,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
       _owner = owner;
       _query = '';
       _text.clear();
+      _searchFocus.unfocus();
       _editing = false;
       _debounce?.cancel();
       ++_searchGeneration;
@@ -159,25 +216,93 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
           );
   }
 
+  Widget _searchHeader(Widget? results) {
+    // Keep the same editor mounted in its header slot through IME transitions.
+    // Recreating it beside the keyboard would duplicate the visible search.
+    final search = CollectionSearchField(
+      key: const ValueKey('favorite-header-composer'),
+      controller: _text,
+      focusNode: _searchFocus,
+      onChanged: _setQuery,
+      results: results,
+      hint: widget._inSongsTab ? '搜索收藏歌曲' : '在曲目中搜索',
+      onDismiss: () => setState(() => _editing = false),
+      onSubmitted: (_) => _searchFocus.unfocus(),
+      onClear: () {
+        _text.clear();
+        _setQuery('');
+      },
+    );
+    if (widget._inSongsTab) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        child: search,
+      );
+    }
+    final createPlaylist = BetaGlassCircleButton(
+      label: '新建歌单',
+      onPressed: widget.onCreatePlaylist!,
+      icon: const Icon(Icons.add_rounded),
+    );
+    if (widget.coverHeader) {
+      return LibraryCollectionMasthead(
+        title: '我的喜欢',
+        hidePlaylistPlatformLabel: true,
+        search: search,
+        cover: widget.tracks.firstOrNull?.coverAsset ?? '',
+        showCount: false,
+        total: ref.watch(favoriteCollectionCountProvider),
+        toolbarActions: [createPlaylist],
+      );
+    }
+    return Column(
+      children: [
+        EditorialHeader('我的喜欢', back: true, trailing: createPlaylist),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: search,
+        ),
+      ],
+    );
+  }
+
   Widget _body(BuildContext context, FavoriteTrackWindow? window) {
-    final searching = _query.trim().isNotEmpty && window != null;
     final pins = ref.watch(favoritePinsProvider);
     final owner = ref.watch(activeLibraryOwnerProvider);
-    final candidates = searching
-        ? _results
-        : filterFavoriteTracks(widget.tracks, _query);
-    // Search preserves its own cursor and only reorders actual matches. A
-    // window update with no pins can reuse its list without indexing each row.
-    final tracks = pins.hasPins(owner)
-        ? pins.apply(owner, candidates, candidates.map((t) => t.id).toSet())
-        : candidates;
-    final loading = searching ? _searching : window?.loading ?? false;
-    final more = searching ? _searchMore : window?.hasMore ?? false;
-    final error = searching ? _searchError : window?.error;
+    List<Track> applyPins(List<Track> tracks) => pins.hasPins(owner)
+        ? pins.apply(owner, tracks, tracks.map((track) => track.id).toSet())
+        : tracks;
+    final tracks = applyPins(widget.tracks);
+    final matches = _query.trim().isEmpty
+        ? null
+        : applyPins(
+            window == null
+                ? filterFavoriteTracks(widget.tracks, _query)
+                : _results,
+          );
+    if (widget._inSongsTab) return _songsTab(window, matches);
+    final loading = window?.loading ?? false;
+    final more = window?.hasMore ?? false;
+    final error = window?.error;
     final rowExtent = EditorialTrackRow.fixedExtentOf(context);
-    Future<void> loadMore() => searching
-        ? _search(_searchGeneration, append: true)
-        : window?.loadMore() ?? Future.value();
+    Future<void> loadMore() => window?.loadMore() ?? Future.value();
+    final results = matches == null
+        ? null
+        : CollectionSearchResults(
+            matches: matches,
+            loading: _searching,
+            onLoadMore: _searchMore
+                ? () => _search(_searchGeneration, append: true)
+                : null,
+            onRetry: _searchError == null
+                ? null
+                : () => _search(_searchGeneration),
+            retryLabel: '搜索未完成，点击重试',
+            onSelected: (track) {
+              _close();
+              playBetaSelection(context, ref, track);
+            },
+          );
     return BetaMusicChromeCover(
       enabled: _editing,
       child: PopScope(
@@ -186,178 +311,201 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
           if (!didPop && _editing) _close();
         },
         child: KeyboardOverlayLayout(
-          builder: (context, lift, keyboard) => Stack(
-            children: [
-              MusicRefreshIndicator(
-                onRefresh: widget.onRefresh,
-                child: AutomaticSongPaging(
-                  songListId: 'favorites:${_query.trim().toLowerCase()}',
-                  enabled: more && !loading && error == null,
-                  onLoadMore: loadMore,
-                  skipDistantTop: rowExtent != null,
-                  child: CustomScrollView(
-                    key: const ValueKey('favorite-search-results'),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    semanticChildCount: tracks.length,
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.only(
-                          top: widget.coverHeader
-                              ? 0
-                              : MediaQuery.paddingOf(context).top + 14,
-                          bottom: _editing
-                              ? lift +
-                                    88 +
-                                    MediaQuery.viewPaddingOf(context).bottom
-                              : BetaContentInsets.musicBottomOf(context, 12),
-                        ),
-                        sliver: SliverMainAxisGroup(
-                          slivers: [
-                            SliverToBoxAdapter(
-                              child: Builder(
-                                builder: (context) {
-                                  if (widget.coverHeader) {
-                                    return LibraryCollectionMasthead(
-                                      title: '我的喜欢',
-                                      cover: widget.tracks.isEmpty
-                                          ? ''
-                                          : widget.tracks.first.coverAsset,
-                                      total: ref.watch(
-                                        favoriteCollectionCountProvider,
-                                      ),
-                                      toolbarActions: [
-                                        IconButton(
-                                          tooltip: '新建歌单',
-                                          onPressed: widget.onCreatePlaylist,
-                                          icon: const Icon(Icons.add_rounded),
-                                        ),
-                                      ],
-                                    );
-                                  }
-                                  return EditorialHeader(
-                                    '我的喜欢',
-                                    back: true,
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: '新建歌单',
-                                          onPressed: widget.onCreatePlaylist,
-                                          icon: const Icon(Icons.add_rounded),
-                                        ),
-                                        IconButton(
-                                          tooltip: _editing
-                                              ? '关闭收藏搜索'
-                                              : '搜索我的喜欢',
-                                          icon: Icon(
-                                            _editing
-                                                ? CupertinoIcons.xmark
-                                                : CupertinoIcons.search,
-                                          ),
-                                          onPressed: () => _editing
-                                              ? _close()
-                                              : setState(() => _editing = true),
-                                        ),
-                                      ],
+          builder: (context, lift, _) => MusicRefreshIndicator(
+            onRefresh: widget.onRefresh,
+            child: AutomaticSongPaging(
+              songListId: 'favorites:$owner',
+              enabled: more && !loading && error == null,
+              onLoadMore: loadMore,
+              skipDistantTop: rowExtent != null,
+              child: CustomScrollView(
+                key: const ValueKey('favorite-search-results'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                semanticChildCount: tracks.length,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      top: widget.coverHeader
+                          ? 0
+                          : MediaQuery.paddingOf(context).top + 14,
+                      bottom: _editing
+                          ? lift + 12 + MediaQuery.viewPaddingOf(context).bottom
+                          : BetaContentInsets.musicBottomOf(context, 12),
+                    ),
+                    sliver: SliverMainAxisGroup(
+                      slivers: [
+                        SliverToBoxAdapter(child: _searchHeader(results)),
+                        SliverToBoxAdapter(child: widget.header),
+                        _FavoriteRows(tracks: tracks, extent: rowExtent),
+                        SliverToBoxAdapter(
+                          child: Builder(
+                            builder: (context) {
+                              if (loading) {
+                                // This is inline progress inside an existing list.
+                                // A panel background remains visible when the shared
+                                // readiness gate hides its child during a query.
+                                return const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 20),
+                                  child: Center(
+                                    child: MusicActivityIndicator(
+                                      independent: true,
                                     ),
-                                  );
-                                },
-                              ),
-                            ),
-                            SliverToBoxAdapter(child: widget.header),
-                            _FavoriteRows(tracks: tracks, extent: rowExtent),
-                            SliverToBoxAdapter(
-                              child: Builder(
-                                builder: (context) {
-                                  if (loading) {
-                                    // This is inline progress inside an existing list.
-                                    // A panel background remains visible when the shared
-                                    // readiness gate hides its child during a query.
-                                    return const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: 20,
-                                      ),
-                                      child: Center(
-                                        child: MusicActivityIndicator(
-                                          independent: true,
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                  if (error != null) {
-                                    return TextButton(
-                                      onPressed: loadMore,
-                                      child: const Text('加载未完成，点击重试'),
-                                    );
-                                  }
-                                  if (more) return const SizedBox(height: 12);
-                                  return tracks.isEmpty
-                                      ? EditorialEmpty(
-                                          _query.isEmpty
-                                              ? '还没有收藏的歌曲'
-                                              : '收藏中没有找到匹配歌曲',
-                                        )
-                                      : const MusicListEnd();
-                                },
-                              ),
-                            ),
-                          ],
+                                  ),
+                                );
+                              }
+                              if (error != null) {
+                                return TextButton(
+                                  onPressed: loadMore,
+                                  child: const Text('加载未完成，点击重试'),
+                                );
+                              }
+                              if (more) return const SizedBox(height: 12);
+                              return tracks.isEmpty
+                                  ? const EditorialEmpty('还没有收藏的歌曲')
+                                  : const MusicListEnd();
+                            },
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_editing)
-                Positioned(
-                  key: const ValueKey('favorite-keyboard-composer'),
-                  left: 0,
-                  right: 0,
-                  bottom: lift,
-                  child: SafeArea(
-                    top: false,
-                    bottom: !keyboard,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: PlatformCommentComposer(
-                        controller: _text,
-                        sending: false,
-                        keyboardVisible: keyboard,
-                        hintText: '搜索收藏的歌名、歌手、专辑',
-                        singleLine: true,
-                        autofocus: true,
-                        expandOnPress: false,
-                        actionIcon: CupertinoIcons.search,
-                        sendLabel: '搜索我的喜欢',
-                        onChanged: _setQuery,
-                        onSubmitted: _setQuery,
-                        onSend: () {
-                          _setQuery(_text.text);
-                          FocusScope.of(context).unfocus();
-                        },
-                      ),
+                      ],
                     ),
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _songsTab(FavoriteTrackWindow? window, List<Track>? matches) {
+    final search = _searchHeader(null);
+    return KeyboardOverlayLayout(
+      builder: (context, lift, keyboard) => BetaMusicChromeCover(
+        // Android Back can hide the keyboard while leaving the field focused.
+        enabled: keyboard && _editing && TickerMode.valuesOf(context).enabled,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: lift),
+          child: FavoriteSongsTabList(
+            tracks: widget.tracks,
+            header: widget.header,
+            onRefresh: widget.onRefresh,
+            window: window,
+            search: search,
+            matches: matches,
+            searchFooter: matches == null ? null : _searchFooter(matches),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchFooter(List<Track> matches) {
+    if (_searching) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 15),
+        child: Center(
+          child: BetaActivityIndicator(label: '正在搜索收藏歌曲', independent: true),
+        ),
+      );
+    }
+    if (_searchError != null || _searchMore) {
+      return Center(
+        child: TextButton(
+          onPressed: () => _search(_searchGeneration, append: _searchMore),
+          child: Text(_searchError != null ? '搜索未完成，点击重试' : '加载更多匹配曲目'),
+        ),
+      );
+    }
+    if (matches.isEmpty) {
+      return EditorialEmpty('未找到包含「${_query.trim()}」的收藏歌曲');
+    }
+    return const MusicListEnd();
+  }
+}
+
+/// Reuse the song tab's lazy rows for search results so the song actions remain
+/// available and typing never loads or mounts the unfiltered list's next page.
+class FavoriteSongsTabList extends StatelessWidget {
+  const FavoriteSongsTabList({
+    required this.tracks,
+    required this.header,
+    required this.onRefresh,
+    required this.window,
+    this.search,
+    this.matches,
+    this.searchFooter,
+    super.key,
+  });
+
+  final List<Track> tracks;
+  final Widget header;
+  final Future<void> Function() onRefresh;
+  final FavoriteTrackWindow? window;
+  final Widget? search;
+  final List<Track>? matches;
+  final Widget? searchFooter;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = this.window;
+    final filtered = matches != null;
+    return AutomaticSongPaging(
+      songListId: 'library:tab-songs',
+      enabled:
+          !filtered &&
+          window != null &&
+          window.hasMore &&
+          !window.loading &&
+          window.error == null,
+      onLoadMore: () async => window?.loadMore(),
+      child: EditorialScroll(
+        includeTopInset: false,
+        cacheExtent:
+            140, // Preserve the existing first-entry artwork lookahead.
+        onRefresh: onRefresh,
+        footer:
+            searchFooter ??
+            (window?.loading == true
+                ? const PlatformFeedbackState(loading: true)
+                : window?.error != null
+                ? TextButton(
+                    onPressed: window!.loadMore,
+                    child: const Text('继续加载收藏'),
+                  )
+                : const MusicListEnd()),
+        children: [
+          ?search,
+          if (!filtered) header,
+          EditorialSliver(
+            sliver: _FavoriteRows(
+              tracks: matches ?? tracks,
+              extent: EditorialTrackRow.fixedExtentOf(context),
+              favorites: false,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _FavoriteRows extends StatelessWidget {
-  const _FavoriteRows({required this.tracks, required this.extent});
+  const _FavoriteRows({
+    required this.tracks,
+    required this.extent,
+    this.favorites = true,
+  });
   final List<Track> tracks;
   final double? extent;
+  final bool favorites;
 
   @override
   Widget build(BuildContext context) {
     final delegate = SliverChildBuilderDelegate(
       (context, index) => EditorialTrackRow(
-        favorites: true,
+        favorites: favorites,
         track: tracks[index],
         contextTracks: tracks,
       ),

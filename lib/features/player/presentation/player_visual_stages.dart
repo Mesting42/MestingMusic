@@ -26,29 +26,60 @@ class PlayerArtworkStage extends StatelessWidget {
     required this.style,
     required this.track,
     required this.playing,
+    this.roomRecord = false,
     super.key,
   });
   final PlayerVisualStyle style;
   final Track track;
-  final bool playing;
+  final bool playing, roomRecord;
   @override
   Widget build(BuildContext context) {
     final motion =
         playing && !GlassMotionPreferences.decorationsDisabledOf(context);
     final stage = switch (style) {
       PlayerVisualStyle.rhythm => MusicRhythmArtwork(track: track),
-      PlayerVisualStyle.cover => ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: ArtworkImage(
-          uri: track.coverAsset,
-          width: 640,
-          height: 640,
-          fit: BoxFit.cover,
-        ),
+      PlayerVisualStyle.cover => LayoutBuilder(
+        builder: (context, bounds) {
+          final halo = ((bounds.maxWidth - 48) / 180).clamp(0.0, 1.0);
+          final corners = BorderRadius.circular(8 + 10 * halo);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: corners,
+              boxShadow: [
+                if (halo > 0) ...[
+                  BoxShadow(
+                    color: const Color(
+                      0x32ffffff,
+                    ).withValues(alpha: .20 * halo),
+                    blurRadius: 27 * halo,
+                    spreadRadius: halo,
+                  ),
+                  BoxShadow(
+                    color: const Color(
+                      0x23000000,
+                    ).withValues(alpha: .14 * halo),
+                    blurRadius: 16 * halo,
+                    offset: Offset(0, 8 * halo),
+                  ),
+                ],
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: corners,
+              child: ArtworkImage(
+                uri: track.coverAsset,
+                width: 640,
+                height: 640,
+                fit: BoxFit.cover,
+              ),
+            ),
+          );
+        },
       ),
       PlayerVisualStyle.classic => ClassicVinylArtwork(
         track: track,
         playing: playing,
+        roomRecord: roomRecord,
       ),
       PlayerVisualStyle.aurora => _AuroraRhythmOrbit(
         playing: motion,
@@ -1940,22 +1971,25 @@ class ClassicVinylArtwork extends StatelessWidget {
   const ClassicVinylArtwork({
     required this.track,
     required this.playing,
+    this.roomRecord = false,
     super.key,
   });
   final Track track;
-  final bool playing;
+  final bool playing, roomRecord;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
       final side = math.min(c.maxWidth, c.maxHeight);
       final reduced = GlassMotionPreferences.decorationsDisabledOf(context);
-      final recordDiameter = side * .85;
-      final recordTop = side * .15;
-      // Measure against the platter so the lifted stylus clears the rim and
-      // the lowered stylus stays in the grooves at every stage size.
-      final armWidth = recordDiameter * .62;
+      final recordDiameter = side * (roomRecord ? .92 : .85);
+      final recordTop = side - recordDiameter;
+      final haloSize = recordDiameter + side * .078;
+      // Restore the original stage coordinates. The larger room platter has
+      // its own bounds and must not change the arm's size or hinge position.
+      final originalDiameter = side * .85;
+      final armWidth = originalDiameter * .62;
       final armHeight = armWidth * 474 / 528;
-      final pivotTop = recordTop - recordDiameter * .27;
+      final pivotTop = side * .15 - originalDiameter * .27;
       return Center(
         child: SizedBox.square(
           dimension: side,
@@ -1963,17 +1997,17 @@ class ClassicVinylArtwork extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               Positioned(
-                left: side * .036,
-                top: side * .111,
-                width: side * .928,
-                height: side * .928,
+                left: (side - haloSize) / 2,
+                top: recordTop - side * .039,
+                width: haloSize,
+                height: haloSize,
                 child: const OfficialRecordBackdrop(),
               ),
               Positioned(
-                left: side * .075,
-                top: side * .15,
-                width: side * .85,
-                height: side * .85,
+                left: (side - recordDiameter) / 2,
+                top: recordTop,
+                width: recordDiameter,
+                height: recordDiameter,
                 child: VinylDisc(
                   coverAsset: track.coverAsset,
                   playing: playing && !reduced,

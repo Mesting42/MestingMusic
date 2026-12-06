@@ -40,6 +40,7 @@ import 'package:mesting_music/features/music_platform/presentation/platform_reco
 import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
+import 'package:mesting_music/shared/widgets/collection_play_all_button.dart';
 import 'package:mesting_music/shared/widgets/mesting_loading_indicator.dart';
 
 class _Server implements MusicServer {
@@ -76,6 +77,9 @@ class _Books extends AudiobookRepository {
   @override
   Future<BookPage<BookAlbum>> albums({
     String category = '906',
+    int sort = 0,
+    int gender = 0,
+    int status = 0,
     int page = 1,
     Future<void>? abortTrigger,
   }) async => BookPage(
@@ -171,6 +175,7 @@ void main() {
     WidgetTester tester,
     Widget child, {
     _Recommendations? recommendations,
+    Future<List<Track>>? fmPreview,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -189,7 +194,9 @@ void main() {
           platformAccountProvider.overrideWith(_Account.new),
           musicPlatformApiProvider.overrideWithValue(api),
           favoriteTrackIdsProvider.overrideWithValue({}),
-          platformFmProvider.overrideWith((ref) async => _tracks(0, 5)),
+          platformFmProvider.overrideWith(
+            (ref) => fmPreview ?? Future.value(_tracks(0, 5)),
+          ),
           if (recommendations != null)
             platformRecommendationsProvider.overrideWithValue(recommendations),
         ],
@@ -246,7 +253,7 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
         platformAccountProvider.overrideWith(_Account.new),
-        
+
         musicPlatformApiProvider.overrideWithValue(api),
         currentMediaItemProvider.overrideWith((ref) => Stream.value(null)),
         platformRewardAutomationProvider.overrideWith((ref) {}),
@@ -432,58 +439,60 @@ void main() {
     );
   }
 
-  testWidgets(
-    'bounded menu has no connector dots while opening or reversing',
-    (tester) async {
-      final motion = AnimationController(
-        vsync: tester,
-        duration: betaMenuOpenDuration,
-      );
-      await mount(
-        tester,
-        Builder(
-          builder: (context) => BetaLiquidMenu(
-            animation: motion,
-            layout: BetaMenuLayout(
-              anchor: const Rect.fromLTWH(330, 40, 48, 48),
-              media: MediaQuery.of(context),
-              width: 280,
-              fromInnerEdge: true,
-            ),
-            child: const SizedBox(width: 280, height: 400),
+  testWidgets('bounded menu has no connector dots while opening or reversing', (
+    tester,
+  ) async {
+    final motion = AnimationController(
+      vsync: tester,
+      duration: betaMenuOpenDuration,
+    );
+    await mount(
+      tester,
+      Builder(
+        builder: (context) => BetaLiquidMenu(
+          animation: motion,
+          layout: BetaMenuLayout(
+            anchor: const Rect.fromLTWH(330, 40, 48, 48),
+            media: MediaQuery.of(context),
+            width: 280,
+            fromInnerEdge: true,
           ),
+          child: const SizedBox(width: 280, height: 400),
         ),
-      );
-      final connectors = find.byWidgetPredicate(
-        (widget) =>
-            widget is GlassContainer &&
-            (widget.key == const ValueKey('beta105-liquid-source') ||
-                widget.key == const ValueKey('beta105-liquid-neck')),
-      );
-      expect(connectors, findsNothing);
-      motion.value = .71;
-      await tester.pump();
-      expect(connectors, findsNothing);
-      motion.value = .72;
-      await tester.pump();
-      expect(connectors, findsNothing);
-      motion.value = 1;
-      await tester.pump();
-      expect(
-        connectors,
-        findsNothing,
-        reason:
-            'A subpixel connector still influences the blended SDF and leaves a dot/bump.',
-      );
-      motion.value = .45;
-      await tester.pump();
-      expect(connectors, findsNothing);
-      expect(find.byKey(const ValueKey('beta13-glass-menu-surface')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      motion.dispose();
-    },
-  );
+      ),
+    );
+    final connectors = find.byWidgetPredicate(
+      (widget) =>
+          widget is GlassContainer &&
+          (widget.key == const ValueKey('beta105-liquid-source') ||
+              widget.key == const ValueKey('beta105-liquid-neck')),
+    );
+    expect(connectors, findsNothing);
+    motion.value = .71;
+    await tester.pump();
+    expect(connectors, findsNothing);
+    motion.value = .72;
+    await tester.pump();
+    expect(connectors, findsNothing);
+    motion.value = 1;
+    await tester.pump();
+    expect(
+      connectors,
+      findsNothing,
+      reason:
+          'A subpixel connector still influences the blended SDF and leaves a dot/bump.',
+    );
+    motion.value = .45;
+    await tester.pump();
+    expect(connectors, findsNothing);
+    expect(
+      find.byKey(const ValueKey('beta13-glass-menu-surface')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    motion.dispose();
+  });
 
   testWidgets(
     'a book search survives a covered route without leaking text or focus',
@@ -696,6 +705,7 @@ void main() {
     tester,
   ) async {
     final repository = _Recommendations(api, preferences);
+    final preview = Completer<List<Track>>();
     await mount(
       tester,
       const PlatformRecommendationDetail(
@@ -703,8 +713,26 @@ void main() {
         kind: PlatformRecommendationKind.fm,
       ),
       recommendations: repository,
+      fmPreview: preview.future,
     );
+    expect(repository.calls, 0);
+    final skeleton = find.byKey(const ValueKey('playlist-loading-hero'));
+    final toolbar = find.byKey(const ValueKey('playlist-loading-song-toolbar'));
+    expect(skeleton, findsOneWidget);
+    expect(toolbar, findsOneWidget);
+    final initialHero = tester.element(skeleton);
+    final initialBounds = tester.getRect(skeleton);
+    expect(
+      tester.getRect(toolbar).top,
+      greaterThan(tester.getRect(skeleton).bottom),
+    );
+    preview.complete(_tracks(0, 5));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
     expect(repository.calls, 1);
+    expect(tester.element(skeleton), same(initialHero));
+    expect(tester.getRect(skeleton), initialBounds);
     expect(
       find.byType(EditorialTrackRow),
       findsNothing,
@@ -716,6 +744,9 @@ void main() {
       await tester.pump();
     }
     expect(find.byType(EditorialTrackRow), findsWidgets);
+    expect(find.byType(PlaylistSongToolbar), findsOneWidget);
+    expect(find.text('播放推荐'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 220));
     await capture(tester, 'fm-ready');
     expect(
       repository.calls,
@@ -726,7 +757,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('FM loading indicator has no filled panel behind it', (
+  testWidgets('FM staging renders the shared full playlist skeleton', (
     tester,
   ) async {
     final repository = _Recommendations(api, preferences);
@@ -738,11 +769,11 @@ void main() {
       ),
       recommendations: repository,
     );
-    final indicator = find.byType(MestingLoadingIndicator);
+    final skeleton = find.byKey(const ValueKey('playlist-loading-hero'));
     await capture(tester, 'fm-loading');
-    expect(indicator, findsWidgets);
+    expect(skeleton, findsOneWidget);
     expect(
-      find.ancestor(of: indicator, matching: find.byType(PlatformPanel)),
+      find.ancestor(of: skeleton, matching: find.byType(PlatformPanel)),
       findsNothing,
     );
     await tester.pumpWidget(const SizedBox());

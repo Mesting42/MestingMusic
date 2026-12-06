@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,6 +28,7 @@ class UnifiedRewardPage extends ConsumerWidget {
       child: Scaffold(
         key: const ValueKey('unified-reward-page'),
         appBar: AppBar(
+          leading: const Center(child: BetaGlassBackButton()),
           title: const Text('签到与会员'),
           bottom: const TabBar(
             tabs: [

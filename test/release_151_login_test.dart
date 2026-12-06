@@ -31,8 +31,10 @@ class _Account extends SyntheticProfileAccount {
     platform: platform,
   );
   @override
-  Future<PlatformSession?> retainedIdentity(MusicPlatform platform) async =>
-      null;
+  Future<bool> switchRetainedPlatform(
+    MusicPlatform platform, {
+    bool Function()? isCurrent,
+  }) async => false;
 }
 
 class _Server implements MusicServer {

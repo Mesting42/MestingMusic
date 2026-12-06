@@ -7,12 +7,34 @@ class PlaybackCandidatePolicy {
     required this.refresh,
     this.next,
     this.manualLabel,
+    this.verifiedQuality = false,
+    this.allowRecoveredPreview = true,
   });
 
   final Future<Track?> Function(Track failed, bool Function() current) refresh;
   final Future<Track?> Function(Set<String> excluded, bool Function() current)?
   next;
   final String? manualLabel;
+
+  /// A tier choice may only retry the same provider, recording and quality.
+  final bool verifiedQuality;
+  // In a room an open failure is inconclusive, so it cannot unlock a trial.
+  final bool allowRecoveredPreview;
+}
+
+/// The player could not open a recording after trying its applicable sources.
+/// Explicit playback can display the same message through the base exception.
+class PlaybackMediaOpenException extends PlaybackContinuationException {
+  const PlaybackMediaOpenException(super.message);
+
+  static bool matches(Object error) =>
+      error is PlaybackMediaOpenException ||
+      error is PlayerException &&
+          !const {
+            MusicNetworkOutcome.dns,
+            MusicNetworkOutcome.tls,
+            MusicNetworkOutcome.timeout,
+          }.contains(classifyMusicNetworkError(error));
 }
 
 extension _PlaybackCandidateRecovery on MestingAudioHandler {
@@ -28,6 +50,7 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
     final excluded = <String>{};
     final attemptedUrls = <String>{};
     Track? officialPreview;
+    var mediaOpenFailed = false;
     bool current() => isCurrent() && clock.elapsed < maximum;
     Duration budget(int seconds) => Duration(
       milliseconds: min(
@@ -38,7 +61,7 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
 
     void record(MusicNetworkOutcome outcome, int candidate) {
       MusicNetworkDiagnostics.shared.record(
-        platform: 'netease',
+        platform: initial.source.name,
         operation: MusicNetworkOperation.audio,
         phase: MusicDiagnosticPhase.playbackRecovery,
         outcome: outcome,
@@ -55,6 +78,13 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
       bool skipPrefix = false,
     }) async {
       if (!current() || track.id != initial.id || !track.isPlayable) {
+        return null;
+      }
+      if (policy.verifiedQuality &&
+          (track.source != initial.source ||
+              track.audioOrigin != initial.audioOrigin ||
+              track.playbackQuality != initial.playbackQuality ||
+              track.isPreview)) {
         return null;
       }
       final uri = Uri.tryParse(track.audioAsset);
@@ -89,9 +119,14 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
       } on Object catch (error) {
         if (!isCurrent()) return null;
         record(classifyMusicNetworkError(error), candidate);
+        if (error is VividPlaybackException) rethrow;
+        mediaOpenFailed |= PlaybackMediaOpenException.matches(error);
         if (!MestingAudioHandler._recoverableNetworkLoad(error)) {
           // A renderer or app error is not an upstream URL failure.
-          throw PlaybackContinuationException(_openFailureMessage(policy));
+          final message = _openFailureMessage(policy);
+          throw mediaOpenFailed
+              ? PlaybackMediaOpenException(message)
+              : PlaybackContinuationException(message);
         }
         return null;
       }
@@ -110,7 +145,7 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
         return await resolve(() => active && current()).timeout(budget(12));
       } on TimeoutException {
         if (isCurrent()) {
-          _cancelTrackResolution?.call();
+          if (!policy.verifiedQuality) _cancelTrackResolution?.call();
           record(MusicNetworkOutcome.timeout, candidate);
         }
         return null;
@@ -144,8 +179,10 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
         }
       }
       if (!current()) break;
-      _sourceCache.forget(sourceKey);
-      _rejectCachedSource?.call(failed);
+      if (!policy.verifiedQuality) {
+        _sourceCache.forget(sourceKey);
+        _rejectCachedSource?.call(failed);
+      }
       final refreshed = await lookup(
         (valid) => policy.refresh(failed, valid),
         index,
@@ -166,7 +203,7 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
         final loaded = await open(refreshed, index, direct: true);
         if (loaded != null) return loaded;
         if (!current()) break;
-        _rejectCachedSource?.call(refreshed);
+        if (!policy.verifiedQuality) _rejectCachedSource?.call(refreshed);
       }
       for (final address in publicAudioAlternatives(
         failed.audioAlternatives,
@@ -189,16 +226,26 @@ extension _PlaybackCandidateRecovery on MestingAudioHandler {
       );
     }
     final preview = officialPreview;
-    if (preview != null && current() && attemptedUrls.add(preview.audioAsset)) {
+    if (policy.allowRecoveredPreview &&
+        preview != null &&
+        current() &&
+        attemptedUrls.add(preview.audioAsset)) {
       final loaded = await open(preview, 4, direct: true);
       if (loaded != null) return loaded;
     }
     if (!isCurrent()) return null;
-    throw PlaybackContinuationException(_openFailureMessage(policy));
+    final message = _openFailureMessage(policy);
+    throw mediaOpenFailed
+        ? PlaybackMediaOpenException(message)
+        : PlaybackContinuationException(message);
   }
 
   String _openFailureMessage(PlaybackCandidatePolicy policy) =>
-      policy.manualLabel == null
+      policy.verifiedQuality
+      ? '所选音质的音频暂时无法打开，请重试'
+      : !policy.allowRecoveredPreview
+      ? '已找到同曲音源，但播放器暂时打不开，请重试或在房间内切换音源'
+      : policy.manualLabel == null
       ? '已找到同一录音的音源，但音频无法打开，请稍后重试'
       : '${policy.manualLabel}的音频无法打开，请重试或改选「自动」';
 }

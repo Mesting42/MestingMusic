@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
-import '../../../shared/widgets/music_activity_indicator.dart';
+import '../../../shared/widgets/music_skeleton.dart';
 import '../../../shared/widgets/music_feature_page.dart';
 import '../../../shared/widgets/beta_secondary_music_layout.dart';
 import 'qishui_api.dart';
@@ -63,12 +63,15 @@ class _QishuiListeningPageState extends ConsumerState<QishuiListeningPage>
             children: [
               Text('官方累计', style: title),
               if (officialState.isLoading && official == null)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: MusicActivityIndicator()),
+                MusicSkeletonLoading(
+                  label: '正在加载官方听歌时长',
+                  onRetry: _refresh,
+                  child: const MusicSkeletonRows(count: 2, artwork: false),
                 ),
-              _value('听歌总时长', qishuiListeningLabel(official?.totalSeconds)),
-              _value('本周听歌', qishuiListeningLabel(official?.weekSeconds)),
+              if (!officialState.isLoading || official != null) ...[
+                _value('听歌总时长', qishuiListeningLabel(official?.totalSeconds)),
+                _value('本周听歌', qishuiListeningLabel(official?.weekSeconds)),
+              ],
               if (official != null)
                 Text(
                   '读取时间：${official.fetchedAt.toLocal().toString().split('.').first}',

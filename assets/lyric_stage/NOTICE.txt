@@ -1,0 +1,17 @@
+Mesting fullscreen lyric stage
+
+Visual reference: Mineradio-paused v2.2.0, revision 94025664d71a8e6cedbb8eca56309a10ca1e1562
+https://github.com/XxHuberrr/Mineradio-paused/tree/v2.2.0
+Emily: co-creation credit to emily. Requiem credit to YUI7W. Sonic-Topography by Ajin.
+Wallpaper Engine visual reference by CmzYa. The stage renderer is implemented in Flutter.
+
+The Requiem point-cloud data is the unmodified asset from the above source tag.
+https://github.com/XxHuberrr/Mineradio-paused/blob/v2.2.0/public/assets/skull-decimation-points.bin
+GPL-3.0 terms for this asset accompany the file in GPL-3.0-Mineradio.txt.
+
+Typefaces: Inter, Noto Sans SC, Libre Baskerville, Noto Serif SC, LXGW WenKai Lite, UnifrakturCook, Bodoni Moda,
+Nunito, JetBrains Mono and Barlow Semi Condensed. See the accompanying OFL texts.
+
+1.1.78 personal study visual stage: see sonic_topography/Mineradio-NOTICE.md,
+Mineradio-GPL-3.0.txt, Sonic-Topography-LICENSE.txt and Three-MIT.txt.
+The original preset shader modules are bundled at the revision above.

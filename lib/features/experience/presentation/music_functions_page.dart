@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../music_platform/platform_backend_providers.dart';
+import '../../music_platform/guest_platform.dart';
 import '../../music_platform/netease/netease_features_page.dart';
 import '../../music_platform/netease/netease_features_repository.dart';
 import '../../music_platform/netease/full/netease_full_page.dart';
@@ -29,11 +30,26 @@ class MusicFunctionsPage extends ConsumerWidget {
   const MusicFunctionsPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final netease = ref.watch(usesNeteaseProvider);
+    final netease = ref.watch(displaysNeteaseProvider);
+    final guest = ref.watch(activeGuestPlatformProvider) != null;
     void page(Widget child) => Navigator.of(
       context,
     ).push(MestingPageRoute<void>(builder: (_) => child));
-    final entries = <_FunctionEntry>[
+    // Keep the platform-specific routes attached to their entries when
+    // grouping the launchpad by what the listener wants to do.
+    _FunctionEntry neteaseEntry(
+      NeteaseFeed feed,
+      IconData icon, {
+      BetaFeatureTone tone = BetaFeatureTone.action,
+    }) => _FunctionEntry(
+      NeteaseFeaturesRepository.titles[feed]!,
+      icon,
+      () => openNeteaseFeed(context, feed),
+      loginRequired: neteaseAccountFeeds.contains(feed),
+      tone: tone,
+    );
+
+    final listening = <_FunctionEntry>[
       _FunctionEntry(
         '私人 FM',
         CupertinoIcons.antenna_radiowaves_left_right,
@@ -43,20 +59,68 @@ class MusicFunctionsPage extends ConsumerWidget {
             kind: PlatformRecommendationKind.fm,
           ),
         ),
+        loginRequired: true,
       ),
       _FunctionEntry(
         '每日推荐',
         CupertinoIcons.calendar,
         () => context.push('/music?view=daily'),
+        loginRequired: true,
       ),
-      _FunctionEntry('搜索', CupertinoIcons.search, () {
-        final search = BetaBottomSearchScope.maybeOf(context);
-        if (search != null) {
-          search.openMusicSearch();
-        } else {
-          context.push('/music/search');
-        }
-      }),
+      _FunctionEntry(
+        '听歌回顾',
+        CupertinoIcons.clock,
+        () => context.push('/music/replay'),
+        loginRequired: true,
+        tone: BetaFeatureTone.insights,
+      ),
+      if (netease) ...[
+        neteaseEntry(
+          NeteaseFeed.historyDates,
+          CupertinoIcons.calendar,
+          tone: BetaFeatureTone.insights,
+        ),
+        neteaseEntry(
+          NeteaseFeed.intelligence,
+          CupertinoIcons.heart_circle,
+          tone: BetaFeatureTone.music,
+        ),
+      ],
+      _FunctionEntry(
+        '音效',
+        CupertinoIcons.slider_horizontal_3,
+        () => page(const MusicEffectsPage()),
+        tone: BetaFeatureTone.together,
+      ),
+      if (!netease) ...[
+        _FunctionEntry(
+          '听书',
+          CupertinoIcons.book,
+          () => context.push('/music/audiobooks'),
+        ),
+        _FunctionEntry(
+          '一起听',
+          CupertinoIcons.person_2,
+          () => context.push('/music/together'),
+          loginRequired: true,
+          tone: BetaFeatureTone.together,
+        ),
+      ],
+    ];
+    final browse = <_FunctionEntry>[
+      _FunctionEntry(
+        '搜索',
+        CupertinoIcons.search,
+        () {
+          final search = BetaBottomSearchScope.maybeOf(context);
+          if (search != null) {
+            search.openMusicSearch();
+          } else {
+            context.push('/music/search');
+          }
+        },
+        tone: netease ? BetaFeatureTone.search : BetaFeatureTone.action,
+      ),
       _FunctionEntry(
         '排行榜',
         CupertinoIcons.chart_bar,
@@ -67,79 +131,91 @@ class MusicFunctionsPage extends ConsumerWidget {
         '精选歌单',
         CupertinoIcons.music_note_list,
         () => openMusicHomeCatalogue(context, PlatformExploreKind.playlist),
-      ),
-      if (!netease)
-        _FunctionEntry(
-          '听歌识曲',
-          CupertinoIcons.mic,
-          () => context.push('/music/recognize'),
-        ),
-      if (!netease)
-        _FunctionEntry(
-          '听书',
-          CupertinoIcons.book,
-          () => context.push('/music/audiobooks'),
-        ),
-      if (!netease)
-        _FunctionEntry(
-          '场景音乐',
-          CupertinoIcons.sun_haze,
-          () => openMusicHomeCatalogue(context, PlatformExploreKind.scene),
-        ),
-      if (!netease)
-        _FunctionEntry(
-          '一起听',
-          CupertinoIcons.person_2,
-          () => context.push('/music/together'),
-          tone: BetaFeatureTone.together,
-        ),
-      _FunctionEntry(
-        '听歌回顾',
-        CupertinoIcons.clock,
-        () => context.push('/music/replay'),
-        tone: BetaFeatureTone.insights,
+        tone: netease ? BetaFeatureTone.collection : BetaFeatureTone.action,
       ),
       _FunctionEntry(
         '新碟上架',
         CupertinoIcons.music_note_2,
         () => openMusicHomeCatalogue(context, PlatformExploreKind.album),
-      ),
-      _FunctionEntry(
-        '音效',
-        CupertinoIcons.slider_horizontal_3,
-        () => page(const MusicEffectsPage()),
-        tone: BetaFeatureTone.together,
+        tone: netease ? BetaFeatureTone.music : BetaFeatureTone.action,
       ),
       if (netease) ...[
-        for (final entry in <(NeteaseFeed, IconData)>[
-          (NeteaseFeed.categories, CupertinoIcons.square_grid_2x2),
-          (NeteaseFeed.premium, CupertinoIcons.sparkles),
-          (NeteaseFeed.artists, CupertinoIcons.person),
-          (NeteaseFeed.mvs, CupertinoIcons.play_rectangle),
-          (NeteaseFeed.cloud, CupertinoIcons.cloud),
-          (NeteaseFeed.intelligence, CupertinoIcons.heart_circle),
-          (NeteaseFeed.week, CupertinoIcons.chart_bar),
-          (NeteaseFeed.podcasts, CupertinoIcons.mic),
-          (NeteaseFeed.historyDates, CupertinoIcons.calendar),
-          (NeteaseFeed.artistNewSongs, CupertinoIcons.music_note),
-          (NeteaseFeed.recommendedMvs, CupertinoIcons.play_rectangle),
-          (NeteaseFeed.privateContent, CupertinoIcons.star),
-          (NeteaseFeed.newestAlbums, CupertinoIcons.music_albums),
-          (NeteaseFeed.topAlbums, CupertinoIcons.chart_bar),
-          (NeteaseFeed.recommendedSongs, CupertinoIcons.music_note_2),
-        ])
-          _FunctionEntry(
-            NeteaseFeaturesRepository.titles[entry.$1]!,
-            entry.$2,
-            () => openNeteaseFeed(context, entry.$1),
-            tone: switch (entry.$1) {
-              NeteaseFeed.week ||
-              NeteaseFeed.topAlbums ||
-              NeteaseFeed.historyDates => BetaFeatureTone.insights,
-              NeteaseFeed.intelligence => BetaFeatureTone.music,
-              _ => BetaFeatureTone.action,
-            },
+        for (final entry in <(NeteaseFeed, IconData, BetaFeatureTone)>[
+          (
+            NeteaseFeed.categories,
+            CupertinoIcons.square_grid_2x2,
+            BetaFeatureTone.collection,
           ),
+          (
+            NeteaseFeed.premium,
+            CupertinoIcons.sparkles,
+            BetaFeatureTone.collection,
+          ),
+          (NeteaseFeed.artists, CupertinoIcons.person, BetaFeatureTone.search),
+          (
+            NeteaseFeed.mvs,
+            CupertinoIcons.play_rectangle,
+            BetaFeatureTone.together,
+          ),
+          (
+            NeteaseFeed.podcasts,
+            CupertinoIcons.mic,
+            BetaFeatureTone.spokenAudio,
+          ),
+        ])
+          neteaseEntry(entry.$1, entry.$2, tone: entry.$3),
+      ] else
+        _FunctionEntry(
+          '场景音乐',
+          CupertinoIcons.sun_haze,
+          () => openMusicHomeCatalogue(context, PlatformExploreKind.scene),
+        ),
+      _FunctionEntry(
+        '听歌识曲',
+        CupertinoIcons.mic,
+        () => context.push('/music/recognize'),
+        tone: netease ? BetaFeatureTone.spokenAudio : BetaFeatureTone.action,
+      ),
+      if (netease) ...[
+        for (final entry in <(NeteaseFeed, IconData, BetaFeatureTone)>[
+          (NeteaseFeed.cloud, CupertinoIcons.cloud, BetaFeatureTone.utility),
+          (
+            NeteaseFeed.week,
+            CupertinoIcons.chart_bar,
+            BetaFeatureTone.insights,
+          ),
+          (
+            NeteaseFeed.artistNewSongs,
+            CupertinoIcons.music_note,
+            BetaFeatureTone.music,
+          ),
+          (
+            NeteaseFeed.recommendedMvs,
+            CupertinoIcons.play_rectangle,
+            BetaFeatureTone.together,
+          ),
+          (
+            NeteaseFeed.privateContent,
+            CupertinoIcons.star,
+            BetaFeatureTone.collection,
+          ),
+          (
+            NeteaseFeed.newestAlbums,
+            CupertinoIcons.music_albums,
+            BetaFeatureTone.utility,
+          ),
+          (
+            NeteaseFeed.topAlbums,
+            CupertinoIcons.chart_bar,
+            BetaFeatureTone.insights,
+          ),
+          (
+            NeteaseFeed.recommendedSongs,
+            CupertinoIcons.music_note_2,
+            BetaFeatureTone.music,
+          ),
+        ])
+          neteaseEntry(entry.$1, entry.$2, tone: entry.$3),
       ],
     ];
     final common = <_FunctionEntry>[
@@ -148,11 +224,6 @@ class MusicFunctionsPage extends ConsumerWidget {
         CupertinoIcons.arrow_down_circle,
         () => openAudioDownloads(context),
         tone: BetaFeatureTone.downloads,
-      ),
-      _FunctionEntry(
-        '发现',
-        CupertinoIcons.compass,
-        () => context.go('/music/recommend'),
       ),
       _FunctionEntry(
         '收藏',
@@ -174,10 +245,17 @@ class MusicFunctionsPage extends ConsumerWidget {
         child: EditorialScroll(
           children: [
             const EditorialHeader('功能'),
-            _FunctionGrid(entries),
             const EditorialSection('常用'),
             _FunctionGrid(common),
-            if (netease) const NeteaseFullNavigation(tab: '功能'),
+            const EditorialSection('听歌'),
+            _FunctionGrid(listening, guest: guest),
+            const EditorialSection('找音乐'),
+            _FunctionGrid(browse, guest: guest),
+            if (netease)
+              const NeteaseFullNavigation(
+                tab: '功能',
+                excludedCategories: {'云村与话题', '评论与云村'},
+              ),
           ],
         ),
       ),
@@ -191,16 +269,19 @@ class _FunctionEntry {
     this.icon,
     this.open, {
     this.tone = BetaFeatureTone.action,
+    this.loginRequired = false,
   });
   final String title;
   final IconData icon;
   final VoidCallback open;
   final BetaFeatureTone tone;
+  final bool loginRequired;
 }
 
 class _FunctionGrid extends StatelessWidget {
-  const _FunctionGrid(this.entries);
+  const _FunctionGrid(this.entries, {this.guest = false});
   final List<_FunctionEntry> entries;
+  final bool guest;
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
@@ -219,12 +300,13 @@ class _FunctionGrid extends StatelessWidget {
         ),
         itemBuilder: (context, i) {
           final item = entries[i];
+          final requiresLogin = guest && item.loginRequired;
           return CupertinoButton(
             key: ValueKey('function-${item.title}'),
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(22),
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 14),
-            onPressed: item.open,
+            onPressed: requiresLogin ? null : item.open,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -233,7 +315,7 @@ class _FunctionGrid extends StatelessWidget {
                   size: 32,
                   color: BetaAppearance.feature(context, item.tone),
                 ),
-                const SizedBox(height: 13),
+                SizedBox(height: requiresLogin ? 5 : 13),
                 Text(
                   item.title,
                   textAlign: TextAlign.center,
@@ -244,6 +326,8 @@ class _FunctionGrid extends StatelessWidget {
                     color: context.musicThemeTokens.textPrimary,
                   ),
                 ),
+                if (requiresLogin)
+                  Text('请先登录', style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
           );

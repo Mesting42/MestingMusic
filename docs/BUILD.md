@@ -1,37 +1,39 @@
-# 从源码构建 1.1.34
+# 从源码构建
 
-## 环境
-
-- Flutter **3.41.9**（Dart 3.11.5）；生产 beta flavor 的引擎校验固定于该 SDK 对应修订。
-- JDK 17；原构建使用 17.0.20.1+1、Gradle wrapper 8.14。
-- Android SDK 和 NDK **28.2.13676358**；配置自己的 `android/local.properties`，不提交本机路径。
-- Windows PowerShell，用于仓库提供的构建脚本。
-
-## 获取与构建
+首次检出私有仓库时请使用有访问权限的 GitHub 账号。
 
 ```powershell
 git clone https://github.com/Mesting42/MestingMusic.git
 cd MestingMusic
-git checkout v1.1.34
-flutter pub get
-powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.1.34 -VersionCode 155 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
+git fetch --tags
 ```
 
-将 SDK 路径替换为自己的路径。脚本显式指定版本，避免沿用历史默认参数；使用内部 `beta` flavor，但安装包名仍为 `com.mesting.music`。输出为 `build/app/outputs/flutter-apk/app-beta-release.apk`。本地路径依赖、固定原生库和许可证已随快照提供，不需要获取维护者私有配置。
+## Android 1.2.5（233）
 
-`third_party/flutter_engine/android-release/` 中保留固定 ARM 引擎成员及校验清单。不要随意升级 Flutter 或替换这些文件；引擎说明见该组件的 README。酷狗 Rust 原生库源码和构建入口位于 `third_party/md3music/rust/` 与 `tool/build_md3_beta_native.ps1`。
-
-## 签名
-
-仓库 Gradle 配置默认使用开发机 debug key，**自行构建产物不等于 Releases 的原签名 APK**，通常无法直接覆盖官方分发的 Mesting 安装。原发布私钥及密码不进入仓库。
-
-需要自己的分发签名时，使用 `tool/sign_android_release_apk.ps1`，通过 `-KeyStore`、`-KeyAlias` 和密码环境变量提供自己的密钥；同时将 `-ExpectedCertificateSha256` 显式设为自己的证书摘要，脚本默认摘要属于现有发布身份。不得把密钥或密码加入 Git。
-
-## 测试
+使用 Flutter 3.41.9（Dart 3.11.5）、JDK 17、Android SDK 和 NDK 28.2.13676358。Gradle 使用仓库的 wrapper。配置自己的 `android/local.properties`。
 
 ```powershell
-flutter analyze
-flutter test --flavor beta
+git switch --detach v1.2.5
+flutter pub get
+powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.5 -VersionCode 233 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
 ```
 
-完整历史测试集中有既有失败与设备相关条件，不能据此承诺全套均通过。1.1.34 发布说明只记录该版已有的相关回归结果。本次发布整理未重新构建或运行产品测试。
+将 SDK 路径替换为实际路径。脚本使用内部 `beta` flavor，构建 `arm64-v8a`，应用包名为 `com.mesting.music`。输出位于 `build/app/outputs/flutter-apk/`。固定引擎成员及说明位于 `third_party/flutter_engine/android-release/`。
+
+Gradle 默认使用开发机调试签名。覆盖 GitHub 上安装的正式 APK 需要同包名、兼容签名及正确的版本号。用自己的密钥分发时，可通过 `tool/sign_android_release_apk.ps1` 提供自己的密钥库、别名、密码环境变量和明确的 `-ExpectedCertificateSha256`。
+
+## Windows 1.0.34（258）
+
+在 Windows x64 上准备 Flutter 3.41.9、Visual Studio 的「使用 C++ 的桌面开发」工作负载（含 MSVC、CMake 与 Windows SDK）、Rust MSVC 工具链，以及用于制作安装包的 Inno Setup。确保相应命令在 PATH 中，或将实际路径传给脚本。
+
+```powershell
+git switch --detach windows-v1.0.34-258
+flutter pub get
+powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1
+```
+
+脚本构建本地酷狗服务 DLL 和 Windows x64 runner，并在 `build/windows/dist/` 输出安装包和便携 ZIP。如果无法自动定位 MSVC x64 可再分发运行库，使用 `-VCRuntimeDirectory` 指定包含 `vcruntime140.dll` 的目录。按需通过 `-SpatialMingwBin` 指定 MinGW 工具链以构建空间音频解码组件。应用内更新清单可通过 `-UpdateManifest` 传入自己的 HTTPS 地址。
+
+## 开发验证
+
+在目标标签执行 `flutter analyze`。Android 可运行 `flutter test --flavor beta`，Windows 可从目标标签运行 `flutter test` 并在 Windows 主机上验证对应的原生能力。账号授权、音源、音频设备和第三方服务仍需在实际运行环境验证。安装包的发布校验值见[下载与安装](DOWNLOAD.md)。

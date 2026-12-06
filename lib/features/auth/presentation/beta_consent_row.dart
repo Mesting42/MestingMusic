@@ -9,11 +9,13 @@ class BetaConsentRow extends StatelessWidget {
     required this.onChanged,
     required this.onAgreement,
     required this.onPrivacy,
+    this.linkColor,
     super.key,
   });
   final bool accepted;
   final ValueChanged<bool> onChanged;
   final VoidCallback onAgreement, onPrivacy;
+  final Color? linkColor;
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
@@ -32,7 +34,7 @@ class BetaConsentRow extends StatelessWidget {
           child: Text(
             label,
             style: style.copyWith(
-              color: ink,
+              color: linkColor ?? ink,
               fontWeight: MusicTypography.titleWeight,
             ),
           ),

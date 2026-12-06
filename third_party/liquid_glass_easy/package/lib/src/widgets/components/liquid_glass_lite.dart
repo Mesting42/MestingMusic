@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../lens/liquid_glass_batch.dart';
 import '../utils/liquid_glass_light.dart';
+import '../utils/liquid_glass_polyline_sampling.dart';
 import '../utils/liquid_glass_shape.dart';
 
 /// Glass **without the shader**: a frosted surface with the lens' own rim
@@ -545,15 +546,19 @@ class _SurfaceRimPainter extends CustomPainter {
           ..color = const Color(0xFFFFFFFF)
           ..blendMode = BlendMode.overlay,
       );
+      final Color? own = layer.light.color;
+      final bool white =
+          own == null || (own.toARGB32() | 0xFF000000) == 0xFFFFFFFF;
+      // Screening a translucent white over the backdrop produces the same
+      // result as source-over. On Impeller the latter needs no advanced blend.
       canvas.drawVertices(
         mesh,
         BlendMode.modulate,
         Paint()
           ..color = Color.fromRGBO(255, 255, 255, _kSurfaceRimFloor)
-          ..blendMode = BlendMode.screen,
+          ..blendMode = white ? BlendMode.srcOver : BlendMode.screen,
       );
-      final Color? own = layer.light.color;
-      if (own != null && own.toARGB32() | 0xFF000000 != 0xFFFFFFFF) {
+      if (!white) {
         canvas.drawVertices(
           mesh,
           BlendMode.modulate,
@@ -662,35 +667,35 @@ ui.Vertices? _buildRimMesh({
   };
 
   int vertexCount = 0;
-  int indexCount = 0;
   for (final _RimContour contour in outline.contours) {
     vertexCount += contour.count * ringCount;
-    indexCount += contour.count * (ringCount - 1) * 6;
   }
   if (vertexCount == 0) return null;
 
   final Float32List positions = Float32List(vertexCount * 2);
   final Int32List colors = Int32List(vertexCount);
-  final Uint16List indices = Uint16List(indexCount);
-
-  final Float64List sampleArc = Float64List(_kMaxSamples);
-
   int vi = 0;
-  int ii = 0;
-  int vBase = 0;
+  int alphaBits = 0;
 
   for (final _RimContour contour in outline.contours) {
     final int m = contour.count;
+    final Float64List sampleArc = Float64List(m);
 
     // Per-sample arc — the part of the rim that depends on the normal alone:
     // two opposing arcs on the light's axis, dark at 90 degrees to it.
+    double previousDot = double.nan;
+    double arc = 0.0;
     for (int i = 0; i < m; i++) {
       final double ndl = contour.nx[i] * lx + contour.ny[i] * ly;
-      final double back = ndl < 0.0 ? light.oppositeIntensity : 1.0;
-      sampleArc[i] = math
-          .pow(math.max(ndl * ndl * back * arcGain, 1e-6), arcPower)
-          .toDouble()
-          .clamp(0.0, 1.0);
+      // Along a straight edge the normal stays constant for many samples.
+      if (ndl != previousDot) {
+        final double back = ndl < 0.0 ? light.oppositeIntensity : 1.0;
+        arc = _unit(math
+            .pow(math.max(ndl * ndl * back * arcGain, 1e-6), arcPower)
+            .toDouble());
+        previousDot = ndl;
+      }
+      sampleArc[i] = arc;
     }
 
     for (int k = 0; k < ringCount; k++) {
@@ -700,8 +705,7 @@ ui.Vertices? _buildRimMesh({
         positions[vi * 2] = contour.px[i] + contour.nx[i] * sd;
         positions[vi * 2 + 1] = contour.py[i] + contour.ny[i] * sd;
         final double strength = sampleArc[i] * p;
-        final double weight =
-            (strength * layer.weightGain).clamp(0.0, 1.0) * alphaScale;
+        final double weight = _unit(strength * layer.weightGain) * alphaScale;
         final double a = switch (role) {
           _RimRole.light => weight * own,
           // The read is lifted by the peak, so the strength's share of it
@@ -710,37 +714,70 @@ ui.Vertices? _buildRimMesh({
             (1.0 - own) * weight * (strength / peak) / (1.0 - weight * own),
           // The shader's profile: its weight, times the lift its strength
           // gives (1.5 x strength, full white at most).
-          _RimRole.surface =>
-            weight * (_kRimLift * strength).clamp(0.0, 1.0),
+          _RimRole.surface => weight * _unit(_kRimLift * strength),
         };
-        colors[vi] = ((a.clamp(0.0, 1.0) * 255.0).round() << 24) | rgb;
+        final alpha = (_unit(a) * 255.0).round();
+        alphaBits |= alpha;
+        colors[vi] = (alpha << 24) | rgb;
         vi++;
       }
     }
-
-    // Two triangles per sample between each pair of rings, wrapping closed.
-    for (int k = 0; k < ringCount - 1; k++) {
-      final int inner = vBase + k * m;
-      final int outer = inner + m;
-      for (int i = 0; i < m; i++) {
-        final int j = i + 1 == m ? 0 : i + 1;
-        indices[ii++] = inner + i;
-        indices[ii++] = inner + j;
-        indices[ii++] = outer + i;
-        indices[ii++] = inner + j;
-        indices[ii++] = outer + j;
-        indices[ii++] = outer + i;
-      }
-    }
-    vBase += m * ringCount;
   }
 
+  // A rim that quantizes to zero contributes no pixels in any blend pass.
+  if (alphaBits == 0) return null;
   return ui.Vertices.raw(
     ui.VertexMode.triangles,
     positions,
     colors: colors,
-    indices: indices,
+    indices: _rimIndices(outline.contours, ringCount),
   );
+}
+
+double _unit(double value) => value <= 0 ? 0 : (value < 1 ? value : 1);
+
+final _outlineIndices = <(int, int), Uint16List>{};
+
+Uint16List _rimIndices(List<_RimContour> contours, int rings) {
+  // The regular rounded glass outlines have one contour. Reuse their
+  // triangle order as the width, corner radius and highlights animate.
+  if (contours.length != 1) return _buildRimIndices(contours, rings);
+  final key = (contours.single.count, rings);
+  final hit = _outlineIndices.remove(key);
+  if (hit != null) {
+    _outlineIndices[key] = hit;
+    return hit;
+  }
+  if (_outlineIndices.length >= 16) {
+    _outlineIndices.remove(_outlineIndices.keys.first);
+  }
+  return _outlineIndices[key] = _buildRimIndices(contours, rings);
+}
+
+Uint16List _buildRimIndices(List<_RimContour> contours, int rings) {
+  final int samples =
+      contours.fold(0, (total, contour) => total + contour.count);
+  final indices = Uint16List(samples * (rings - 1) * 6);
+  int index = 0;
+  int base = 0;
+  for (final contour in contours) {
+    final int count = contour.count;
+    for (int ring = 0; ring < rings - 1; ring++) {
+      final int inner = base + ring * count;
+      final int outer = inner + count;
+      for (int i = 0; i < count; i++) {
+        final int next = i + 1 == count ? 0 : i + 1;
+        indices[index++] = inner + i;
+        indices[index++] = inner + next;
+        indices[index++] = outer + i;
+        indices[index++] = inner + next;
+        indices[index++] = outer + next;
+        indices[index++] = outer + i;
+      }
+    }
+    base += count * rings;
+  }
+  return indices;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -888,11 +925,41 @@ class _RimContour {
         nx = Float32List(count),
         ny = Float32List(count);
 
-  final int count;
+  int count;
   final Float32List px;
   final Float32List py;
   final Float32List nx;
   final Float32List ny;
+
+  void compactStraightEdges() {
+    // Along an axis-aligned run with the same normal, each ring has the same
+    // alpha at every sample. Keep the endpoints and reuse its linear fill.
+    // Curves, the seam, and the first/last samples near corners stay intact.
+    var kept = 1;
+    final end = count - 1;
+    for (var sample = 1; sample < end; sample++) {
+      final prev = sample - 1;
+      final next = sample + 1;
+      final sameLine = (px[prev] == px[sample] && px[sample] == px[next]) ||
+          (py[prev] == py[sample] && py[sample] == py[next]);
+      final sameNormal = nx[prev] == nx[sample] &&
+          nx[sample] == nx[next] &&
+          ny[prev] == ny[sample] &&
+          ny[sample] == ny[next];
+      if (sameLine && sameNormal) continue;
+      _copySample(sample, kept++);
+    }
+    _copySample(end, kept++);
+    count = kept;
+  }
+
+  void _copySample(int source, int target) {
+    if (source == target) return;
+    px[target] = px[source];
+    py[target] = py[source];
+    nx[target] = nx[source];
+    ny[target] = ny[source];
+  }
 }
 
 class _RimOutline {
@@ -973,7 +1040,16 @@ _RimOutline? _outlineFor(LiquidGlassLitShape shape, Size size, Offset scale) {
 /// light around a corner instead of sweeping it.
 _RimOutline? _sampleOutline(
     LiquidGlassLitShape shape, Size size, Offset scale) {
-  final Path path = liquidGlassOutlinePath(shape, size, scale);
+  // This family is drawn from explicit line segments already. Reuse those
+  // points for the rim instead of crossing the native boundary up to 1,024
+  // times. All other path types retain the existing PathMetric implementation.
+  final polygon =
+      shape.cornerStyle == LiquidGlassCornerStyle.continuousRoundedRectangle
+          ? liquidGlassContinuousOutlinePolygon(shape, size, scale)
+          : null;
+  final Path path = polygon?.path ?? liquidGlassOutlinePath(shape, size, scale);
+  final sampler =
+      polygon == null ? null : LiquidGlassPolylineSampler(polygon.points);
   final double cx = size.width / 2.0;
   final double cy = size.height / 2.0;
   final List<_RimContour> contours = <_RimContour>[];
@@ -988,11 +1064,13 @@ _RimOutline? _sampleOutline(
     final _RimContour contour = _RimContour(count);
     final double step = length / count;
 
-    for (int i = 0; i < count; i++) {
-      final ui.Tangent? tangent = metric.getTangentForOffset(i * step);
-      if (tangent == null) return null;
-      contour.px[i] = tangent.position.dx;
-      contour.py[i] = tangent.position.dy;
+    if (sampler == null || !sampler.sample(contour.px, contour.py)) {
+      for (int i = 0; i < count; i++) {
+        final ui.Tangent? tangent = metric.getTangentForOffset(i * step);
+        if (tangent == null) return null;
+        contour.px[i] = tangent.position.dx;
+        contour.py[i] = tangent.position.dy;
+      }
     }
 
     for (int i = 0; i < count; i++) {
@@ -1019,6 +1097,7 @@ _RimOutline? _sampleOutline(
       contour.nx[i] = ox;
       contour.ny[i] = oy;
     }
+    contour.compactStraightEdges();
     contours.add(contour);
   }
 

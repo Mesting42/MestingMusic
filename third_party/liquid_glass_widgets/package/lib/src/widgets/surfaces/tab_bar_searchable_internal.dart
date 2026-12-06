@@ -303,7 +303,13 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onDismissSearch,
-                child: AdaptiveGlass.grouped(
+                child: AdaptiveGlass(
+                  key: const ValueKey('tab-pill-collapsed-glass'),
+                  // Match the standalone search circle. The collapsed tab
+                  // needs an independent lens when the tab track retracts.
+                  settings: InheritedLiquidGlass.ofOrDefault(context)
+                      .copyWith(bodyMode: GlassBodyMode.clear),
+                  isInteractive: true,
                   quality: widget.backgroundQuality ?? widget.quality,
                   platformViewBackdrop: widget.platformViewBackdrop,
                   shape: currentShape,
@@ -339,6 +345,29 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
                 0.0,
                 GlassDefaults.capsuleRadius,
               ));
+
+    // The light indicator only moves the pill. Reuse the two glyph layers and
+    // base glass on each spring tick, while keeping the original paint order.
+    final simpleBackground = widget.maskingQuality == MaskingQuality.off
+        ? _buildSimpleBackground()
+        : null;
+    final selectionAlignment = Alignment(targetAlignment, 0);
+    final simpleSelection = simpleBackground != null && widget.visible
+        ? Positioned.fill(
+            child: Align(
+              alignment: selectionAlignment,
+              child: FractionallySizedBox(
+                widthFactor: 1 / widget.tabCount,
+                child: Container(
+                  padding: widget.tabPadding,
+                  height: widget.barHeight,
+                  child: widget.selectedTabBuilder(
+                      context, 1.0, selectionAlignment),
+                ),
+              ),
+            ),
+          )
+        : null;
 
     // Lateral sway: the bar body subtly follows the interactive pill during
     // horizontal drags, mimicking iOS 26 bottom bar physics. The SpringBuilder
@@ -424,8 +453,9 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
                         switch (widget.maskingQuality) {
                           case MaskingQuality.off:
                             return _buildSimple(
+                              background: simpleBackground!,
+                              selection: simpleSelection,
                               alignment: alignment,
-                              targetAlignment: Alignment(targetAlignment, 0),
                               thickness: thickness,
                               velocity: velocity,
                               indicatorRadius: indicatorRadius,
@@ -500,9 +530,36 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
     );
   }
 
+  Widget _buildSimpleBackground() => Positioned.fill(
+        child: _wrapWithGlow(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: AdaptiveGlass.grouped(
+                    quality: widget.backgroundQuality ?? widget.quality,
+                    platformViewBackdrop: widget.platformViewBackdrop,
+                    shape: _barShape,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: Container(
+                  padding: widget.tabPadding,
+                  child: widget.childUnselected,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _buildSimple({
+    required Widget background,
+    required Widget? selection,
     required Alignment alignment,
-    required Alignment targetAlignment,
     required double thickness,
     required double velocity,
     required double indicatorRadius,
@@ -513,34 +570,7 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned.fill(
-            child: _wrapWithGlow(
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Glass background (Cached to prevent blur re-rasterization on pill drag)
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: AdaptiveGlass.grouped(
-                        quality: widget.backgroundQuality ?? widget.quality,
-                        platformViewBackdrop: widget.platformViewBackdrop,
-                        shape: _barShape,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-
-                  // Unselected icons — all tabs in unselected style (for refraction).
-                  Positioned.fill(
-                    child: Container(
-                      padding: widget.tabPadding,
-                      child: widget.childUnselected,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          background,
 
           // Glass indicator — on top so it refracts the icon layer AND the glow beneath.
           if (widget.visible && thickness > 0.05)
@@ -561,23 +591,7 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
               backgroundKey: widget.backgroundKey,
             ),
 
-          // Persistent selected-icon overlay — always at TARGET position
-          // so the selected icon stays vibrant (selected style) at rest.
-          if (widget.visible)
-            Positioned.fill(
-              child: Align(
-                alignment: targetAlignment,
-                child: FractionallySizedBox(
-                  widthFactor: 1 / widget.tabCount,
-                  child: Container(
-                    padding: widget.tabPadding,
-                    height: widget.barHeight,
-                    child: widget.selectedTabBuilder(
-                        context, 1.0, targetAlignment),
-                  ),
-                ),
-              ),
-            ),
+          if (selection != null) selection,
         ],
       ),
     );
@@ -847,6 +861,7 @@ class SearchPillState extends State<SearchPill> {
   // Tracks focus so the outer bar can show/hide the dismiss pill.
   bool _hasFocus = false;
   int _focusRequest = 0;
+  bool _editorOpened = false;
 
   @override
   void initState() {
@@ -1071,11 +1086,13 @@ class SearchPillState extends State<SearchPill> {
         resolveIconColor(widget.config.micIconColor ?? rawIconColor);
     final shape = LiquidRoundedRectangle(borderRadius: widget.barBorderRadius);
 
-    // Mesting 1.0.6: a width spring changes LayoutBuilder constraints every
-    // frame, including while this field is invisible inside the collapsed
-    // circle. Build input/selection widgets once per real state/config change;
-    // layout can still constrain the same child at every intermediate width.
-    final expandedContent = _buildExpanded(iconColor, micColor);
+    // The collapsed search button has no editor until the first expansion.
+    // After that, keep the keyed field mounted to retain editing state while
+    // the width spring moves it between the two layouts.
+    _editorOpened = _editorOpened ||
+        (widget.isActive && widget.config.expandWhenActive);
+    final expandedContent =
+        _editorOpened ? _buildExpanded(iconColor, micColor) : null;
 
     // LayoutBuilder reads the ACTUAL rendered width on every frame.
     // When isActive flips true, AnimatedContainer starts at compact width
@@ -1087,7 +1104,7 @@ class SearchPillState extends State<SearchPill> {
         final w = constraints.maxWidth;
         const kExpandThreshold = 90.0;
 
-        if (!widget.isActive || w < kExpandThreshold) {
+        if (expandedContent == null || !widget.isActive || w < kExpandThreshold) {
           final isOval = (w - constraints.maxHeight).abs() < 2;
           // LiquidOval, not a rounded rectangle at w / 2: the press growth
           // scales the painted rect, and a layout-time radius squares the
@@ -1126,8 +1143,13 @@ class SearchPillState extends State<SearchPill> {
                     onTap: (widget.isActive && widget.config.expandWhenActive)
                         ? () {}
                         : () => widget.config.onSearchToggle(true),
-                    child: AdaptiveGlass.grouped(
+                    child: AdaptiveGlass(
                       shape: currentShape,
+                      // A floating search button must have its own lens even
+                      // when the adjacent tab track uses a grouped material.
+                      settings: InheritedLiquidGlass.ofOrDefault(context)
+                          .copyWith(bodyMode: GlassBodyMode.clear),
+                      isInteractive: true,
                       // Over a PlatformView AdaptiveGlass routes to the frost veil
                       // automatically (platformViewBackdrop), so the requested
                       // quality passes through unchanged here.
@@ -1149,12 +1171,13 @@ class SearchPillState extends State<SearchPill> {
                   ),
                 ),
               ),
-              IgnorePointer(
-                child: Opacity(
-                  opacity: 0,
-                  child: expandedContent,
+              if (expandedContent != null)
+                IgnorePointer(
+                  child: Opacity(
+                    opacity: 0,
+                    child: expandedContent,
+                  ),
                 ),
-              ),
             ],
           );
         }
@@ -1197,8 +1220,13 @@ class SearchPillState extends State<SearchPill> {
             // inside is the control screen readers use.
             excludeFromSemantics: true,
             onTap: _requestKeyboard,
-            child: AdaptiveGlass.grouped(
+            // Give the expanded editor the same independent lens as the
+            // collapsed search button. It floats over scrolling results and
+            // can move outside the shared tab/accessory backdrop at IME insets.
+            child: AdaptiveGlass(
               shape: shape,
+              settings: InheritedLiquidGlass.ofOrDefault(context)
+                  .copyWith(bodyMode: GlassBodyMode.clear),
               quality: widget.quality,
               platformViewBackdrop: widget.platformViewBackdrop,
               child: _wrapWithGlow(

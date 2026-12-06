@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:mesting_music/features/experience/presentation/music_library_page.dart';
+import 'package:mesting_music/features/library/data/favorite_track_window.dart';
+import 'package:mesting_music/features/library/library_providers.dart';
+import 'package:mesting_music/features/music_platform/data/track_page_utils.dart';
+import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
+import 'package:mesting_music/features/music_platform/presentation/song_actions_sheet.dart';
+import 'package:mesting_music/shared/models/track.dart';
+import 'package:mesting_music/shared/models/track_page.dart';
+import 'package:mesting_music/shared/widgets/beta_music_chrome_scope.dart';
+
+import 'support/personal_profile_fixture.dart';
+
+class _Account extends PlatformAccountController {
+  _Account(this.platform);
+
+  final MusicPlatform platform;
+
+  @override
+  Future<PlatformSession?> build() async => PlatformSession(
+    userId: '7001',
+    token: 'fixture-only',
+    platform: platform,
+  );
+}
+
+class _Collection extends FavoriteTrackWindow {
+  _Collection(super.repository, this.catalogue)
+    : super(preview: Stream.value(sliceTrackPage(catalogue.take(30).toList())));
+
+  final List<Track> catalogue;
+
+  @override
+  Future<TrackPage> search(String query, {int offset = 0}) async =>
+      sliceTrackPage(catalogue, offset: offset, query: query);
+}
+
+void main() {
+  setUpAll(() => LiquidGlassWidgets.initialize());
+
+  for (final (target, platform, searchable) in [
+    (TargetPlatform.android, MusicPlatform.netease, true),
+    (TargetPlatform.android, MusicPlatform.kugou, true),
+    (TargetPlatform.android, MusicPlatform.qishui, false),
+    (TargetPlatform.windows, MusicPlatform.netease, false),
+  ]) {
+    testWidgets(
+      'library song search on $target / $platform',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        final source = TrackSource.values.byName(platform.name);
+        final catalogue = [
+          for (var i = 1; i <= 35; i++)
+            Track(
+              id: '${source.name}_$i',
+              title: i == 35 ? '曲尾样本' : '预览歌曲 $i',
+              artist: i == 35 ? 'Late Artist' : 'Fixture Artist',
+              album: i == 35 ? 'Needle Album' : 'Fixture Album',
+              coverAsset: '',
+              audioAsset: '',
+              lyricsAsset: '',
+              duration: const Duration(minutes: 4),
+              source: source,
+            ),
+        ];
+        final fixture = await PersonalProfileFixture.create(
+          accountFactory: () => _Account(platform),
+          extraOverrides: [
+            favoriteTrackWindowProvider.overrideWith((ref) {
+              final window = _Collection(
+                ref.read(libraryRepositoryProvider),
+                catalogue,
+              );
+              ref.onDispose(window.dispose);
+              return window;
+            }),
+          ],
+        );
+        addTearDown(fixture.dispose);
+        fixture.tracks = catalogue.take(30).toList();
+        await fixture.container.read(platformAccountProvider.future);
+        fixture.container.read(favoriteTrackWindowProvider);
+        final chrome = BetaMusicChromeController();
+        addTearDown(chrome.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: fixture.container,
+            child: MaterialApp(
+              home: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: BetaMusicChromeScope(
+                  controller: chrome,
+                  child: const MusicLibraryPage(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        expect(find.text('预览歌曲 1'), findsOneWidget);
+        expect(field, searchable ? findsOneWidget : findsNothing);
+
+        if (searchable) {
+          // Match a track beyond the initially loaded window by artist and album.
+          await tester.enterText(field, 'needle ARTIST');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(chrome.covered, isTrue);
+          expect(find.text('曲尾样本'), findsOneWidget);
+          expect(find.text('预览歌曲 1'), findsNothing);
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is SongActionsButton &&
+                  widget.track.id == catalogue.last.id,
+            ),
+            findsOneWidget,
+          );
+
+          // System Back closes the IME without clearing the inline filter.
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(chrome.covered, isFalse);
+          expect(find.text('曲尾样本'), findsOneWidget);
+
+          await tester.enterText(field, '没有这首');
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(find.text('未找到包含「没有这首」的收藏歌曲'), findsOneWidget);
+          await tester.tap(find.byTooltip('清空搜索'));
+          await tester.pumpAndSettle();
+          expect(find.text('预览歌曲 1'), findsOneWidget);
+          expect(find.text('曲尾样本'), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant({target}),
+    );
+  }
+}

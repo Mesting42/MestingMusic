@@ -1,11 +1,13 @@
+import '../../themes/beta_appearance.dart';
 import '../../library/presentation/song_favorite_count_badge.dart';
 import '../qishui/qishui_song_actions.dart';
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/playback_providers.dart';
-import '../../../core/platform/share_bridge.dart';
+import '../../player/sharing/song_share_sheet.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
@@ -27,6 +29,7 @@ import '../netease/fallback/netease_source_picker.dart';
 import '../netease/netease_creator_link.dart';
 import 'platform_catalog_detail_page.dart';
 import 'platform_comments_page.dart';
+import '../../audiobooks/audiobook_models.dart';
 import 'platform_feedback.dart';
 import '../../themes/music_typography.dart';
 
@@ -56,20 +59,37 @@ class SongActionsButton extends ConsumerWidget {
   final bool favorites, enabled, playable;
   final List<SongMenuExtraAction> extras;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => IconButton(
-    key: ValueKey('song-actions-${track.id}'),
-    tooltip: '歌曲操作',
-    onPressed: enabled
-        ? () => showSongActions(
-            context,
-            ref,
-            track,
-            favorites: favorites,
-            playable: playable,
-            extras: extras,
-          )
-        : null,
-    icon: const Icon(Icons.more_vert_rounded, size: 23),
+  Widget build(BuildContext context, WidgetRef ref) => Semantics(
+    label: defaultTargetPlatform == TargetPlatform.android ? '歌曲操作' : null,
+    child: IconButton(
+      key: ValueKey('song-actions-${track.id}'),
+      tooltip: defaultTargetPlatform == TargetPlatform.android ? null : '歌曲操作',
+      onPressed: enabled
+          ? () => showSongActions(
+              context,
+              ref,
+              track,
+              favorites: favorites,
+              playable: playable,
+              extras: extras,
+            )
+          : null,
+      icon: Icon(
+        Icons.more_vert_rounded,
+        size: 23,
+        color:
+            enabled &&
+                (track.source == TrackSource.netease ||
+                    ref.watch(
+                          platformAccountProvider.select(
+                            (s) => s.value?.platform,
+                          ),
+                        ) ==
+                        MusicPlatform.netease)
+            ? BetaAppearance.neteaseMenuDots
+            : null,
+      ),
+    ),
   );
 }
 
@@ -126,7 +146,6 @@ Future<void> showSongActions(
       );
     },
   );
-  ModalRoute<dynamic>? sheetRoute;
   final choice = await showLiquidGlassBottomSheet<Object>(
     context: context,
     useRootNavigator: true,
@@ -134,28 +153,28 @@ Future<void> showSongActions(
     isScrollControlled: true,
     showDragHandle: true,
     showDecorativeGlow: false,
-    builder: (sheet) {
-      sheetRoute = ModalRoute.of(sheet);
-      return SongActionsPanel(
-        track: track,
-        favorites: favorites,
-        playable: playable,
-        libraryAvailable:
-            account == null || track.source.name == account.platform.name,
-        platformAvailable: remote && matching,
-        extras: extras,
-        loadDetails: remote && matching ? () => repository.load(track) : null,
-        reloadDetails: remote && matching
-            ? (previous, part) =>
-                  repository.load(track, previous: previous, only: part)
-            : null,
-        onSelect: (value) => Navigator.pop(sheet, value),
-      );
-    },
+    useSharedMenuMotion: true,
+    // A selected action can open its own route after this sheet has left.
+    waitForExit: true,
+    // The closed route has completed its exit and the library is visible.
+    // Restore its live adaptive glass without scheduling a second idle frame.
+    finishGlassAtDismissal: true,
+    builder: (sheet) => SongActionsPanel(
+      track: track,
+      favorites: favorites,
+      playable: playable,
+      libraryAvailable:
+          account == null || track.source.name == account.platform.name,
+      platformAvailable: remote && matching,
+      extras: extras,
+      loadDetails: remote && matching ? () => repository.load(track) : null,
+      reloadDetails: remote && matching
+          ? (previous, part) =>
+                repository.load(track, previous: previous, only: part)
+          : null,
+      onSelect: (value) => Navigator.pop(sheet, value),
+    ),
   );
-  // ModalRoute.popped resolves when pop starts. Waiting for completed avoids a
-  // second sheet/page competing with the outgoing glass layer's reverse path.
-  await sheetRoute?.completed;
   if (choice == null || !context.mounted) return;
   if (!current()) {
     showPlatformFailure(context, StateError('账号已变化，请重新打开歌曲菜单'));
@@ -241,19 +260,7 @@ Future<void> showSongActions(
           await openPlatformSongComments(context, ref, track);
         }
       case 'share':
-        // Share only public catalogue information. Device-private audio paths,
-        // headers and account state must never leave through Android sharing.
-        final url = Uri.tryParse(track.externalUrl);
-        final public = url != null && {'http', 'https'}.contains(url.scheme)
-            ? track.externalUrl
-            : '';
-        await ShareBridge.shareText(
-          [
-            '${track.title} — ${track.artist}',
-            if (public.isNotEmpty) public,
-          ].join('\n'),
-          title: track.title,
-        );
+        await showSongShareSheet(context, track);
       case 'source':
         await showNeteaseTrackSources(context, ref, track);
     }
@@ -454,7 +461,11 @@ class _SongActionsPanelState extends ConsumerState<SongActionsPanel> {
                           'download',
                         ),
                       if (widget.platformAvailable)
-                        _action('评论', Icons.chat_bubble_outline, 'comments'),
+                        _action(
+                          bookIdentity(track) != null ? '听书评论' : '评论',
+                          Icons.chat_bubble_outline,
+                          'comments',
+                        ),
                       _action('分享', CupertinoIcons.share, 'share'),
                     ]),
                     const SizedBox(height: 12),

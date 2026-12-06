@@ -1,3 +1,8 @@
+import '../../themes/beta_appearance.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
+import '../../experience/presentation/discovery_playlist_showcase.dart';
+import '../../experience/presentation/discovery_catalogue.dart';
+import '../../../shared/widgets/collection_track_search.dart';
 import '../../../shared/widgets/beta_choice_field.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
@@ -15,6 +20,7 @@ import '../../../shared/widgets/music_activity_indicator.dart';
 import 'package:flutter/cupertino.dart';
 import 'netease_library_sections.dart';
 import 'package:flutter/material.dart';
+import '../../../core/audio/playback_mode.dart';
 import '../../../core/cache/cached_browse_loader.dart';
 import '../../../core/cache/cached_browse_provider.dart';
 import '../platform_browse_cache.dart';
@@ -28,7 +34,6 @@ import '../../../shared/models/track.dart';
 import '../../../shared/widgets/automatic_song_paging.dart';
 import '../../../shared/widgets/route_settled_content.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
-import '../../../shared/widgets/beta_glass_action.dart';
 import '../../experience/presentation/editorial_widgets.dart';
 import '../data/platform_category_search.dart';
 import '../data/platform_explore.dart';
@@ -39,13 +44,14 @@ import '../presentation/platform_catalog_detail_page.dart';
 import '../presentation/platform_design.dart';
 import '../presentation/platform_feedback.dart';
 import '../presentation/platform_search_landing.dart';
-import '../presentation/platform_recommendations_page.dart';
 import '../../experience/presentation/music_home_catalogues.dart';
 import 'netease_cloud_upload.dart';
 import 'netease_features_repository.dart';
 import 'netease_membership_page.dart';
 import 'netease_item_artwork.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import '../presentation/platform_play_all_button.dart';
+import '../../../shared/widgets/collection_play_all_button.dart';
 import '../presentation/library_collection_masthead.dart';
 import '../presentation/platform_ranking_header.dart';
 import '../../player/presentation/beta_playback_actions.dart';
@@ -54,11 +60,18 @@ import '../presentation/platform_comments_page.dart';
 import 'netease_comments_repository.dart';
 import '../../downloads/audio_downloads_page.dart';
 import 'netease_playlist_import_page.dart';
+import '../guest_catalogue.dart';
+import '../guest_platform.dart';
+import '../domain/platform_session.dart';
 import 'full/netease_full_page.dart';
 import '../../themes/music_typography.dart';
 
 final neteaseFeaturesProvider = Provider<NeteaseFeaturesRepository>(
-  (ref) => NeteaseFeaturesRepository(ref.watch(neteaseMusicRepositoryProvider)),
+  (ref) => NeteaseFeaturesRepository(
+    ref.watch(activeGuestPlatformProvider) == MusicPlatform.netease
+        ? ref.watch(guestNeteaseRepositoryProvider)
+        : ref.watch(neteaseMusicRepositoryProvider),
+  ),
 );
 
 final neteaseFeedPreviewProvider = FutureProvider.autoDispose
@@ -70,57 +83,282 @@ final neteaseFeedPreviewProvider = FutureProvider.autoDispose
       );
     });
 
-/// A NetEase composition replaces the Kugou feed modes while retaining the
-/// incumbent row, shelf, header, artwork and navigation primitives.
-class NeteaseDiscoveryPage extends ConsumerWidget {
+final _podcastHighlightBatch = Provider<DiscoveryHighlightBatch<NeteaseItem>>((
+  ref,
+) {
+  ref.watch(
+    platformAccountProvider.select(
+      (account) => (account.value?.ownerId, account.value?.token),
+    ),
+  );
+  return DiscoveryHighlightBatch<NeteaseItem>();
+});
+
+final _discoveryPodcastProvider = FutureProvider<NeteaseBatch>((ref) async {
+  final memory = ref.watch(_podcastHighlightBatch);
+  final preview = neteaseFeedPreviewProvider(NeteaseFeed.podcastTop);
+  // Hold the regular feed subscription but commit background updates only
+  // when the discover page explicitly refreshes the highlight shelf.
+  ref.listen(preview, (_, _) {});
+  final batch = await ref.read(preview.future);
+  if (!ref.mounted) return const NeteaseBatch([]);
+  return NeteaseBatch(memory.accept(batch.items, (item) => item.id, 12));
+}, retry: (_, _) => null);
+
+/// The top browse tabs replace the feed inside the root discover viewport.
+class NeteaseDiscoveryPage extends ConsumerStatefulWidget {
   const NeteaseDiscoveryPage({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PlatformStyle(
+  ConsumerState<NeteaseDiscoveryPage> createState() =>
+      _NeteaseDiscoveryPageState();
+}
+
+class _NeteaseDiscoveryPageState extends ConsumerState<NeteaseDiscoveryPage> {
+  final _firstPages = <(int, String?), DiscoveryCatalogueBatch>{};
+
+  static const _labels = ['推荐', '排行榜', '精品', '全部', '华语', '欧美', '流行', '分类'];
+  int _selected = 0;
+  String? _category;
+  var _catalogue = GlobalKey<DiscoveryCatalogueState>();
+
+  void _select(int index, {String? category}) {
+    if (index == _selected && _category == category) return;
+    setState(() {
+      _selected = index;
+      _category = category;
+      _catalogue = GlobalKey<DiscoveryCatalogueState>();
+    });
+  }
+
+  Future<void> _refresh() async {
+    final owner = ref.read(platformAccountProvider).value;
+    final catalogue = _catalogue.currentState;
+    if (_selected != 0) {
+      await refreshBrowse(ref, [
+        if (catalogue != null)
+          () {
+            if (_selected == 1) {
+              ref.invalidate(platformExploreProvider(PlatformExploreKind.rank));
+            }
+            return catalogue.reload();
+          },
+      ]);
+      return;
+    }
+    final podcastsLoaded = ref.exists(_discoveryPodcastProvider);
+    await refreshBrowse(ref, [
+      if (ref.read(activeGuestPlatformProvider) == null)
+        () => ref.refresh(platformDailyProvider.future),
+      if (ref.exists(platformFmProvider))
+        () => ref.refresh(platformFmProvider.future),
+      if (ref.exists(platformNewSongsProvider))
+        () => ref.refresh(platformNewSongsProvider.future),
+      if (ref.exists(platformExploreProvider(PlatformExploreKind.rank)))
+        () => ref.refresh(
+          platformExploreProvider(PlatformExploreKind.rank).future,
+        ),
+      for (final feed in [
+        NeteaseFeed.recommended,
+        NeteaseFeed.podcastTop,
+        NeteaseFeed.premium,
+        NeteaseFeed.albums,
+        NeteaseFeed.artists,
+        NeteaseFeed.mvs,
+      ])
+        if (ref.exists(neteaseFeedPreviewProvider(feed)))
+          () => ref.refresh(neteaseFeedPreviewProvider(feed).future),
+    ]);
+    final current = mounted ? ref.read(platformAccountProvider).value : null;
+    if (mounted &&
+        podcastsLoaded &&
+        current?.ownerId == owner?.ownerId &&
+        current?.token == owner?.token) {
+      try {
+        ref.invalidate(_discoveryPodcastProvider);
+        await ref.read(_discoveryPodcastProvider.future);
+      } catch (_) {
+        // The same-account shelf retains its last successful batch.
+      }
+    }
+  }
+
+  Widget _inlineCatalogue(BuildContext context) {
+    final selection = _selected;
+    final category = _category;
+    final directory = selection == 7 && category == null;
+    final charts = selection == 1;
+    return EditorialSliver(
+      sliver: DiscoveryCatalogue(
+        key: _catalogue,
+        textOnly: directory,
+        firstPage: _firstPages[(selection, category)],
+        onFirstPage: (batch) {
+          // Directory callbacks dispatch through this same discovery instance.
+          // A remount on account switch discards these in-memory display rows.
+          _firstPages[(selection, category)] = batch;
+        },
+        header: category == null
+            ? null
+            : Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _select(7),
+                  icon: const Icon(CupertinoIcons.chevron_left),
+                  label: Text('全部分类 · $category'),
+                ),
+              ),
+        load: (page, cursor) async {
+          if (charts) {
+            const kind = PlatformExploreKind.rank;
+            final items = await ref.read(platformExploreProvider(kind).future);
+            if (!context.mounted) return const DiscoveryCatalogueBatch([]);
+            return discoveryExploreBatch(context, kind, items);
+          }
+          final feed = directory
+              ? NeteaseFeed.categories
+              : selection == 2
+              ? NeteaseFeed.premium
+              : NeteaseFeed.category;
+          final batch = await ref
+              .read(neteaseFeaturesProvider)
+              .load(
+                feed,
+                page: page,
+                before: cursor,
+                category:
+                    category ??
+                    (feed == NeteaseFeed.category ? _labels[selection] : '全部'),
+              );
+          return DiscoveryCatalogueBatch(
+            [
+              for (final item in batch.items)
+                DiscoveryPlaylistCard(
+                  id: item.id,
+                  title: item.name,
+                  cover: item.cover,
+                  subtitle: item.subtitle,
+                  playCount: item.playCount,
+                  playAction: directory
+                      ? null
+                      : PlatformCollectionPlayButton(
+                          item: PlatformExploreItem(
+                            id: item.id,
+                            title: item.name,
+                            cover: item.cover,
+                            kind: PlatformExploreKind.playlist,
+                          ),
+                        ),
+                  open: directory
+                      ? () => _select(7, category: item.name)
+                      : () => openNeteaseItem(context, item),
+                ),
+            ],
+            more: batch.more,
+            cursor: batch.cursor,
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PlatformStyle(
     child: EditorialScroll(
       scene: BikiniScene.discover,
-      onRefresh: () => refreshBrowse(ref, [
-        () => ref.refresh(platformDailyProvider.future),
-        if (ref.exists(platformFmProvider))
-          () => ref.refresh(platformFmProvider.future),
-        if (ref.exists(platformNewSongsProvider))
-          () => ref.refresh(platformNewSongsProvider.future),
-        if (ref.exists(platformExploreProvider(PlatformExploreKind.rank)))
-          () => ref.refresh(
-            platformExploreProvider(PlatformExploreKind.rank).future,
+      discovery: true,
+      footer: const SizedBox.shrink(),
+      onRefresh: _refresh,
+      children: [
+        const EditorialHeader('发现'),
+        DiscoveryBrowseBar(
+          labels: _labels,
+          primaryCount: 3,
+          selected: _selected,
+          onSelected: _select,
+        ),
+        if (_selected != 0)
+          _inlineCatalogue(context)
+        else ...[
+          const _NeteaseDiscoveryShowcase(),
+          const NeteaseHomeShelf(
+            feed: NeteaseFeed.podcastTop,
+            sectionTitle: '为你精选 · 播客热榜',
           ),
-        for (final feed in [
-          NeteaseFeed.recommended,
-          NeteaseFeed.premium,
-          NeteaseFeed.albums,
-          NeteaseFeed.artists,
-          NeteaseFeed.mvs,
-        ])
-          if (ref.exists(neteaseFeedPreviewProvider(feed)))
-            () => ref.refresh(neteaseFeedPreviewProvider(feed).future),
-      ]),
-      children: const [
-        EditorialHeader('发现'),
-        MusicDiscoveryHighlights(),
-        NeteaseHomeShelf(feed: NeteaseFeed.recommended),
-        MusicDiscoverySongGroups(),
-        MusicHomeCatalogueShelf(PlatformExploreKind.rank),
-        PlatformRecommendedSection(title: '新歌速递', newSongs: true),
-        NeteaseHomeShelf(feed: NeteaseFeed.albums),
-        NeteaseHomeShelf(feed: NeteaseFeed.premium),
-        NeteaseHomeShelf(feed: NeteaseFeed.artists),
-        NeteaseHomeShelf(feed: NeteaseFeed.mvs),
-        NeteaseFullNavigation(tab: '发现'),
+          const MusicDiscoverySongGroups(),
+          const MusicHomeCatalogueShelf(PlatformExploreKind.rank),
+          const NeteaseHomeShelf(feed: NeteaseFeed.albums),
+          const NeteaseHomeShelf(feed: NeteaseFeed.premium),
+          const NeteaseHomeShelf(feed: NeteaseFeed.artists),
+          const NeteaseHomeShelf(feed: NeteaseFeed.mvs),
+          const NeteaseFullNavigation(tab: '发现'),
+        ],
       ],
     ),
   );
 }
 
-class NeteaseHomeShelf extends ConsumerWidget {
-  const NeteaseHomeShelf({required this.feed, super.key});
-  final NeteaseFeed feed;
+class _NeteaseDiscoveryShowcase extends ConsumerWidget {
+  const _NeteaseDiscoveryShowcase();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final title = NeteaseFeaturesRepository.titles[feed]!;
+    const feed = NeteaseFeed.recommended;
+    final provider = neteaseFeedPreviewProvider(feed);
+    return RetainedPlatformSnapshot(
+      cacheKey: 'home-netease-recommended',
+      sweepOnLoad: true,
+      value: ref.watch(provider),
+      artwork: (batch) => batch.items.map((item) => item.cover),
+      loading: () => const MusicSkeletonCovers(height: 230),
+      error: (_, _) => Column(
+        children: [
+          EditorialEmpty('推荐歌单暂时无法加载', onRetry: () => ref.invalidate(provider)),
+          const DiscoveryQuickLinks(),
+        ],
+      ),
+      data: (batch) {
+        final seen = <String>{};
+        return DiscoveryPlaylistShowcase(
+          playlists: [
+            for (final item in batch.items)
+              if (item.kind == NeteaseEntity.playlist &&
+                  item.id.isNotEmpty &&
+                  seen.add(item.id))
+                DiscoveryPlaylistCard(
+                  title: item.name,
+                  cover: item.cover,
+                  subtitle: item.subtitle,
+                  playCount: item.playCount,
+                  playAction: PlatformCollectionPlayButton(
+                    item: PlatformExploreItem(
+                      id: item.id,
+                      title: item.name,
+                      cover: item.cover,
+                      kind: PlatformExploreKind.playlist,
+                    ),
+                  ),
+                  open: () => openNeteaseItem(context, item),
+                ),
+          ],
+          openPlaylists: () => openNeteaseFeed(context, feed),
+        );
+      },
+    );
+  }
+}
+
+class NeteaseHomeShelf extends ConsumerWidget {
+  const NeteaseHomeShelf({required this.feed, this.sectionTitle, super.key});
+  final NeteaseFeed feed;
+  final String? sectionTitle;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final title = sectionTitle ?? NeteaseFeaturesRepository.titles[feed]!;
+    final highlight = feed == NeteaseFeed.podcastTop && sectionTitle != null;
+    final provider = highlight
+        ? _discoveryPodcastProvider
+        : neteaseFeedPreviewProvider(feed);
     final shelfHeight =
         248.0 +
         (MediaQuery.textScalerOf(context).scale(32) - 32).clamp(0.0, 80.0);
@@ -128,7 +366,7 @@ class NeteaseHomeShelf extends ConsumerWidget {
     // work only; blanking a restored shelf until an animation settles causes a
     // second cold-start flash despite successfully restored disk snapshots.
     final restored =
-        ref.watch(neteaseFeedPreviewProvider(feed)).hasValue ||
+        (ref.exists(provider) && ref.read(provider).hasValue) ||
         ref
                 .read(platformDisplaySnapshotsProvider)
                 .read<NeteaseBatch>(
@@ -139,55 +377,60 @@ class NeteaseHomeShelf extends ConsumerWidget {
     Widget contents(BuildContext context) => Consumer(
       builder: (context, ref, _) => RetainedPlatformSnapshot(
         cacheKey: 'home-netease-${feed.name}',
-        value: ref.watch(neteaseFeedPreviewProvider(feed)),
+        sweepOnLoad: true,
+        value: ref.watch(provider),
         artwork: (batch) => batch.items.map((item) => item.cover),
         loading: () => MusicSkeletonLoading(
           label: title,
-          onRetry: () => ref.invalidate(neteaseFeedPreviewProvider(feed)),
+          onRetry: () => ref.invalidate(provider),
           child: const MusicSkeletonCovers(),
         ),
         error: (_, _) => EditorialEmpty(
           '$title暂时无法加载',
-          onRetry: () => ref.invalidate(neteaseFeedPreviewProvider(feed)),
+          onRetry: () => ref.invalidate(provider),
         ),
-        data: (batch) => batch.items.isEmpty
-            ? EditorialEmpty('暂无$title')
-            : EditorialShelf(
-                height: shelfHeight,
-                children: [
-                  for (final item in batch.items.take(12))
-                    EditorialCover(
-                      cover: item.cover,
-                      title: item.name,
-                      subtitle: item.subtitle,
-                      width: 170,
-                      coverAction: item.kind == NeteaseEntity.playlist
-                          ? PlatformCollectionPlayButton(
-                              item: PlatformExploreItem(
-                                id: item.id,
-                                title: item.name,
-                                cover: item.cover,
-                                kind: PlatformExploreKind.playlist,
-                              ),
-                            )
-                          : null,
-                      onTap: () => openNeteaseItem(context, item),
-                    ),
-                ],
-              ),
+        data: (batch) {
+          final shelf = batch.items.isEmpty
+              ? EditorialEmpty('暂无$title')
+              : EditorialShelf(
+                  height: shelfHeight,
+                  children: [
+                    for (final item in batch.items.take(12))
+                      EditorialCover(
+                        cover: item.cover,
+                        title: item.name,
+                        subtitle: item.subtitle,
+                        width: 170,
+                        playCount: item.playCount,
+                        coverAction: item.kind == NeteaseEntity.playlist
+                            ? PlatformCollectionPlayButton(
+                                item: PlatformExploreItem(
+                                  id: item.id,
+                                  title: item.name,
+                                  cover: item.cover,
+                                  kind: PlatformExploreKind.playlist,
+                                ),
+                              )
+                            : null,
+                        onTap: () => openNeteaseItem(context, item),
+                      ),
+                  ],
+                );
+          return highlight
+              ? DiscoveryHighlightTransition(batch: batch.items, child: shelf)
+              : shelf;
+        },
       ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         EditorialSection(title, onTap: () => openNeteaseFeed(context, feed)),
-        if (restored)
-          contents(context)
-        else
-          RouteSettledContent(
-            placeholder: MusicSkeletonCovers(height: shelfHeight),
-            builder: contents,
-          ),
+        RouteSettledContent(
+          showImmediately: restored,
+          placeholder: MusicSkeletonCovers(height: shelfHeight),
+          builder: contents,
+        ),
       ],
     );
   }
@@ -334,10 +577,14 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
   int _page = 0, _cursor = 0, _generation = 0;
   bool _busy = false, _more = true, _writing = false, _playingAll = false;
   String? _error, _owner, _token;
+  late final bool _guest;
   String _area = 'ALL';
   int _artistArea = 1;
   bool get _current {
     final account = ref.read(platformAccountProvider).value;
+    if (_guest) {
+      return ref.read(activeGuestPlatformProvider) == MusicPlatform.netease;
+    }
     return ref.read(usesNeteaseProvider) &&
         account?.ownerId == _owner &&
         account?.token == _token;
@@ -349,6 +596,7 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
     final account = ref.read(platformAccountProvider).value;
     _owner = account?.ownerId;
     _token = account?.token;
+    _guest = ref.read(activeGuestPlatformProvider) == MusicPlatform.netease;
     // Opening a detail page is a cache read, not an account-wide refresh.
     // Invalidating every live browse query here also rebuilt the parent page
     // behind the route and made a return gesture reveal a changing list.
@@ -364,6 +612,10 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
 
   Future<void> _load({bool reset = false, bool revalidate = true}) async {
     if (!_current || (_busy && !reset) || (!_more && !reset)) return;
+    if (_guest && neteaseAccountFeeds.contains(widget.feed)) {
+      setState(() => _error = '请先登录');
+      return;
+    }
     final generation = reset ? ++_generation : _generation;
     if (reset) _browse.reset();
     if (reset && revalidate) revalidateBrowse(ref);
@@ -485,7 +737,7 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
 
   /// Complete this feed's ordered collection before replacing the queue. A
   /// failed page never silently turns Play All into Play Loaded.
-  Future<void> _playAll() async {
+  Future<void> _playAll([PlaybackOrder? order]) async {
     if (_busy || _playingAll || !_current) return;
     final generation = _generation;
     setState(() => _playingAll = true);
@@ -506,7 +758,24 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
           .whereType<Track>()
           .toList();
       if (tracks.isNotEmpty) {
-        await playBetaSelection(context, ref, tracks.first, playAll: tracks);
+        bool current() => mounted && _current && generation == _generation;
+        if (order == null) {
+          await playBetaSelection(
+            context,
+            ref,
+            tracks.first,
+            playAll: tracks,
+            stillCurrent: current,
+          );
+        } else {
+          await playBetaCollection(
+            context,
+            ref,
+            tracks,
+            order,
+            stillCurrent: current,
+          );
+        }
       }
     } catch (error) {
       if (mounted) showPlatformFailure(context, error);
@@ -515,12 +784,9 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
     }
   }
 
-  /// The left play entry and right download target share the same row as other
-  /// collections. The download remains explicitly limited to loaded songs.
   Widget _trackControls(List<Track> tracks) {
     final play = PlatformPlayAllButton(
       loading: _playingAll,
-      total: _songCollection && !_more ? tracks.length : null,
       onPressed: _busy ? null : _playAll,
     );
     void download() {
@@ -528,17 +794,12 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
     }
 
     if (_songCollection) {
-      return Row(
-        children: [
-          Expanded(child: play),
-          const SizedBox(width: 8),
-          BetaGlassAction(
-            label: '下载已加载歌曲',
-            icon: Icons.download_outlined,
-            blue: false,
-            onPressed: download,
-          ),
-        ],
+      return PlaylistSongToolbar(
+        playLeading: true,
+        total: _more ? null : tracks.length,
+        loadedCount: _more ? tracks.length : null,
+        loading: _playingAll,
+        onPlayWithOrder: _busy ? null : _playAll,
       );
     }
     return Wrap(
@@ -559,6 +820,7 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(platformAccountProvider);
+    if (_guest) ref.watch(activeGuestPlatformProvider);
     final title =
         widget.title ?? NeteaseFeaturesRepository.titles[widget.feed]!;
     final tracks = _items.map((item) => item.track).whereType<Track>().toList();
@@ -570,297 +832,348 @@ class _NeteaseFeaturesPageState extends ConsumerState<NeteaseFeaturesPage> {
         enabled: _songCollection && _current,
         child: !_current
             ? const EditorialEmpty('账号已变化，请返回后重新打开')
-            : MusicRefreshIndicator(
-                onRefresh: () => _load(reset: true),
-                child: AutomaticSongPaging(
-                  songListId:
-                      'netease-feed:${widget.feed.name}:${widget.id}:$_area:$_artistArea',
-                  enabled: _more && !_busy && !_playingAll && _error == null,
-                  onLoadMore: _load,
-                  child: ListView.builder(
-                    cacheExtent: MediaQuery.sizeOf(context).height,
-                    padding: BetaContentInsets.musicPaddingOf(
-                      context,
-                      EdgeInsets.only(
-                        bottom: BetaContentInsets.musicBottomOf(
-                          context,
-                          editorialBottomClearance,
+            : PlaylistLoading(
+                loading:
+                    _songCollection &&
+                    _busy &&
+                    _items.isEmpty &&
+                    _error == null,
+                cover: true,
+                mastheadActionCapsule: _songCollection,
+                child: MusicRefreshIndicator(
+                  onRefresh: () => _load(reset: true),
+                  child: AutomaticSongPaging(
+                    songListId:
+                        'netease-feed:${widget.feed.name}:${widget.id}:$_area:$_artistArea',
+                    enabled: _more && !_busy && !_playingAll && _error == null,
+                    onLoadMore: _load,
+                    child: ListView.builder(
+                      cacheExtent: MediaQuery.sizeOf(context).height,
+                      padding: BetaContentInsets.musicPaddingOf(
+                        context,
+                        EdgeInsets.only(
+                          bottom: BetaContentInsets.musicBottomOf(
+                            context,
+                            editorialBottomClearance,
+                          ),
                         ),
                       ),
-                    ),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount: _items.length + 2,
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Column(
-                          children: [
-                            if (_songCollection)
-                              LibraryCollectionMasthead(
-                                title: title,
-                                cover: tracks.firstOrNull?.coverAsset ?? '',
-                                total: tracks.length,
-                                countLabel: _more
-                                    ? '已加载 ${tracks.length} 首歌曲'
-                                    : null,
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (widget.feed == NeteaseFeed.podcasts)
-                                    _PodcastNavigation(),
-                                  if (widget.feed ==
-                                      NeteaseFeed.podcastPrograms)
-                                    NeteaseResourceActions(
-                                      item: NeteaseItem(
-                                        id: widget.id,
-                                        name: widget.title ?? '播客',
-                                        kind: NeteaseEntity.podcast,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: _items.length + 2,
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return Column(
+                            children: [
+                              if (_songCollection)
+                                LibraryCollectionMasthead(
+                                  title: title,
+                                  cover: tracks.firstOrNull?.coverAsset ?? '',
+                                  total: tracks.length,
+                                  showCount: false,
+                                  search: CollectionTrackSearch(
+                                    tracks: tracks,
+                                    onSelected: (track) => playBetaSelection(
+                                      context,
+                                      ref,
+                                      track,
+                                      stillCurrent: () => mounted && _current,
+                                    ),
+                                  ),
+                                  actions: [
+                                    if (tracks.isNotEmpty)
+                                      PlatformCollectionAction(
+                                        id: 'download',
+                                        label: '下载',
+                                        icon: CupertinoIcons.arrow_down_to_line,
+                                        onPressed: _busy
+                                            ? null
+                                            : () {
+                                                if (_current) {
+                                                  enqueueAudioDownloads(
+                                                    context,
+                                                    ref,
+                                                    tracks,
+                                                  );
+                                                }
+                                              },
                                       ),
-                                    ),
-                                  if (_items.any((i) => i.track != null))
-                                    _trackControls(tracks),
-                                  if (widget.feed == NeteaseFeed.cloud)
-                                    BetaGlassButton(
-                                      onPressed: _writing ? null : _upload,
-                                      child: Text(
-                                        _writing ? '正在处理…' : '上传音乐到网易云云盘',
+                                  ],
+                                ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  22,
+                                  8,
+                                  22,
+                                  16,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (widget.feed == NeteaseFeed.podcasts)
+                                      _PodcastNavigation(),
+                                    if (widget.feed ==
+                                        NeteaseFeed.podcastPrograms)
+                                      NeteaseResourceActions(
+                                        item: NeteaseItem(
+                                          id: widget.id,
+                                          name: widget.title ?? '播客',
+                                          kind: NeteaseEntity.podcast,
+                                        ),
                                       ),
-                                    ),
-                                  if (widget.feed == NeteaseFeed.mvs)
-                                    MusicFilterDropdown(
-                                      key: const ValueKey('mv-area-dropdown'),
-                                      value: _area == 'ALL' ? '全部' : _area,
-                                      options: const [
-                                        '全部',
-                                        '内地',
-                                        '港台',
-                                        '欧美',
-                                        '日本',
-                                        '韩国',
-                                      ],
-                                      onChanged: _busy
-                                          ? null
-                                          : (area) {
-                                              _area = area;
-                                              _load(reset: true);
-                                            },
-                                    ),
-                                  if ({
-                                    NeteaseFeed.albums,
-                                    NeteaseFeed.artists,
-                                  }.contains(widget.feed))
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        for (final area
-                                            in widget.feed ==
-                                                    NeteaseFeed.artists
-                                                ? ['华语', '欧美', '韩国', '日本']
-                                                : widget.feed == NeteaseFeed.mvs
-                                                ? [
-                                                    '全部',
-                                                    '内地',
-                                                    '港台',
-                                                    '欧美',
-                                                    '日本',
-                                                    '韩国',
-                                                  ]
-                                                : [
-                                                    '全部',
-                                                    '华语',
-                                                    '欧美',
-                                                    '日本',
-                                                    '韩国',
-                                                  ])
-                                          BetaSelectionChip(
-                                            label: Text(area),
-                                            selected:
-                                                widget.feed ==
-                                                    NeteaseFeed.artists
-                                                ? _artistArea ==
-                                                      [
-                                                            '华语',
-                                                            '欧美',
-                                                            '韩国',
-                                                            '日本',
-                                                          ].indexOf(area) +
-                                                          1
-                                                : _area ==
-                                                      (widget.feed ==
-                                                              NeteaseFeed.albums
-                                                          ? {
-                                                              '全部': 'ALL',
-                                                              '华语': 'ZH',
-                                                              '欧美': 'EA',
-                                                              '日本': 'JP',
-                                                              '韩国': 'KR',
-                                                            }[area]
-                                                          : area),
-                                            onSelected: _busy
-                                                ? null
-                                                : (_) {
-                                                    if (widget.feed ==
-                                                        NeteaseFeed.artists) {
-                                                      _artistArea =
-                                                          [
-                                                            '华语',
-                                                            '欧美',
-                                                            '韩国',
-                                                            '日本',
-                                                          ].indexOf(area) +
-                                                          1;
-                                                    } else {
-                                                      _area =
-                                                          widget.feed ==
-                                                              NeteaseFeed.albums
-                                                          ? {
-                                                              '全部': 'ALL',
-                                                              '华语': 'ZH',
-                                                              '欧美': 'EA',
-                                                              '日本': 'JP',
-                                                              '韩国': 'KR',
-                                                            }[area]!
-                                                          : area;
-                                                    }
-                                                    _load(reset: true);
-                                                  },
-                                          ),
-                                      ],
-                                    ),
-                                  if (_writing)
-                                    const Center(
-                                      child: MusicActivityIndicator(
-                                        independent: true,
+                                    if (_items.any((i) => i.track != null))
+                                      _trackControls(tracks),
+                                    if (widget.feed == NeteaseFeed.cloud)
+                                      BetaGlassButton(
+                                        onPressed: _writing ? null : _upload,
+                                        child: Text(
+                                          _writing ? '正在处理…' : '上传音乐到网易云云盘',
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-                      if (index == _items.length + 1) {
-                        if (_busy) {
-                          // These feeds use the same artwork/title rows as
-                          // their loaded content. The enclosing page owns one
-                          // shared sweep, including the pagination frontier.
-                          return MusicSkeletonLoading(
-                            key: ValueKey(
-                              'feed-loading-${widget.feed.name}-${_items.length}',
-                            ),
-                            label:
-                                widget.title ??
-                                NeteaseFeaturesRepository.titles[widget.feed] ??
-                                '内容',
-                            onRetry: () => _load(reset: _items.isEmpty),
-                            child: ArtworkLoadingScope(
-                              child: MusicSkeletonRows(
-                                count: _items.isEmpty ? 6 : 2,
-                              ),
-                            ),
-                          );
-                        }
-                        if (_error != null) {
-                          return EditorialEmpty(
-                            _error!,
-                            onRetry: () => _load(reset: _items.isEmpty),
-                          );
-                        }
-                        return _items.isEmpty
-                            ? EditorialEmpty(
-                                '暂无${widget.title ?? NeteaseFeaturesRepository.titles[widget.feed] ?? '内容'}',
-                              )
-                            : _more
-                            ? const SizedBox(height: 12)
-                            : const MusicListEnd();
-                      }
-                      final item = _items[index - 1];
-                      if (item.track != null) {
-                        return Column(
-                          children: [
-                            EditorialTrackRow(
-                              track: item.track!,
-                              contextTracks: _items
-                                  .map((i) => i.track)
-                                  .whereType<Track>()
-                                  .toList(),
-                            ),
-                            if (widget.feed == NeteaseFeed.cloud)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: _writing
-                                      ? null
-                                      : () => _deleteCloud(item),
-                                  child: const Text('从云盘删除'),
+                                    if (widget.feed == NeteaseFeed.mvs)
+                                      MusicFilterDropdown(
+                                        key: const ValueKey('mv-area-dropdown'),
+                                        value: _area == 'ALL' ? '全部' : _area,
+                                        options: const [
+                                          '全部',
+                                          '内地',
+                                          '港台',
+                                          '欧美',
+                                          '日本',
+                                          '韩国',
+                                        ],
+                                        onChanged: _busy
+                                            ? null
+                                            : (area) {
+                                                _area = area;
+                                                _load(reset: true);
+                                              },
+                                      ),
+                                    if ({
+                                      NeteaseFeed.albums,
+                                      NeteaseFeed.artists,
+                                    }.contains(widget.feed))
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          for (final area
+                                              in widget.feed ==
+                                                      NeteaseFeed.artists
+                                                  ? ['华语', '欧美', '韩国', '日本']
+                                                  : widget.feed ==
+                                                        NeteaseFeed.mvs
+                                                  ? [
+                                                      '全部',
+                                                      '内地',
+                                                      '港台',
+                                                      '欧美',
+                                                      '日本',
+                                                      '韩国',
+                                                    ]
+                                                  : [
+                                                      '全部',
+                                                      '华语',
+                                                      '欧美',
+                                                      '日本',
+                                                      '韩国',
+                                                    ])
+                                            BetaSelectionChip(
+                                              label: Text(area),
+                                              selected:
+                                                  widget.feed ==
+                                                      NeteaseFeed.artists
+                                                  ? _artistArea ==
+                                                        [
+                                                              '华语',
+                                                              '欧美',
+                                                              '韩国',
+                                                              '日本',
+                                                            ].indexOf(area) +
+                                                            1
+                                                  : _area ==
+                                                        (widget.feed ==
+                                                                NeteaseFeed
+                                                                    .albums
+                                                            ? {
+                                                                '全部': 'ALL',
+                                                                '华语': 'ZH',
+                                                                '欧美': 'EA',
+                                                                '日本': 'JP',
+                                                                '韩国': 'KR',
+                                                              }[area]
+                                                            : area),
+                                              onSelected: _busy
+                                                  ? null
+                                                  : (_) {
+                                                      if (widget.feed ==
+                                                          NeteaseFeed.artists) {
+                                                        _artistArea =
+                                                            [
+                                                              '华语',
+                                                              '欧美',
+                                                              '韩国',
+                                                              '日本',
+                                                            ].indexOf(area) +
+                                                            1;
+                                                      } else {
+                                                        _area =
+                                                            widget.feed ==
+                                                                NeteaseFeed
+                                                                    .albums
+                                                            ? {
+                                                                '全部': 'ALL',
+                                                                '华语': 'ZH',
+                                                                '欧美': 'EA',
+                                                                '日本': 'JP',
+                                                                '韩国': 'KR',
+                                                              }[area]!
+                                                            : area;
+                                                      }
+                                                      _load(reset: true);
+                                                    },
+                                            ),
+                                        ],
+                                      ),
+                                    if (_writing)
+                                      const Center(
+                                        child: MusicActivityIndicator(
+                                          independent: true,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                            if (item.kind == NeteaseEntity.program)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () {
-                                    final account = ref
-                                        .read(platformAccountProvider)
-                                        .value;
-                                    if (account == null || !_current) return;
-                                    Navigator.of(
-                                      context,
-                                      rootNavigator: true,
-                                    ).push(
-                                      MestingPageRoute<void>(
-                                        builder: (_) => PlatformCommentsPage(
-                                          resource: PlatformCommentResource(
-                                            kind: PlatformCommentKind.podcast,
-                                            id: item.id,
-                                            name: item.name,
-                                          ),
-                                          repository: NeteaseCommentsRepository(
-                                            ref.read(musicPlatformApiProvider),
-                                            account,
-                                            ref.read(
-                                              neteaseMusicRepositoryProvider,
+                            ],
+                          );
+                        }
+                        if (index == _items.length + 1) {
+                          if (_busy) {
+                            // These feeds use the same artwork/title rows as
+                            // their loaded content. The enclosing page owns one
+                            // shared sweep, including the pagination frontier.
+                            return MusicSkeletonLoading(
+                              key: ValueKey(
+                                'feed-loading-${widget.feed.name}-${_items.length}',
+                              ),
+                              label:
+                                  widget.title ??
+                                  NeteaseFeaturesRepository.titles[widget
+                                      .feed] ??
+                                  '内容',
+                              onRetry: () => _load(reset: _items.isEmpty),
+                              child: ArtworkLoadingScope(
+                                child: MusicSkeletonRows(
+                                  count: _items.isEmpty ? 6 : 2,
+                                ),
+                              ),
+                            );
+                          }
+                          if (_error != null) {
+                            return EditorialEmpty(
+                              _error!,
+                              onRetry: () => _load(reset: _items.isEmpty),
+                            );
+                          }
+                          return _items.isEmpty
+                              ? EditorialEmpty(
+                                  '暂无${widget.title ?? NeteaseFeaturesRepository.titles[widget.feed] ?? '内容'}',
+                                )
+                              : _more
+                              ? const SizedBox(height: 12)
+                              : const MusicListEnd();
+                        }
+                        final item = _items[index - 1];
+                        if (item.track != null) {
+                          return Column(
+                            children: [
+                              EditorialTrackRow(
+                                track: item.track!,
+                                contextTracks: _items
+                                    .map((i) => i.track)
+                                    .whereType<Track>()
+                                    .toList(),
+                              ),
+                              if (widget.feed == NeteaseFeed.cloud)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: _writing
+                                        ? null
+                                        : () => _deleteCloud(item),
+                                    child: const Text('从云盘删除'),
+                                  ),
+                                ),
+                              if (item.kind == NeteaseEntity.program)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: () {
+                                      final account = ref
+                                          .read(platformAccountProvider)
+                                          .value;
+                                      if (account == null || !_current) return;
+                                      Navigator.of(
+                                        context,
+                                        rootNavigator: true,
+                                      ).push(
+                                        MestingPageRoute<void>(
+                                          builder: (_) => PlatformCommentsPage(
+                                            resource: PlatformCommentResource(
+                                              kind: PlatformCommentKind.podcast,
+                                              id: item.id,
+                                              name: item.name,
+                                            ),
+                                            repository: NeteaseCommentsRepository(
+                                              ref.read(
+                                                musicPlatformApiProvider,
+                                              ),
+                                              account,
+                                              ref.read(
+                                                neteaseMusicRepositoryProvider,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                  child: const Text('节目评论'),
+                                      );
+                                    },
+                                    child: const Text('节目评论'),
+                                  ),
                                 ),
-                              ),
-                          ],
-                        );
-                      }
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 22,
-                          vertical: 8,
-                        ),
-                        leading: NeteaseItemArtwork(
-                          key: ValueKey(
-                            'netease-item-art-${item.kind.name}-${item.id}',
+                            ],
+                          );
+                        }
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 8,
                           ),
-                          item: item,
-                        ),
-                        title: Text(item.name),
-                        subtitle: item.subtitle.isEmpty
-                            ? null
-                            : Text(
-                                item.subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                          leading: PlaylistPlayCountOverlay(
+                            count: item.playCount,
+                            compact: true,
+                            child: NeteaseItemArtwork(
+                              key: ValueKey(
+                                'netease-item-art-${item.kind.name}-${item.id}',
                               ),
-                        trailing: const Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 16,
-                        ),
-                        onTap: () => openNeteaseItem(context, item),
-                      );
-                    },
+                              item: item,
+                            ),
+                          ),
+                          title: Text(item.name),
+                          subtitle: item.subtitle.isEmpty
+                              ? null
+                              : Text(
+                                  item.subtitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                          trailing: const Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 16,
+                          ),
+                          onTap: () => openNeteaseItem(context, item),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -1204,7 +1517,11 @@ class _NeteaseResourceActionsState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20),
+            Icon(
+              icon,
+              size: 20,
+              color: id == 'more' ? BetaAppearance.neteaseMenuDots : null,
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(

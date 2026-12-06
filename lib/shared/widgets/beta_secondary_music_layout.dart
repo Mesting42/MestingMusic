@@ -1,3 +1,4 @@
+import 'collection_track_search.dart';
 import '../../features/music_platform/qishui/qishui_providers.dart';
 import '../../features/music_platform/qishui/qishui_pages.dart';
 import 'beta_page_motion.dart';
@@ -192,6 +193,7 @@ class _SecondaryLayoutState extends ConsumerState<BetaSecondaryMusicLayout> {
                           onTabSelected: (index) =>
                               _navigate(betaMusicRoutes[index]),
                           searchConfig: GlassSearchBarConfig(
+                            searchIcon: const Icon(musicSearchIcon),
                             controller: search.text,
                             focusNode: search.focus,
                             hintText: search.hintText,
@@ -203,7 +205,10 @@ class _SecondaryLayoutState extends ConsumerState<BetaSecondaryMusicLayout> {
                             cursorColor: betaEditingBlue(context),
                             onSearchToggle: (active) {
                               search.setActive(active);
-                              if (!active) search.clearResults();
+                              if (!active) {
+                                search.clearResults();
+                                search.onClosed?.call();
+                              }
                             },
                             onChanged: search.changed,
                             onSubmitted: search.submit,

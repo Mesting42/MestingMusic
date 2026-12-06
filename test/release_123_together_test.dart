@@ -406,7 +406,12 @@ void main() {
       );
       await tester.pump();
       expect(find.text('一起听了 2 小时 1 分钟'), findsOneWidget);
-      await tester.tap(find.text('开启位置查看距离'));
+      final avatars = find.byKey(const ValueKey('together-centered-avatars'));
+      expect(
+        tester.getCenter(avatars).dx,
+        tester.view.physicalSize.width / tester.view.devicePixelRatio / 2,
+      );
+      await tester.tap(find.byKey(const ValueKey('together-distance-action')));
       await tester.pump(const Duration(milliseconds: 500));
       expect(location.requests, 0);
       expect(find.text('开启位置'), findsOneWidget);

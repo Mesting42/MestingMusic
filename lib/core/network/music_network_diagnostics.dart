@@ -15,6 +15,7 @@ enum MusicNetworkOperation {
   login,
   qr,
   restore,
+  logout,
   storage,
   read,
   other,
@@ -32,10 +33,23 @@ enum MusicNetworkOperation {
   kugouHistoryRead,
   kugouHistoryWrite,
   kugouGrade,
+  // Separate catalogue/library reads without exporting paths, IDs or tokens.
+  kugouPlaylistRead,
+  kugouPlaylistTracksRead,
+  kugouArtistRead,
+  kugouSingerFollowRead,
   kugouReportRead,
   kugouBiDevice,
   kugouBiHandshake,
   kugouBiEvent,
+  // Social stages carry numeric business receipts only. Never add user IDs,
+  // message text, audio addresses or login material to exported diagnostics.
+  kugouSocialRead,
+  kugouSocialFollow,
+  kugouPrivateSend,
+  kugouVoiceUpload,
+  kugouTogetherWrite,
+  kugouMessagePush,
 }
 
 enum MusicNetworkOutcome {
@@ -61,6 +75,10 @@ enum MusicDiagnosticPhase {
   storageVerify,
   recoveryWrite,
   accountPublish,
+  logoutPlaybackSave,
+  logoutRecoverySave,
+  logoutCredentialClear,
+  logoutPublish,
   networkPrepare,
   networkSend,
   responseDecode,

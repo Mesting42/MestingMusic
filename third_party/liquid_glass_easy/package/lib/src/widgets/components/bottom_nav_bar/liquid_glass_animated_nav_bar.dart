@@ -18,6 +18,7 @@ import '../../utils/liquid_glass_adaptivity_driver.dart';
 import '../../liquid_glass.dart';
 import '../../utils/liquid_glass_light.dart';
 import '../../liquid_glass_config.dart';
+import '../../liquid_glass_configuration.dart' show LiquidGlassBlurMethod;
 import '../../liquid_glass_style.dart';
 import '../../liquid_glass_view.dart';
 import '../../utils/liquid_glass_spring.dart' show liquidGlassSpringStep;
@@ -243,6 +244,9 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
   /// chrome. Off, it takes a read of its own.
   final bool capsuleJoinsBatch;
 
+  /// Fuse light frosting with the capsule's own live backdrop pass.
+  final bool capsuleShaderBlur;
+
   /// iOS-style adaptivity for the whole bar (same contract as
   /// `LiquidGlassStyle.adaptivity`): the bar capsule's tint follows the
   /// adaptive glass color and the shell's **unselected** icons/labels
@@ -409,6 +413,9 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
   /// [LiquidGlassTabMagnifierPillStyle].
   final LiquidGlassTabMagnifierPillStyle magnifierPill;
 
+  /// Opt into one selected glyph row while both moving surfaces use Lite.
+  final bool singleRowDuringLite;
+
   const LiquidGlassAnimatedNavBar({
     super.key,
     required this.body,
@@ -419,6 +426,7 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
     required this.layout,
     this.itemStyle = const LiquidGlassTabItemStyle(),
     this.showSelectionPill = true,
+    this.singleRowDuringLite = false,
     this.outerNeedsRealtime = false,
     this.chromeChild,
     this.outerLenses = const [],
@@ -434,6 +442,7 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
     this.barLiteGlass = false,
     this.barSwell,
     this.capsuleJoinsBatch = false,
+    this.capsuleShaderBlur = false,
     this.barShadow,
     this.pillShadow,
     this.pillLiteGlass = false,
@@ -794,6 +803,9 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
 
   // ── Capture lifecycle ────────────────────────────────────────────
   void _startCapture() {
+    // Impeller lenses read the compositor directly. Starting the Skia
+    // capture controllers here would still schedule redundant view builds.
+    if (_useImpeller) return;
     if (!widget.realTimeCapture) _innerViewController.startRealtimeCapture();
     // The OUTER view is the one the moving pill samples on Skia, and it
     // sleeps at rest — so it is woken here, at the gesture, rather than
@@ -807,6 +819,7 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
   }
 
   void _maybeStopCapture() {
+    if (_useImpeller) return;
     if (!_travelActive && !_tabDragging) {
       if (!widget.realTimeCapture) _innerViewController.stopRealtimeCapture();
       if (!widget.outerNeedsRealtime) {
@@ -1375,9 +1388,13 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
 
       // The icon shell's reveal is cut to the size the pill says it is
       // drawing, so the selected colour wipes on exactly under the glass.
-      final double? hlFrac = glassMounted ? pillFrac : null;
-      final double? hlW = glassMounted ? liveSize.width : null;
-      final double? hlH = glassMounted ? liveSize.height : null;
+      // The adaptive Lite pass keeps the same spring and gesture owner. It
+      // colors the committed tab directly, avoiding two moving glyph masks.
+      final bool reveal = glassMounted &&
+          !(widget.singleRowDuringLite && widget.barLiteGlass && _pillLite);
+      final double? hlFrac = reveal ? pillFrac : null;
+      final double? hlW = reveal ? liveSize.width : null;
+      final double? hlH = reveal ? liveSize.height : null;
 
       // Impeller only: a pill-shaped magnifier that lives INSIDE the
       // inner stack, above the bar capsule but BELOW the icon shell —
@@ -1388,43 +1405,49 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
       // pushed back while the icons keep their size; the glass pill
       // above then refracts the receded bar and the crisp icons alike.
       // The Skia capture path cannot chain lenses and is untouched.
-      final Widget? magnifierPill =
-          (glassMounted && _useImpeller && widget.magnifierPill.enabled)
-              ? Positioned.fill(
-                  key: const ValueKey('lg-motion-nav-pill-magnifier'),
-                  child: IgnorePointer(
-                    // Its own read, never a batch's: it sits on the capsule
-                    // to push it back, and a shared copy has no capsule in
-                    // it. It also paints INSIDE the outer view's background,
-                    // where joining a batch would take that batch's copy
-                    // before the icon shell above it had painted.
-                    child: LiquidGlassBatch.exclude(
-                      child: LiquidGlassNavBarMotionPill(
-                        center: pillCenter,
-                        active: _lifted,
-                        morphProgress: morphProgress,
-                        envelopeSize: envelopeDrawn,
-                        restSize: pillRestDrawn,
-                        activeSize: pillLiftedDrawn,
-                        style: _magnifierStyle(
-                          baseShape: widget.pillShape,
-                          fallbackRadius: pillLiftedDrawn.height / 2,
-                          magnification: widget.magnifierPill.magnification,
-                        ),
-                        restStyle: _magnifierStyle(
-                          baseShape: widget.restStyle.shape,
-                          fallbackRadius: pillRestDrawn.height / 2,
-                          magnification: 1,
-                        ),
-                        deviation: dev,
-                        deviationY: devY,
-                        glassPresence: glassPresence,
-                        honorBackdropAlpha: false,
-                      ),
+      // At unit magnification this rimless pass reproduces its input. The
+      // landing wobble can continue after the optical lift has reached zero.
+      final bool magnifies =
+          morphProgress > 0 && widget.magnifierPill.magnification != 1;
+      final Widget? magnifierPill = (glassMounted &&
+              _useImpeller &&
+              widget.magnifierPill.enabled &&
+              magnifies)
+          ? Positioned.fill(
+              key: const ValueKey('lg-motion-nav-pill-magnifier'),
+              child: IgnorePointer(
+                // Its own read, never a batch's: it sits on the capsule
+                // to push it back, and a shared copy has no capsule in
+                // it. It also paints INSIDE the outer view's background,
+                // where joining a batch would take that batch's copy
+                // before the icon shell above it had painted.
+                child: LiquidGlassBatch.exclude(
+                  child: LiquidGlassNavBarMotionPill(
+                    center: pillCenter,
+                    active: _lifted,
+                    morphProgress: morphProgress,
+                    envelopeSize: envelopeDrawn,
+                    restSize: pillRestDrawn,
+                    activeSize: pillLiftedDrawn,
+                    style: _magnifierStyle(
+                      baseShape: widget.pillShape,
+                      fallbackRadius: pillLiftedDrawn.height / 2,
+                      magnification: widget.magnifierPill.magnification,
                     ),
+                    restStyle: _magnifierStyle(
+                      baseShape: widget.restStyle.shape,
+                      fallbackRadius: pillRestDrawn.height / 2,
+                      magnification: 1,
+                    ),
+                    deviation: dev,
+                    deviationY: devY,
+                    glassPresence: glassPresence,
+                    honorBackdropAlpha: false,
                   ),
-                )
-              : null;
+                ),
+              ),
+            )
+          : null;
 
       return Stack(
         fit: StackFit.expand,
@@ -1437,7 +1460,8 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
             useSync: widget.useSync,
             // Only capture while there is something to composite — which is
             // now only while the glass pill is actually mounted.
-            realTimeCapture: glassMounted || widget.outerNeedsRealtime,
+            realTimeCapture:
+                !_useImpeller && (glassMounted || widget.outerNeedsRealtime),
             refreshRate: LiquidGlassRefreshRate.deviceRefreshRate,
             useImpellerBackdrop: widget.useImpellerBackdrop,
             batch: widget.batch,
@@ -1469,6 +1493,8 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
             // which is the inner stack.
             child: Stack(
               fit: StackFit.expand,
+              // Keep the full selected lens when it overhangs an end tab.
+              clipBehavior: Clip.none,
               children: [
                 if (glassMounted)
                   Positioned.fill(
@@ -1797,6 +1823,23 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
           ),
       liteGlass: widget.barLiteGlass,
     );
+    final capsule = LiquidGlassLens(style: capsuleStyle);
+    final Widget capsuleSurface;
+    if (widget.capsuleJoinsBatch) {
+      capsuleSurface = capsule;
+    } else if (widget.capsuleShaderBlur &&
+        _useImpeller &&
+        !widget.barLiteGlass) {
+      // The upper pill and magnifier sample the capsule after it is painted.
+      // Give the capsule one independent read and keep its colour dispersion.
+      capsuleSurface = LiquidGlassBatch(
+        blurMethod: LiquidGlassBlurMethod.shader,
+        shaderBlurDispersion: true,
+        child: capsule,
+      );
+    } else {
+      capsuleSurface = LiquidGlassBatch.exclude(child: capsule);
+    }
 
     Widget shell = LiquidGlassAnimatedBottomNavBarShell(
       items: widget.items,
@@ -1864,6 +1907,9 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
           // overlay and the pill already use, so the four can never
           // disagree by a pixel.
           child: Stack(
+            // The resting box lays out the cells and search gap. The pressed
+            // capsule paints past it, including its side rims and shadow.
+            clipBehavior: Clip.none,
             children: [
               // Grown by the press about its anchor, as the items are.
               Positioned(
@@ -1872,15 +1918,7 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
                     _effBottomMargin + layout.height * (1 - _swellScale) / 2,
                 width: layout.width * _swellScale,
                 height: layout.height * _swellScale,
-                child: IgnorePointer(
-                  // Joins an enclosing batch, such as the host's chrome,
-                  // only when asked; otherwise a read of its own.
-                  child: widget.capsuleJoinsBatch
-                      ? LiquidGlassLens(style: capsuleStyle)
-                      : LiquidGlassBatch.exclude(
-                          child: LiquidGlassLens(style: capsuleStyle),
-                        ),
-                ),
+                child: IgnorePointer(child: capsuleSurface),
               ),
               // The host's chrome, on Skia only, on THIS view's capture: it
               // refracts the body the way the capsule does, joins the same

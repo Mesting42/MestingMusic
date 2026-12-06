@@ -24,10 +24,12 @@ final activeLyricIndexProvider = Provider.family<int, LyricsDocument>(
 class ImmersiveLyrics extends ConsumerStatefulWidget {
   const ImmersiveLyrics({
     this.referenceDesign = false,
+    this.landscape = false,
     this.onReturnToCover,
     super.key,
   });
   final bool referenceDesign;
+  final bool landscape;
   final VoidCallback? onReturnToCover;
   @override
   ConsumerState<ImmersiveLyrics> createState() => _ImmersiveLyricsState();
@@ -110,9 +112,7 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                           ? personal.lyricSize
                           : clear
                           ? MusicTypography.headingSize
-                          : widget.referenceDesign
-                          ? MusicTypography.largeTitleSize
-                          : MusicTypography.sectionTitleSize,
+                          : 24,
                       fontWeight: personal.lyricWeight == 1
                           ? FontWeight.w400
                           : MusicTypography.titleWeight,
@@ -125,7 +125,24 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                           : 1.4,
                       letterSpacing: -.5,
                     );
-                final textWidth = (constraints.maxWidth - 48).clamp(
+                final inset = widget.landscape ? 4.0 : 24.0;
+                if (document.isInstrumentalNotice) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onReturnToCover,
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Text(
+                          document.lines.single.text,
+                          textAlign: TextAlign.center,
+                          style: style.copyWith(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                final textWidth = (constraints.maxWidth - inset * 2).clamp(
                   1.0,
                   double.infinity,
                 );
@@ -212,9 +229,9 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                     key: ValueKey(track.id),
                     controller: _scroll,
                     padding: EdgeInsets.fromLTRB(
-                      24,
+                      inset,
                       topPadding,
-                      24,
+                      inset,
                       constraints.maxHeight * (centeredLines ? .5 : .7),
                     ),
                     physics: const ArtworkFrontierPhysics(
@@ -290,8 +307,12 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                                   builder: (_, distance, child) =>
                                       ImageFiltered(
                                         imageFilter: ImageFilter.blur(
-                                          sigmaX: distance * 3.4,
-                                          sigmaY: distance * 3.4,
+                                          sigmaX:
+                                              distance *
+                                              (widget.landscape ? 1.6 : 3.4),
+                                          sigmaY:
+                                              distance *
+                                              (widget.landscape ? 1.6 : 3.4),
                                         ),
                                         enabled:
                                             widget.referenceDesign &&

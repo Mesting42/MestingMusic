@@ -1,15 +1,18 @@
+import '../../../shared/widgets/collection_header_chrome.dart';
+import '../../../shared/widgets/beta_popup_menu_button.dart';
 import 'dart:async';
+import '../../themes/beta_appearance.dart';
+import '../../player/sharing/song_share_sheet.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import '../../../shared/widgets/beta_glass_action.dart';
-import '../../../core/platform/share_bridge.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/collection_play_all_button.dart';
+import '../../../shared/widgets/collection_track_search.dart';
 import '../../downloads/audio_downloads_page.dart';
 import '../../library/library_providers.dart';
 import '../../player/presentation/beta_playback_actions.dart';
@@ -25,7 +28,6 @@ import 'platform_comments_page.dart';
 import 'platform_collection_play.dart';
 import 'platform_feedback.dart';
 import '../../themes/music_typography.dart';
-import '../../themes/theme_pack/theme_pack.dart';
 
 /// The chart interaction boundary owns pending state; protocols and complete
 /// pagination remain in repositories. Leaving this page cancels publication,
@@ -134,7 +136,7 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
     );
   }
 
-  Future<void> _play() async {
+  Future<void> _play(PlaybackOrder order) async {
     if (!_current || _busy) return;
     final lease = PlatformCoverPlayLease(ref, context, () => mounted);
     _playLease = lease;
@@ -144,11 +146,11 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
       final all = await _complete();
       if (!mounted) return;
       if (current() && all.isNotEmpty) {
-        await playBetaSelection(
+        await playBetaCollection(
           context,
           ref,
-          all.first,
-          playAll: all,
+          all,
+          order,
           stillCurrent: current,
         );
       }
@@ -193,11 +195,21 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
     setState(() => _saving = true);
     try {
       if (_netease) {
-        await _repository!.subscribe(widget.item, !_subscribed!);
+        final expected = !_subscribed!;
+        await _repository!.subscribe(widget.item, expected);
         if (_current) setState(() => _subscribed = null);
         // Re-read authoritative state after success; a timeout never causes
         // an automatic second subscribe/unsubscribe mutation.
         await _read();
+        if (mounted && _current && _subscribed == expected) {
+          showMusicNotice(
+            context,
+            icon: Icons.check_rounded,
+            title: expected ? '已收藏榜单' : '已取消收藏榜单',
+            message: '',
+            solidSurface: true,
+          );
+        }
       } else {
         final all = await _complete();
         if (!_current) return;
@@ -267,9 +279,14 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
         _info ??
         PlatformRankingInfo(item: widget.item, platform: _owner!.platform);
     try {
-      await ShareBridge.shareText(
-        '${widget.item.title}\n${info.shareUri}',
+      await showPlaylistShareSheet(
+        context,
+        platform: _owner!.platform,
+        playlistId: widget.item.id,
         title: widget.item.title,
+        cover: info.cover.isEmpty ? widget.item.cover : info.cover,
+        label: '榜单',
+        publicUrl: info.shareUri.toString(),
       );
     } catch (error) {
       if (mounted && _current) showPlatformFailure(context, error);
@@ -305,6 +322,20 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
       children: [
         PlatformCollectionMasthead(
           title: widget.item.title,
+          search: CollectionTrackSearch(
+            tracks: widget.tracks,
+            loadAll: _complete,
+            onSelected: (track) {
+              if (_current) {
+                playBetaSelection(
+                  context,
+                  ref,
+                  track,
+                  stillCurrent: () => _current,
+                );
+              }
+            },
+          ),
           platform: _owner!.platform,
           // Empty metadata cannot erase a valid shelf/first-song cover.
           cover:
@@ -318,22 +349,24 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
                   .firstOrNull ??
               '',
           coverOnly: true,
+          showPlatformLabel: _owner.platform == MusicPlatform.qishui,
           updatedAt: _info?.updatedAt,
           period: _info?.period ?? '',
           actions: [
-            PlatformCollectionAction(
-              id: 'save',
-              label: _saving
-                  ? '收藏中'
-                  : _netease
-                  ? (_subscribed == true ? '已收藏' : '收藏')
-                  : '收藏本期',
-              icon: _subscribed == true && _netease || _snapshotId != null
-                  ? Icons.library_add_check_outlined
-                  : Icons.library_add_outlined,
-              count: _info?.collections,
-              onPressed: _busy ? null : () => unawaited(_save()),
-            ),
+            if (!_netease)
+              PlatformCollectionAction(
+                id: 'save',
+                label: _saving
+                    ? '收藏中'
+                    : _netease
+                    ? (_subscribed == true ? '已收藏' : '收藏')
+                    : '收藏本期',
+                icon: _subscribed == true && _netease || _snapshotId != null
+                    ? Icons.library_add_check_outlined
+                    : Icons.library_add_outlined,
+                count: _info?.collections,
+                onPressed: _busy ? null : () => unawaited(_save()),
+              ),
             PlatformCollectionAction(
               id: 'comments',
               label: _netease ? '评论' : '歌单评论',
@@ -348,6 +381,13 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
               count: _info?.shares,
               onPressed: _busy ? null : () => unawaited(_share()),
             ),
+            PlatformCollectionAction(
+              id: 'download',
+              label: '下载',
+              icon: Icons.download_outlined,
+              loading: _downloading,
+              onPressed: _busy ? null : () => unawaited(_download()),
+            ),
           ],
         ),
         if (_error != null)
@@ -359,67 +399,21 @@ class _RankingHeaderState extends ConsumerState<PlatformRankingHeader> {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('ranking-play-all'),
-                  onPressed: widget.tracks.isEmpty || _busy ? null : _play,
-                  style: TextButton.styleFrom(
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 10,
-                    ),
+          padding: const EdgeInsets.fromLTRB(22, 10, 22, 12),
+          child: PlaylistSongToolbar(
+            playLeading: true,
+            total: total,
+            loadedCount: total == null ? widget.tracks.length : null,
+            loading: _playing,
+            loadingLabel: '读取完整榜单',
+            playKey: const ValueKey('ranking-play-all'),
+            onPlayWithOrder: _busy || widget.tracks.isEmpty ? null : _play,
+            action: !_netease
+                ? null
+                : CollectionSavePlaylistButton(
+                    saved: _subscribed == true,
+                    onPressed: _busy || _subscribed == null ? null : _save,
                   ),
-                  child: Row(
-                    children: [
-                      CollectionPlayGlyph(loading: _playing),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: _playing ? '读取完整榜单' : '播放全部'),
-                              if (total != null)
-                                TextSpan(
-                                  text: '（$total）',
-                                  style: TextStyle(
-                                    fontSize: MusicTypography.subheadlineSize,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          style: TextStyle(
-                            fontSize: MusicTypography.bodySize,
-                            fontWeight: MusicTypography.titleWeight,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_downloading)
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: BetaActivityIndicator(),
-                )
-              else
-                BetaGlassAction(
-                  label: '下载完整榜单',
-                  icon: Icons.download_outlined,
-                  blue: false,
-                  onPressed: _busy || widget.tracks.isEmpty
-                      ? null
-                      : () => unawaited(_download()),
-                ),
-            ],
           ),
         ),
       ],
@@ -438,27 +432,36 @@ class PlatformCollectionMasthead extends StatelessWidget {
     required this.period,
     required this.actions,
     this.onSearch,
+    this.search,
     this.onDetails,
     this.updatedAt,
     this.secondary,
     this.coverAction,
     this.coverOnly = true,
     this.platformLabel,
+    this.showPlatformLabel = true,
+    this.onBack,
+    this.showNavigation = true,
     this.toolbarActions = const [],
   });
   final String? secondary;
+  final Widget? search;
   final Widget? coverAction;
   final bool coverOnly;
   final String? platformLabel;
+  final bool showPlatformLabel;
   final List<Widget> toolbarActions;
   final String title, cover, period;
   final MusicPlatform platform;
   final DateTime? updatedAt;
   final List<PlatformCollectionAction> actions;
   final VoidCallback? onSearch, onDetails;
+  final VoidCallback? onBack;
+  final bool showNavigation;
   @override
   Widget build(BuildContext context) {
-    final netease = platform == MusicPlatform.netease;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final updated = updatedAt;
     final date =
         secondary ??
@@ -467,182 +470,174 @@ class PlatformCollectionMasthead extends StatelessWidget {
             : period.isNotEmpty
             ? '第$period期'
             : '官方榜单');
-    final theme = Theme.of(context);
-    final top = MediaQuery.paddingOf(context).top;
-    // The text on the artwork owns its white ink below. Themed floating
-    // controls need the foreground paired with their own tinted glass.
-    final controls = hasBikiniTheme(context)
-        ? theme.colorScheme
-        : theme.colorScheme.copyWith(
-            onSurface: Colors.white,
-            onSurfaceVariant: Colors.white70,
+    final owner =
+        platformLabel ??
+        switch (platform) {
+          MusicPlatform.netease => '网易云音乐',
+          MusicPlatform.kugou => '酷狗音乐',
+          MusicPlatform.qishui => '汽水音乐',
+        };
+    final share = actions.where((item) => item.id == 'share').firstOrNull;
+    final otherActions = actions.where((item) => item.id != 'share').toList();
+    final menu = otherActions.isEmpty
+        ? null
+        : BetaPopupMenuButton<PlatformCollectionAction>(
+            tooltip: '更多曲目操作',
+            overArtwork: false,
+            embeddedInPill: share != null,
+            width: share == null ? 48 : CollectionHeaderMetrics.actionWidth,
+            icon: Icon(
+              Icons.more_horiz_rounded,
+              color: platform == MusicPlatform.netease
+                  ? BetaAppearance.neteaseMenuDots
+                  : BetaAppearance.systemRed(theme.brightness),
+            ),
+            onSelected: (action) => action.onPressed?.call(),
+            itemBuilder: (context) => [
+              for (final action in otherActions)
+                PopupMenuItem(
+                  key: ValueKey('ranking-action-${action.id}'),
+                  value: action,
+                  enabled: action.onPressed != null && !action.loading,
+                  child: Row(
+                    children: [
+                      Icon(action.icon),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          action.count == null
+                              ? action.label
+                              : '${action.label} · ${action.caption}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           );
-    return Theme(
-      data: theme.copyWith(
-        colorScheme: controls,
-        iconTheme: const IconThemeData(color: Colors.white),
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(bottom: actions.isEmpty ? 0 : 26),
-            child: SizedBox(
-              width: double.infinity,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: coverOnly ? const Color(0xFF39393F) : null,
-                        gradient: coverOnly
-                            ? null
-                            : LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: netease
-                                    ? const [
-                                        Color(0xFF8E292F),
-                                        Color(0xFFAC4C53),
-                                      ]
-                                    : const [
-                                        Color(0xFF144F70),
-                                        Color(0xFF367C95),
-                                      ],
-                              ),
-                      ),
-                    ),
-                  ),
-                  if (cover.isNotEmpty)
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: coverOnly ? 1 : .16,
-                        child: ArtworkImage(uri: cover, fit: BoxFit.cover),
-                      ),
-                    ),
-                  // A neutral scrim preserves the artwork's own colors; it
-                  // provides contrast without platform-red/blue tinting.
-                  if (coverOnly)
-                    const Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x55000000), Color(0x99000000)],
-                          ),
-                        ),
-                      ),
-                    ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      top + 10,
-                      20,
-                      actions.isEmpty ? 26 : 50,
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            const BetaGlassBackButton(),
-                            const Spacer(),
-                            ...toolbarActions,
-                            if (onSearch != null)
-                              BetaGlassAction(
-                                label: '搜索歌曲',
-                                icon: Icons.search_rounded,
-                                blue: false,
-                                onPressed: onSearch,
-                              ),
-                            if (onSearch != null && onDetails != null)
-                              const SizedBox(width: 8),
-                            if (onDetails != null)
-                              BetaGlassAction(
-                                label: '榜单介绍',
-                                icon: Icons.more_vert,
-                                blue: false,
-                                onPressed: onDetails,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.music_note_rounded,
-                              size: 17,
-                              color: Colors.white70,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              platformLabel ?? (netease ? '网易云音乐' : '酷狗音乐'),
-                              style: const TextStyle(
-                                fontSize: MusicTypography.footnoteSize,
-                                color: Colors.white70,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          title,
-                          key: const ValueKey('ranking-masthead-title'),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: coverOnly ? 32 : 42,
-                            height: 1.12,
-                            fontWeight: MusicTypography.titleWeight,
-                            color: Colors.white,
-                            letterSpacing: -1,
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Padding(
-                              // Reserve the same space on both sides so the
-                              // real date/creator remains centered at 2x text.
-                              padding: EdgeInsets.symmetric(
-                                horizontal: coverAction == null ? 0 : 52,
-                              ),
-                              child: Text(
-                                date,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: MusicTypography.footnoteSize,
-                                  color: Colors.white70,
-                                  fontWeight: MusicTypography.bodyWeight,
-                                ),
-                              ),
-                            ),
-                            if (coverAction != null)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: coverAction!,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = CollectionHeaderMetrics.sideBySide(bounds.maxWidth);
+        final coverSize = CollectionHeaderMetrics.artworkSize(bounds.maxWidth);
+        final details = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              key: const ValueKey('ranking-masthead-title'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontSize: 23,
+                fontWeight: FontWeight.w800,
+                height: 1.16,
               ),
             ),
-          ),
-          if (actions.isNotEmpty)
-            Positioned(
-              left: 22,
-              right: 22,
-              bottom: 0,
-              child: _RankingActionCapsule(actions: actions),
+            if (date.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text(
+                date,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+            ],
+            if (showPlatformLabel) ...[
+              const SizedBox(height: 4),
+              Text(
+                owner,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        );
+        final artwork = SizedBox.square(
+          key: const ValueKey('collection-square-cover'),
+          dimension: coverSize,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: ArtworkImage(
+              uri: cover,
+              fit: BoxFit.cover,
+              width: coverSize,
+              height: coverSize,
+              decodeWidth: coverSize * 2,
+              decodeHeight: coverSize * 2,
             ),
-        ],
-      ),
+          ),
+        );
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                scheme.primaryContainer.withValues(alpha: .22),
+                scheme.surface,
+              ],
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              showNavigation ? MediaQuery.paddingOf(context).top + 8 : 8,
+              20,
+              12,
+            ),
+            child: Column(
+              children: [
+                if (showNavigation)
+                  Row(
+                    children: [
+                      BetaGlassBackButton(onPressed: onBack),
+                      const Spacer(),
+                      ...toolbarActions,
+                      if (onDetails != null)
+                        BetaGlassCircleButton(
+                          label: '榜单介绍',
+                          icon: const Icon(Icons.info_outline_rounded),
+                          onPressed: onDetails,
+                        ),
+                      if (share != null)
+                        CollectionToolbarCapsule(
+                          onShare: share.onPressed,
+                          menu: menu,
+                        )
+                      else
+                        ?menu,
+                    ],
+                  ),
+                if (search != null || onSearch != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child:
+                        search ?? CollectionSearchControl(onPressed: onSearch),
+                  ),
+                const SizedBox(height: 18),
+                if (wide)
+                  Row(
+                    children: [
+                      artwork,
+                      const SizedBox(width: 22),
+                      Expanded(child: details),
+                    ],
+                  )
+                else ...[
+                  artwork,
+                  const SizedBox(height: 16),
+                  details,
+                ],
+                if (coverAction != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: coverAction!,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -654,11 +649,13 @@ class PlatformRankingScrollShell extends StatefulWidget {
     required this.title,
     required this.child,
     this.enabled = true,
+    this.onBack,
     super.key,
   });
   final String title;
   final Widget child;
   final bool enabled;
+  final VoidCallback? onBack;
   @override
   State<PlatformRankingScrollShell> createState() => _RankingScrollShellState();
 }
@@ -671,7 +668,7 @@ class _RankingScrollShellState extends State<PlatformRankingScrollShell> {
       : NotificationListener<ScrollNotification>(
           onNotification: (scroll) {
             if (scroll.depth == 0 && scroll.metrics.axis == Axis.vertical) {
-              final next = scroll.metrics.pixels > 170;
+              final next = scroll.metrics.pixels > 110;
               if (next != _collapsed) setState(() => _collapsed = next);
             }
             return false;
@@ -693,8 +690,9 @@ class _RankingScrollShellState extends State<PlatformRankingScrollShell> {
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                         child: Row(
                           children: [
-                            const BetaGlassBackButton(
-                              key: ValueKey('ranking-collapsed-back'),
+                            BetaGlassBackButton(
+                              key: const ValueKey('ranking-collapsed-back'),
+                              onPressed: widget.onBack,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -726,7 +724,9 @@ class PlatformCollectionAction {
     required this.icon,
     this.count,
     this.onPressed,
+    this.loading = false,
   });
+  final bool loading;
   final String id, label;
   final IconData icon;
   final int? count;
@@ -738,91 +738,4 @@ class PlatformCollectionAction {
       : count! >= 10000
       ? '${(count! / 10000).toStringAsFixed(1)}万'
       : '$count';
-}
-
-/// One shared glass lens matches the reference's compact, divided capsule.
-/// At large text sizes it scrolls horizontally so captions keep their text
-/// scale and every action remains reachable instead of shrinking or clipping.
-class _RankingActionCapsule extends StatelessWidget {
-  const _RankingActionCapsule({required this.actions});
-  final List<PlatformCollectionAction> actions;
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final scaler = MediaQuery.textScalerOf(context);
-      final widths = <double>[];
-      for (final action in actions) {
-        final painter = TextPainter(
-          text: TextSpan(
-            text: action.caption,
-            style: const TextStyle(
-              fontSize: MusicTypography.captionSize,
-              fontWeight: MusicTypography.bodyWeight,
-            ),
-          ),
-          textScaler: scaler,
-          textDirection: Directionality.of(context),
-        )..layout();
-        widths.add(
-          (painter.width + 48).clamp(
-            (constraints.maxWidth - 2) / 3,
-            double.infinity,
-          ),
-        );
-        painter.dispose();
-      }
-      final height = (scaler.scale(12) + 30)
-          .clamp(52, double.infinity)
-          .toDouble();
-      return RepaintBoundary(
-        child: GlassContainer(
-          useOwnLayer: true,
-          quality: GlassQuality.premium,
-          shape: const LiquidRoundedRectangle(borderRadius: 40),
-          settings: betaNeutralActionGlass(
-            context,
-          ).copyWith(glassColor: const Color(0xF239393F)),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(40),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < actions.length; i++) ...[
-                    if (i > 0)
-                      Container(width: 1, height: 22, color: Colors.white24),
-                    BetaGlassButton(
-                      key: ValueKey('ranking-action-${actions[i].id}'),
-                      label:
-                          '${actions[i].label}${actions[i].count == null ? '' : '，${actions[i].count}'}',
-                      width: widths[i],
-                      height: height,
-                      horizontalPadding: 8,
-                      embeddedInPill: true,
-                      onPressed: actions[i].onPressed,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(actions[i].icon, size: 20, color: Colors.white),
-                          const SizedBox(width: 6),
-                          Text(
-                            actions[i].caption,
-                            style: const TextStyle(
-                              fontSize: MusicTypography.captionSize,
-                              color: Colors.white,
-                              fontWeight: MusicTypography.bodyWeight,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }

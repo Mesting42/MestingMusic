@@ -7,7 +7,7 @@ enum PlatformAudioQuality {
   // NetEase-specific codes never enter Kugou's hash/quality contract. The
   // original four persisted values above retain their existing meaning.
   higher('netease_higher', '较高'),
-  jyEffect('netease_jyeffect', '高清臻音'),
+  jyEffect('netease_jyeffect', '高清环绕声'),
   sky('netease_sky', '沉浸环绕声'),
   jyMaster('netease_jymaster', '超清母带'),
   dolby('netease_dolby', '杜比全景声'),
@@ -29,7 +29,7 @@ enum PlatformAudioQuality {
     high => 'HQ · 最高 320 kbps',
     lossless => 'SQ · 无损音质',
     hiRes => 'Hi-Res · 高解析度无损',
-    jyEffect => 'Spatial Audio · 高清臻音',
+    jyEffect => 'Spatial Audio · 高清环绕声',
     _ => '以网易云当前歌曲与账号权益为准',
   };
   String get neteaseLevel => switch (this) {

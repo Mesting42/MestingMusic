@@ -1,3 +1,4 @@
+import '../../../shared/widgets/music_glass_inputs.dart';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
@@ -186,7 +187,11 @@ class _PlaybackControlsState extends ConsumerState<PlaybackControls> {
                             overlayShape: SliderComponentShape.noOverlay,
                           ),
                           // Preserve the chosen IP's custom track/thumb shapes.
-                          child: Slider(
+                          child: MusicSlider(
+                            absoluteScrub: true,
+                            preserveCustomTrack:
+                                progressIp != MusicThemeIp.classic ||
+                                characterIp != MusicThemeIp.classic,
                             key: const ValueKey('playback-seek-slider'),
                             value: value,
                             max: maxMilliseconds,

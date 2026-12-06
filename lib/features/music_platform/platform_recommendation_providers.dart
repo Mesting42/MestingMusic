@@ -12,6 +12,7 @@ import '../../core/persistence/app_preferences.dart';
 import '../../shared/models/track.dart';
 import '../library/library_providers.dart';
 import 'data/platform_recommendations.dart';
+import 'guest_platform.dart';
 import 'music_platform_providers.dart';
 
 final platformRecommendationsProvider = Provider<PlatformRecommendations>((
@@ -316,6 +317,14 @@ final platformRecommendationSessionProvider =
 /// Listen once at application scope, independent of which player is visible.
 /// Completion/favorite reports apply only to the active FM queue's provenance.
 final platformRecommendationBindingProvider = Provider<void>((ref) {
+  if (ref.watch(activeGuestPlatformProvider) != null) {
+    // A guest queue has no personal FM session. Do not append a different
+    // service's tracks after the visitor's explicit selection.
+    ref.read(audioHandlerProvider)
+      ..invalidateRadioRecommendations()
+      ..configureRadioTrackLoader((_) async => const []);
+    return;
+  }
   if (ref.watch(usesQishuiProvider)) {
     final feed = ref.watch(qishuiFeedScopeProvider);
     ref

@@ -268,9 +268,11 @@ List<RouteBase> _musicShellRoutes() {
       path: '/profile',
       pageBuilder: (context, state) => _musicSlidePage(
         state: state,
-        child: const QishuiRootSwitch(
+        child: QishuiRootSwitch(
           root: QishuiRoot.mine,
-          child: ProfilePage(),
+          child: ProfilePage(
+            openSettings: state.uri.queryParameters['section'] == 'settings',
+          ),
         ),
       ),
     ),
@@ -347,6 +349,9 @@ Page<void> _musicSlidePage({
         key: state.pageKey,
         child: SongListTools(
           listId: state.uri.toString(),
+          // A tab root can mix songs from multiple lists. A bookmark belongs
+          // to the playlist detail that owns the playback action.
+          bookmarkEnabled: false,
           child: BetaEdgeBack(child: child),
         ),
       );

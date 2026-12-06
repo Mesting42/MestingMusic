@@ -1,0 +1,147 @@
+{
+  "version": "1.2.3",
+  "channel": "stable",
+  "released_at": "2026-11-20",
+  "candidate_version": "1.2.3-dev.3",
+  "regression": {
+    "formal_full_tests": 736,
+    "static_analysis": "passed",
+    "verify_log_sha256": "398df99cb89ff72fed8cde7d2403e1c9e30f0b518503afb6555a3012e9e91455",
+    "analysis_log_sha256": "c8dcb26e74efe73bea2ef871649de9e877289fcd40392512f22013ad13bb4c09",
+    "lifering_host_tests": 55,
+    "music_host_tests": 38,
+    "music_host_skipped": 3
+  },
+  "implementation_identical_to_accepted_candidate_except_version_constant": true,
+  "android": {
+    "signed": true,
+    "alignment_16KiB_verified": true,
+    "test_APK_sha256": "1e9b5b99c3ee0f37048b52c29a543c5a76a1639edf629a2b24dda6d3fbc41d30",
+    "target": {
+      "bytes": 112124411,
+      "sha256": "9c57b3ec178fb116475fa93491d0eb7107ec068f0de899b922d6d9f6f949b79a"
+    },
+    "cancellation": {
+      "state": "cancelled",
+      "received_bytes": 16777216,
+      "native_releases": 3,
+      "sdk_disposed": true,
+      "issued_receipt": false
+    },
+    "all_sources": {
+      "full_verified": true,
+      "baseline_trials": [
+        {
+          "elapsed_s": 14.326,
+          "peer_mib": 56.93,
+          "seed_mib": 46.0,
+          "https_body_mib": 5.002,
+          "peak_gap_s": 0.863,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 11.741,
+          "peer_mib": 60.0,
+          "seed_mib": 36.93,
+          "https_body_mib": 11.001,
+          "peak_gap_s": 1.011,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 14.641,
+          "peer_mib": 15.93,
+          "seed_mib": 81.0,
+          "https_body_mib": 11.002,
+          "peak_gap_s": 1.007,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 12.489,
+          "peer_mib": 58.93,
+          "seed_mib": 46.0,
+          "https_body_mib": 3.001,
+          "peak_gap_s": 1.042,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 13.665,
+          "peer_mib": 44.0,
+          "seed_mib": 49.93,
+          "https_body_mib": 14.001,
+          "peak_gap_s": 1.008,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 11.271,
+          "peer_mib": 49.93,
+          "seed_mib": 53.0,
+          "https_body_mib": 5.0,
+          "peak_gap_s": 0.755,
+          "native_releases": 3
+        }
+      ],
+      "candidate_trials": [
+        {
+          "elapsed_s": 12.575,
+          "peer_mib": 58.93,
+          "seed_mib": 46.0,
+          "https_body_mib": 3.001,
+          "peak_gap_s": 1.012,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 11.938,
+          "peer_mib": 52.0,
+          "seed_mib": 42.93,
+          "https_body_mib": 13.003,
+          "peak_gap_s": 0.807,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 10.954,
+          "peer_mib": 52.93,
+          "seed_mib": 51.0,
+          "https_body_mib": 4.001,
+          "peak_gap_s": 1.001,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 13.198,
+          "peer_mib": 45.0,
+          "seed_mib": 50.93,
+          "https_body_mib": 12.0,
+          "peak_gap_s": 1.007,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 13.519,
+          "peer_mib": 50.0,
+          "seed_mib": 46.93,
+          "https_body_mib": 11.001,
+          "peak_gap_s": 0.904,
+          "native_releases": 3
+        },
+        {
+          "elapsed_s": 13.599,
+          "peer_mib": 34.93,
+          "seed_mib": 70.0,
+          "https_body_mib": 3.002,
+          "peak_gap_s": 0.7,
+          "native_releases": 3
+        }
+      ],
+      "baseline_median_ms": 13077,
+      "candidate_median_ms": 12886
+    }
+  },
+  "node_upgrade_required": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "limitations": [
+    "The six-pair Wi-Fi test was on a single tablet and download release.",
+    "The shipped dependency locks retain the previous stable pins; SDK checks used the local Flutter dependency cache.",
+    "SDK source validation and signed lab APK checks precede developer signing of each host app."
+  ]
+}

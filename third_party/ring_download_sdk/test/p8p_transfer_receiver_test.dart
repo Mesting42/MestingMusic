@@ -33,6 +33,7 @@ void main() {
   Completer<void>? enqueueGate;
   var failLifecycle = false;
   var closedTransports = 0;
+  var progressWakes = 0;
   Map<String, Object?> control(
     String type,
     int id, {
@@ -100,6 +101,7 @@ void main() {
     enqueueGate = null;
     failLifecycle = false;
     closedTransports = 0;
+    progressWakes = 0;
     closeGate = null;
     sent = [];
     directory = await Directory.systemTemp.createTemp('p8p-wire-');
@@ -144,6 +146,7 @@ void main() {
     receiver = P8PTransferReceiver(
       source: 'node-a',
       writer: writer,
+      onBodyProgressMilestone: () => progressWakes++,
       send: (value) async {
         sent.add(value);
         if (value['type'] == 'get' && enqueueGate != null) {
@@ -179,6 +182,83 @@ void main() {
     } catch (_) {}
     await writer.close();
     await directory.delete(recursive: true);
+  });
+
+  test('eager first body and midpoint wake without gating slots', () async {
+    final first = await request(0);
+    final bytes = piece(0);
+    marker('piece-start', first, fields: {'index': 0, 'size': bytes.length});
+    expect(progressWakes, 0);
+    expect(receiver.sourceCapacity, 2);
+    const frameSize = 32 * 1024;
+    for (var offset = 0; offset < bytes.length; offset += frameSize) {
+      final end = offset + frameSize;
+      receiver.acceptBinary(
+        P8PTransferProtocol.encode(
+          7,
+          first.lease.id,
+          offset,
+          Uint8List.sublistView(bytes, offset, end),
+        ),
+      );
+      expect(progressWakes, end < chunk ~/ 2 ? 1 : 2);
+      expect(receiver.sourceCapacity, 2);
+    }
+    expect(book.persistedBytes, 0);
+    marker('piece-end', first, fields: {'index': 0});
+    await first.verified;
+    final tail = await request(1);
+    deliver(tail);
+    await tail.verified;
+    await writer.idle;
+    expect(progressWakes, 3, reason: 'Both thresholds in one tail frame');
+    expect(await store.completeAndVerified(), true);
+  });
+
+  test('paced source opens the second slot only at the last 128 KiB', () async {
+    await receiver.close();
+    int wakes = 0;
+    receiver = P8PTransferReceiver(
+      source: 'node-a',
+      writer: writer,
+      send: (value) async {
+        if (value['type'] == 'hello') {
+          receiver.acceptControl(jsonEncode({...value, 'max_inflight': 4}));
+        }
+      },
+      closeTransport: () async {},
+      onPacedPrefetchReady: () => wakes++,
+    );
+    await receiver.connect(const Duration(seconds: 1));
+    expect(receiver.sourceCapacity, 1);
+    final first = await request(0);
+    final bytes = piece(0);
+    marker('piece-start', first, fields: {'index': 0, 'size': bytes.length});
+    const frameSize = 32 * 1024;
+    const threshold = chunk - 128 * 1024;
+    for (var offset = 0; offset < bytes.length; offset += frameSize) {
+      final end = offset + frameSize;
+      receiver.acceptBinary(
+        P8PTransferProtocol.encode(
+          7,
+          first.lease.id,
+          offset,
+          Uint8List.sublistView(bytes, offset, end),
+        ),
+      );
+      expect(receiver.sourceCapacity, end < threshold ? 1 : 2);
+      expect(wakes, end < threshold ? 0 : 1);
+    }
+    final next = await request(1);
+    expect(receiver.pending, 2);
+    marker('piece-end', first, fields: {'index': 0});
+    await first.verified;
+    expect(receiver.sourceCapacity, 1);
+    deliver(next);
+    await next.verified;
+    await writer.idle;
+    expect(receiver.pending, 0);
+    expect(await store.completeAndVerified(), true);
   });
 
   test(
@@ -296,6 +376,7 @@ void main() {
       );
       marker('piece-end', ticket, fields: {'index': 0});
       expect(ticket.receivedBytes, 10, reason: 'Cancelled bytes are ignored');
+      expect(progressWakes, 1);
       expect(book.reservations, 1);
       marker('cancelled', ticket);
       await expectLater(ticket.verified, throwsStateError);
@@ -358,6 +439,7 @@ void main() {
         0,
         reason: 'Invalid offsets earn no progress',
       );
+      expect(progressWakes, 0);
       expect(store.file.existsSync(), false);
       expect(book.reservations, 0);
     },

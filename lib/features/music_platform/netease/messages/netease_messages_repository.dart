@@ -1,3 +1,5 @@
+import '../../../../shared/models/track.dart';
+import '../netease_song_metadata.dart';
 import 'netease_message_reads.dart';
 import 'netease_message_counts.dart';
 import 'netease_message_card.dart';
@@ -9,6 +11,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../netease_music_repository.dart';
+import '../together/together_invitation.dart';
 import '../full/netease_upload_workflows.dart';
 import '../../data/music_platform_api.dart';
 import '../../platform_backend_providers.dart';
@@ -25,14 +28,20 @@ Map<String, dynamic> _map(Object? value) {
 }
 
 class NeteasePerson {
-  const NeteasePerson(this.id, this.name, [this.avatar = '']);
-  final String id, name, avatar;
+  const NeteasePerson(
+    this.id,
+    this.name, [
+    this.avatar = '',
+    this.subtitle = '',
+  ]);
+  final String id, name, avatar, subtitle;
   factory NeteasePerson.parse(Object? value) {
     final row = _map(value);
     return NeteasePerson(
       '${row['userId'] ?? row['id'] ?? ''}',
       '${row['remarkName'] ?? row['nickname'] ?? row['name'] ?? '网易云用户'}',
       '${row['avatarUrl'] ?? row['avatar'] ?? ''}',
+      NeteaseMusicRepository.clean(row['signature'] ?? row['description']),
     );
   }
 }
@@ -51,14 +60,37 @@ class NeteaseChatMessage {
     this.resource = const {},
     this.card,
     this.diagnostics,
+    this.sharedSong,
+    this.sharedPlaylist,
+    this.shareNote = '',
   });
   final String id, text, image, link;
   final NeteasePerson from, to;
   final DateTime time;
   final Map<String, dynamic> resource;
   final NeteaseMessageCard? card;
+  final Track? sharedSong;
+  final ({String id, String title, String cover})? sharedPlaylist;
+  final String shareNote;
   final NeteaseMessageDiagnostics? diagnostics;
-  factory NeteaseChatMessage.parse(Map<String, dynamic> row) {
+
+  String? get togetherInvitationText {
+    if (NeteaseTogetherInvitation.parse(link) != null) return link;
+    return NeteaseTogetherInvitation.parse(text) == null ? null : text;
+  }
+
+  bool isOutgoingTogetherInvitation(String self) =>
+      self.isNotEmpty &&
+      NeteaseTogetherInvitation.parse(togetherInvitationText ?? '')?.inviter ==
+          self;
+
+  String get togetherSongTitle =>
+      RegExp(r'《([^》]+)》').firstMatch(text)?.group(1) ?? '';
+
+  factory NeteaseChatMessage.parse(
+    Map<String, dynamic> row, {
+    NeteaseChatShare? sentShare,
+  }) {
     final legacy = _map(row['msg'] ?? row['lastMsg']);
     final modern = _map(row['msgBody'] ?? row['body']);
     final modernContent = {
@@ -83,24 +115,72 @@ class NeteaseChatMessage {
     );
     final image =
         '${pic['picUrl'] ?? pic['url'] ?? content['picUrl'] ?? content['imageUrl'] ?? ''}';
-    final res = _map(
-      content['song'] ??
-          content['playlist'] ??
-          content['album'] ??
-          content['mv'],
-    );
+    // Distinguish the song resource from its optional message text. Only
+    // an actual row returned by the send endpoint can inherit submitted data.
+    final combined = <String, dynamic>{...legacy, ...modernContent};
+    final resource = _map(combined['resource']);
+    final kind = '${content['type'] ?? resource['type'] ?? row['type'] ?? ''}';
+    var songRow = _map(combined['song'] ?? resource['song']);
+    if (songRow.isEmpty && kind == 'song') {
+      songRow = {
+        ...resource,
+        'id': resource['id'] ?? combined['id'] ?? combined['resourceId'],
+        'name': resource['name'] ?? combined['title'],
+      };
+    }
+    final fallback = sentShare?.kind == 'song' ? sentShare : null;
+    final wireTrack = NeteaseMusicRepository.track(songRow);
+    final submittedSong =
+        fallback?.track ??
+        (fallback == null
+            ? null
+            : NeteaseMusicRepository.track({
+                'id': fallback.id,
+                'name': fallback.name,
+              }));
+    final sharedSong = wireTrack?.title.isNotEmpty == true
+        ? wireTrack
+        : submittedSong ?? wireTrack;
+    final playlist = _map(combined['playlist'] ?? resource['playlist']);
+    final playlistShare = sentShare?.kind == 'playlist' ? sentShare : null;
+    final playlistId =
+        '${playlist['id'] ?? (kind == 'playlist' ? resource['id'] ?? combined['id'] ?? combined['resourceId'] : null) ?? playlistShare?.id ?? ''}';
+    final sharedPlaylist = RegExp(r'^\d+$').hasMatch(playlistId)
+        ? (
+            id: playlistId,
+            title:
+                '${playlist['name'] ?? resource['name'] ?? combined['title'] ?? playlistShare?.name ?? '查看分享歌单'}',
+            cover: [
+              neteaseArtwork(playlist),
+              neteaseArtwork(resource),
+              neteaseArtwork(combined),
+              playlistShare?.cover ?? '',
+            ].firstWhere((uri) => uri.isNotEmpty, orElse: () => ''),
+          )
+        : null;
+    final res = songRow.isNotEmpty
+        ? songRow
+        : _map(content['playlist'] ?? content['album'] ?? content['mv']);
     final raw = row['msg'];
-    final text =
-        '${content['msg'] ?? content['message'] ?? content['title'] ?? (res.isNotEmpty ? res['name'] : null) ?? (content.isEmpty && raw is String
-                ? raw
-                : image.isNotEmpty
-                ? '[图片]'
-                : legacy['msg'] ?? '[分享内容]')}';
+    final note = '${content['msg'] ?? content['message'] ?? ''}'.trim();
+    final text = [
+      note,
+      '${content['title'] ?? res['name'] ?? ''}'.trim(),
+      if (content.isEmpty && raw is String) raw.trim(),
+      image.isNotEmpty ? '[图片]' : '[分享内容]',
+    ].firstWhere((value) => value.isNotEmpty);
     return NeteaseChatMessage(
       id: '${row['id'] ?? row['msgId'] ?? row['time'] ?? ''}',
       from: NeteasePerson.parse(row['fromUser']),
       to: NeteasePerson.parse(row['toUser']),
-      text: card?.summary ?? text,
+      text: sharedSong != null
+          ? '[歌曲] ${sharedSong.title.isEmpty ? '查看分享歌曲' : sharedSong.title}'
+          : sharedPlaylist != null
+          ? '[歌单] ${sharedPlaylist.title}'
+          : card?.summary ?? text,
+      sharedSong: sharedSong,
+      sharedPlaylist: sharedPlaylist,
+      shareNote: sharedSong == null && sharedPlaylist == null ? '' : note,
       image: image,
       link: '${content['url'] ?? content['linkUrl'] ?? ''}',
       resource: res,
@@ -123,10 +203,16 @@ class NeteaseConversation {
   final NeteaseChatMessage last;
   final int unread;
   factory NeteaseConversation.parse(Map<String, dynamic> row, String self) {
+    final content = _map(row['lastMsg'] ?? row['msg']);
     final last = NeteaseChatMessage.parse({
       ...row,
       'msg': row['lastMsg'] ?? row['msg'],
       'time': row['lastMsgTime'] ?? row['time'],
+      // If the message supplies a sender, prefer it to the summary envelope.
+      if (NeteasePerson.parse(content['fromUser']).id.isNotEmpty)
+        'fromUser': content['fromUser'],
+      if (NeteasePerson.parse(content['toUser']).id.isNotEmpty)
+        'toUser': content['toUser'],
     });
     final peer = last.from.id == self ? last.to : last.from;
     return NeteaseConversation(
@@ -140,8 +226,15 @@ class NeteaseConversation {
 enum NeteaseNoticeKind { fans, comments, mentions, notices }
 
 class NeteaseChatShare {
-  const NeteaseChatShare(this.kind, this.id, this.name);
-  final String kind, id, name;
+  const NeteaseChatShare(
+    this.kind,
+    this.id,
+    this.name, {
+    this.track,
+    this.cover = '',
+  });
+  final String kind, id, name, cover;
+  final Track? track;
 }
 
 class NeteaseMessageNotice {
@@ -237,6 +330,33 @@ class NeteaseMessagesRepository {
   final NeteaseMusicRepository music;
   final NeteaseMessageReads reads;
   final _rawConversations = <String, NeteaseConversation>{};
+  final _ignoredInviteUnread = <String, int>{};
+  final _recentChats = <String, List<NeteaseChatMessage>>{};
+  final _invitationTracks = <String, Future<Track?>>{};
+  List<NeteaseConversation>? _cachedInbox;
+  Map<String, int> _cachedCounts = const {};
+
+  // The provider owns this bounded memory cache for the current credential.
+  // A different login gets a fresh repository and no previous account data.
+  List<NeteaseConversation>? get cachedInbox => _cachedInbox;
+  Map<String, int> get cachedCounts => _cachedCounts;
+
+  List<NeteaseChatMessage>? cachedChat(String peer) {
+    final rows = _recentChats.remove(peer);
+    if (rows != null) _recentChats[peer] = rows;
+    return rows;
+  }
+
+  void rememberChat(String peer, Iterable<NeteaseChatMessage> rows) {
+    _recentChats.remove(peer);
+    _recentChats[peer] = List.unmodifiable(rows.take(30));
+    if (_recentChats.length > 24) _recentChats.remove(_recentChats.keys.first);
+  }
+
+  void rememberCounts(Map<String, int> counts) {
+    _cachedCounts = Map.unmodifiable(counts);
+  }
+
   final _updates = StreamController<void>.broadcast();
   Stream<void> get changes => _updates.stream;
   int get knownRawPrivateUnread => _rawConversations.values.fold(
@@ -244,6 +364,11 @@ class NeteaseMessagesRepository {
     (sum, c) => sum + c.unread.clamp(0, 2147483647),
   );
   void dispose() {
+    _cachedInbox = null;
+    _cachedCounts = const {};
+    _recentChats.clear();
+    _invitationTracks.clear();
+    _ignoredInviteUnread.clear();
     reads.close();
     unawaited(_updates.close());
   }
@@ -252,15 +377,22 @@ class NeteaseMessagesRepository {
       NeteaseConversation(
         value.peer,
         value.last,
-        reads.includes(value.peer.id, value.last.time) ? 0 : value.unread,
+        reads.includes(value.peer.id, value.last.time)
+            ? 0
+            : (value.unread -
+                      (value.last.isOutgoingTogetherInvitation(self)
+                          ? _ignoredInviteUnread[value.peer.id] ?? 0
+                          : 0))
+                  .clamp(0, 2147483647),
       );
   Map<String, int> visibleCounts(Map<String, int> raw) {
-    final suppressed = _rawConversations.values
-        .where((c) => reads.includes(c.peer.id, c.last.time))
-        .fold<int>(0, (n, c) => n + c.unread);
-    final knownVisible = _rawConversations.values
-        .map(visibleConversation)
-        .fold<int>(0, (sum, c) => sum + c.unread.clamp(0, 2147483647));
+    var suppressed = 0;
+    var knownVisible = 0;
+    for (final raw in _rawConversations.values) {
+      final visible = visibleConversation(raw).unread;
+      suppressed += raw.unread.clamp(0, 2147483647) - visible;
+      knownVisible += visible;
+    }
     final serverVisible = ((raw['privateMsgCount'] ?? 0) - suppressed).clamp(
       0,
       2147483647,
@@ -299,22 +431,116 @@ class NeteaseMessagesRepository {
     );
   }
 
-  Future<List<NeteaseConversation>> conversations([int offset = 0]) async {
+  /// Reads the inbox without changing its display or read state.
+  Future<List<NeteaseConversation>> peekConversations([int offset = 0]) async {
     final r = await _request(
       '/api/msg/private/users',
       {'offset': offset, 'limit': 30, 'total': 'true'},
       weapi: false,
       mobileMessages: true,
     );
-    final rows =
-        NeteaseMusicRepository.rows(r['msgs'] ?? _map(r['data'])['msgs'])
-            .map((row) => NeteaseConversation.parse(row, self))
-            .where((c) => c.peer.id.isNotEmpty)
-            .toList();
-    if (offset == 0) _rawConversations.clear();
+    check();
+    return NeteaseMusicRepository.rows(r['msgs'] ?? _map(r['data'])['msgs'])
+        .map((row) => NeteaseConversation.parse(row, self))
+        .where((c) => c.peer.id.isNotEmpty)
+        .toList();
+  }
+
+  Future<Track?> invitationTrack(String id) {
+    final songId = int.tryParse(id);
+    if (songId == null || songId <= 0 || '$songId' != id) {
+      return Future.value();
+    }
+    final cached = _invitationTracks[id];
+    if (cached != null) return cached;
+    if (_invitationTracks.length >= 48) {
+      _invitationTracks.remove(_invitationTracks.keys.first);
+    }
+    late final Future<Track?> request;
+    request = Future<Track?>(() async {
+      try {
+        check();
+        final result = await music.call('/song/detail', {
+          // The catalogue adapter serializes the ID list into the wire format.
+          'ids': [songId],
+        });
+        check();
+        final row = NeteaseMusicRepository.rows(
+          result['songs'] ?? _map(result['data'])['songs'],
+        ).where((row) => row['id'].toString() == id).firstOrNull;
+        if (row != null) return NeteaseMusicRepository.track(row);
+      } on Exception {
+        // A cover lookup must never hide the underlying invitation.
+      }
+      if (identical(_invitationTracks[id], request)) {
+        _invitationTracks.remove(id);
+      }
+      return null;
+    });
+    _invitationTracks[id] = request;
+    return request;
+  }
+
+  Future<List<NeteaseConversation>> conversations([int offset = 0]) async {
+    final rows = await peekConversations(offset);
+    // A sent invitation can be counted in the last-message summary. Discount
+    // only that outgoing entry and any already reconciled count. Keep earlier
+    // incoming unread messages and never advance the conversation's read cursor.
+    final ignored = <String, int>{};
+    for (final value in rows) {
+      if (value.unread <= 0 || !value.last.isOutgoingTogetherInvitation(self)) {
+        continue;
+      }
+      final previous = _rawConversations[value.peer.id];
+      final retained = previous == null
+          ? 0
+          : visibleConversation(previous).unread;
+      final previousIgnored = previous == null ? 0 : previous.unread - retained;
+      final sameMessage =
+          previous?.last.time == value.last.time &&
+          previous?.last.id == value.last.id &&
+          previous?.last.text == value.last.text;
+      final excess = (value.unread - retained).clamp(0, value.unread);
+      var count = (previousIgnored + (sameMessage ? 0 : 1)).clamp(0, excess);
+      if (count < excess) {
+        try {
+          final messages = await history(
+            value.peer.id,
+          ).timeout(const Duration(seconds: 2));
+          final sorted =
+              messages
+                  .where((row) => !row.time.isAfter(value.last.time))
+                  .toList()
+                ..sort((a, b) => b.time.compareTo(a.time));
+          // Only the consecutive outgoing invitations alongside this summary
+          // explain extra counts. An incoming message ends that sequence.
+          final sent = sorted
+              .takeWhile((row) => row.isOutgoingTogetherInvitation(self))
+              .map(
+                (row) => row.id.isNotEmpty
+                    ? row.id
+                    : '${row.time.millisecondsSinceEpoch}:${row.togetherInvitationText}',
+              )
+              .toSet()
+              .length;
+          count = sent.clamp(count, excess);
+        } on Exception {
+          // Retain counts whose sender could not be verified.
+        }
+      }
+      ignored[value.peer.id] = count;
+    }
+    check();
+    if (offset == 0) {
+      _rawConversations.clear();
+      _ignoredInviteUnread.clear();
+      _cachedInbox = List.unmodifiable(rows);
+    }
     for (final value in rows) {
       _rawConversations[value.peer.id] = value;
+      _ignoredInviteUnread.remove(value.peer.id);
     }
+    _ignoredInviteUnread.addAll(ignored);
     if (!_updates.isClosed) _updates.add(null);
     LocalMusicDiagnostics.record('messages.conversations', {
       'rows': rows.length,
@@ -419,7 +645,11 @@ class NeteaseMessagesRepository {
         !RegExp(r'^\d+$').hasMatch(share.id)) {
       throw const MusicPlatformException('请选择要分享的歌曲、专辑或歌单');
     }
-    return _send(peer, {'type': share.kind, 'id': share.id, 'msg': text});
+    return _send(peer, {
+      'type': share.kind,
+      'id': share.id,
+      'msg': text,
+    }, sentShare: share);
   }
 
   Future<List<NeteaseChatMessage>> sendPicture(
@@ -448,8 +678,9 @@ class NeteaseMessagesRepository {
 
   Future<List<NeteaseChatMessage>> _send(
     String peer,
-    Map<String, Object?> body,
-  ) async {
+    Map<String, Object?> body, {
+    NeteaseChatShare? sentShare,
+  }) async {
     if (!RegExp(r'^\d+$').hasMatch(peer) || peer == self) {
       throw const MusicPlatformException('请选择有效的收件人');
     }
@@ -461,8 +692,8 @@ class NeteaseMessagesRepository {
         (r['blacklist'] as List? ?? const []).isNotEmpty) {
       throw const MusicPlatformException('对方暂时无法接收此消息，请核对好友关系');
     }
-    return NeteaseMusicRepository.rows(
-      r['newMsgs'],
-    ).map(NeteaseChatMessage.parse).toList();
+    return NeteaseMusicRepository.rows(r['newMsgs'])
+        .map((row) => NeteaseChatMessage.parse(row, sentShare: sentShare))
+        .toList();
   }
 }

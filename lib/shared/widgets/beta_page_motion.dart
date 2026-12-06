@@ -1,7 +1,9 @@
 import '../../features/themes/glass_rendering_mode.dart';
+import '../../features/themes/glass_interaction.dart';
+import '../../features/experience/presentation/player_dismiss_motion.dart';
 import 'beta_edge_back.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'retained_page_translation.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import '../../core/platform/distribution_channel.dart';
 
@@ -13,39 +15,52 @@ class BetaPageMotion extends StatelessWidget {
     required this.animation,
     required this.child,
     this.linear = false,
+    this.surfaceColor,
+    this.finishGlassAtEndpoint = false,
     this.secondaryAnimation = kAlwaysDismissedAnimation,
     super.key,
   });
   final Animation<double> animation;
   final Widget child;
+  final Color? surfaceColor;
   final bool linear;
+  final bool finishGlassAtEndpoint;
   final Animation<double> secondaryAnimation;
   @override
   Widget build(BuildContext context) {
     final surface = RepaintBoundary(
       child: ColoredBox(
         key: const ValueKey('beta10-route-surface'),
-        color: Theme.of(context).colorScheme.surface,
+        color: surfaceColor ?? Theme.of(context).colorScheme.surface,
         child: child,
       ),
     );
     if (MediaQuery.disableAnimationsOf(context)) return surface;
-    return _BetaRouteTranslation(
-      primary: animation,
-      secondary: secondaryAnimation,
-      curve: linear ? Curves.linear : Curves.easeInOutCubic,
-      clipToVisible: true,
-      child: surface,
+    return GlassTransitionActivity(
+      animation: animation,
+      finishAtEndpoint: finishGlassAtEndpoint,
+      child: _betaRouteTranslation(
+        primary: animation,
+        secondary: secondaryAnimation,
+        curve: linear ? Curves.linear : Curves.easeInOutCubic,
+        child: surface,
+      ),
     );
   }
 }
 
-BetaContentRoute<T> betaContentRoute<T>(Widget page) => BetaContentRoute<T>(
+BetaContentRoute<T> betaContentRoute<T>(
+  Widget page, {
+  Color? surfaceColor,
+  bool finishGlassAtEndpoint = false,
+}) => BetaContentRoute<T>(
   allowSnapshotting: false,
   pageBuilder: (_, _, _) => BetaEdgeBack(child: page),
   transitionDuration: const Duration(milliseconds: 360),
   reverseTransitionDuration: const Duration(milliseconds: 320),
   transitionsBuilder: (context, animation, secondary, child) => BetaPageMotion(
+    surfaceColor: surfaceColor,
+    finishGlassAtEndpoint: finishGlassAtEndpoint,
     animation: animation,
     secondaryAnimation: secondary,
     child: child,
@@ -132,142 +147,30 @@ class BetaParentPageMotion extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context)
       ? child
-      : _BetaRouteTranslation(
+      : _betaRouteTranslation(
           primary: kAlwaysCompleteAnimation,
           secondary: animation,
           curve: linear ? Curves.linear : Curves.easeInOutCubic,
-          clipToVisible: true,
           child: child,
         );
 }
 
-/// Compose both offsets in the same paint pass. The child stays live for
-/// refraction, pointer mapping and edge-back; transition ticks don't rebuild
-/// the slide wrappers or lay out either page again.
-class _BetaRouteTranslation extends SingleChildRenderObjectWidget {
-  const _BetaRouteTranslation({
-    required this.primary,
-    required this.secondary,
-    required this.curve,
-    this.clipToVisible = false,
-    required super.child,
-  });
-  final Animation<double> primary, secondary;
-  final Curve curve;
-  final bool clipToVisible;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderBetaRouteTranslation(primary, secondary, curve, clipToVisible);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderBetaRouteTranslation renderObject,
-  ) => renderObject.update(primary, secondary, curve, clipToVisible);
-}
-
-class _RenderBetaRouteTranslation extends RenderFractionalTranslation {
-  _RenderBetaRouteTranslation(
-    this._primary,
-    this._secondary,
-    this._curve,
-    this._clipToVisible,
-  ) : super(translation: Offset.zero) {
-    _changed();
-  }
-
-  Animation<double> _primary, _secondary;
-  Curve _curve;
-  bool _clipToVisible;
-  final _clip = LayerHandle<ClipRectLayer>();
-  void _changed() {
-    translation = Offset(
-      1 - _curve.transform(_primary.value) - _curve.transform(_secondary.value),
-      0,
-    );
-  }
-
-  void _listen() {
-    _primary.addListener(_changed);
-    if (_secondary != _primary) _secondary.addListener(_changed);
-  }
-
-  void _unlisten() {
-    _primary.removeListener(_changed);
-    if (_secondary != _primary) _secondary.removeListener(_changed);
-  }
-
-  void update(
-    Animation<double> primary,
-    Animation<double> secondary,
-    Curve curve,
-    bool clipToVisible,
-  ) {
-    if (primary != _primary || secondary != _secondary) {
-      if (attached) _unlisten();
-      _primary = primary;
-      _secondary = secondary;
-      if (attached) _listen();
-    }
-    _curve = curve;
-    if (_clipToVisible != clipToVisible) {
-      _clipToVisible = clipToVisible;
-      markNeedsPaint();
-    }
-    _changed();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _listen();
-    _changed();
-  }
-
-  @override
-  void detach() {
-    _unlisten();
-    super.detach();
-  }
-
-  @override
-  void dispose() {
-    _clip.layer = null;
-    super.dispose();
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    // At rest the translated page already fills its own route. The visible
-    // strip clip is only needed while part of that page is outside the route.
-    if (!_clipToVisible || translation == Offset.zero) {
-      _clip.layer = null;
-      super.paint(context, offset);
-      return;
-    }
-    final dx = translation.dx * size.width;
-    if (dx.abs() >= size.width) {
-      _clip.layer = null;
-      return;
-    }
-    // Both endpoints are opaque. Layers outside their translated rectangles
-    // can be rejected before composing the live backdrop effects.
-    final exposed = Rect.fromLTRB(
-      dx > 0 ? dx : 0,
-      0,
-      dx < 0 ? size.width + dx : size.width,
-      size.height,
-    );
-    _clip.layer = context.pushClipRect(
-      needsCompositing,
-      offset,
-      exposed,
-      super.paint,
-      oldLayer: _clip.layer,
-    );
-  }
-}
+Widget _betaRouteTranslation({
+  required Animation<double> primary,
+  required Animation<double> secondary,
+  required Curve curve,
+  required Widget child,
+}) => RetainedPageTranslation(
+  motion: identical(primary, secondary)
+      ? primary
+      : Listenable.merge([primary, secondary]),
+  fraction: () => Offset(
+    1 - curve.transform(primary.value) - curve.transform(secondary.value),
+    0,
+  ),
+  clipToVisible: true,
+  child: child,
+);
 
 /// Retain Material route semantics on Stable and the existing Beta transition
 /// theme, while opting glass-heavy Beta pages out of Android route snapshots.
@@ -283,7 +186,9 @@ class MestingPageRoute<T> extends MaterialPageRoute<T> {
   @override
   bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
       DistributionChannel.isBeta
-      ? nextRoute is BetaContentRoute || nextRoute is MestingPageRoute
+      ? nextRoute is BetaContentRoute ||
+            nextRoute is MestingPageRoute ||
+            nextRoute is PlayerDismissRoute
       : super.canTransitionTo(nextRoute);
 
   // Keep the reciprocal ordinary-page contract explicit for mixed stacks.
@@ -349,7 +254,9 @@ class BetaContentRoute<T> extends PageRouteBuilder<T> {
 
   @override
   bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
-      nextRoute is BetaContentRoute || nextRoute is MestingPageRoute;
+      nextRoute is BetaContentRoute ||
+      nextRoute is MestingPageRoute ||
+      (DistributionChannel.isBeta && nextRoute is PlayerDismissRoute);
 
   @override
   Widget buildPage(

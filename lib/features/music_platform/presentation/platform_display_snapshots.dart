@@ -9,8 +9,12 @@ import '../music_platform_providers.dart';
 /// become a disk key, diagnostic label, image request header or exported value.
 typedef PlatformDisplayOwner = (String?, String?);
 
-PlatformDisplayOwner platformDisplayOwner(PlatformSession? session) =>
-    (session?.ownerId, session?.token);
+PlatformDisplayOwner platformDisplayOwner(
+  PlatformSession? session, {
+  MusicPlatform? guest,
+}) => session == null && guest != null
+    ? ('guest:${guest.name}', null)
+    : (session?.ownerId, session?.token);
 
 class _DisplaySnapshot {
   _DisplaySnapshot(this.value, this.covers);
@@ -55,14 +59,21 @@ class PlatformDisplaySnapshots {
   /// Called before a switch while the departing page still owns its decoded
   /// frames. Clones share image storage, but their retained memory is bounded.
   void captureArtwork(PlatformDisplayOwner owner) {
+    final covers = <String>{};
     for (final entry in _values.entries.where((e) => e.key.$1 == owner)) {
       for (final uri in entry.value.covers) {
-        final frame = artwork.take(uri);
-        if (frame == null) continue;
-        final key = (owner, uri);
-        _frames.remove(key)?.dispose();
-        _frames[key] = frame;
+        // Home shelves and local history can share a cover. Capture it once
+        // in last-use order so both caches keep the same eviction priority.
+        covers.remove(uri);
+        covers.add(uri);
       }
+    }
+    for (final uri in covers) {
+      final frame = artwork.take(uri);
+      if (frame == null) continue;
+      final key = (owner, uri);
+      _frames.remove(key)?.dispose();
+      _frames[key] = frame;
     }
     var bytes = _frames.values.fold<int>(
       0,

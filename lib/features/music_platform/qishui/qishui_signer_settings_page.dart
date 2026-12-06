@@ -117,8 +117,8 @@ class _SignerSettingsState extends ConsumerState<QishuiSignerSettingsPage> {
           data: (saved) {
             if (!_hydrated) {
               _hydrated = true;
-              _address.text =
-                  saved?.baseUri.toString() ?? qishuiSelfHostedSignerAddress;
+              // Only a configuration that the user saved fills the form.
+              _address.text = saved?.baseUri.toString() ?? '';
               _token.text = saved?.accessToken ?? '';
               _accountBoundSigning = saved?.accountBoundSigning ?? false;
             }
@@ -127,7 +127,7 @@ class _SignerSettingsState extends ConsumerState<QishuiSignerSettingsPage> {
               children: [
                 const Text('连接你的签名助手', style: MusicTypography.sectionTitle),
                 const SizedBox(height: 10),
-                Text(saved == null ? '未配置访问令牌，填写并保存后才能使用签名服务。' : '当前已使用自建服务。'),
+                Text(saved == null ? '请填写服务地址和访问令牌并保存。' : '当前已使用自建服务。'),
                 const SizedBox(height: 24),
                 TextField(
                   contextMenuBuilder: buildBetaEditingMenu,
@@ -141,7 +141,6 @@ class _SignerSettingsState extends ConsumerState<QishuiSignerSettingsPage> {
                   onChanged: _edited,
                   decoration: const InputDecoration(
                     labelText: '服务地址',
-                    hintText: 'https://nas.example.com/qishui-signer/',
                     helperText: '支持 HTTP / HTTPS、端口和路径前缀，也可粘贴 /sign 地址',
                     helperMaxLines: 6,
                   ),

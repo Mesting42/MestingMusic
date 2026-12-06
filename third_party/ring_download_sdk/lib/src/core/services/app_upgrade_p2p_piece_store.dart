@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'app_upgrade_file_io.dart';
 import 'app_upgrade_p2p_protocol.dart';
+import 'app_upgrade_windows_hash.dart';
 
 /// A single writer owns the contiguous download prefix. HTTPS can continue at
 /// its exact length; only whole, SHA-verified pieces are advertised to peers.
@@ -31,7 +33,7 @@ class AppUpgradeP2PPieceStore {
   void _add(String key, int value) =>
       _metrics.update(key, (old) => old + value, ifAbsent: () => value);
 
-  bool validPiece(int index, Uint8List bytes) {
+  bool _reuseVerifiedPayload(int index, Uint8List bytes) {
     final size = manifest.pieceSize(index);
     final receipt = _verifiedPayloads[bytes];
     if (size > 0 &&
@@ -42,11 +44,19 @@ class AppUpgradeP2PPieceStore {
       _add('piece_verify_reused', 1);
       return true;
     }
+    return false;
+  }
+
+  bool validPiece(int index, Uint8List bytes) {
+    if (_reuseVerifiedPayload(index, bytes)) return true;
+    final size = manifest.pieceSize(index);
     final watch = Stopwatch()..start();
     final valid =
-        manifest.pieceSize(index) > 0 &&
-        bytes.length == manifest.pieceSize(index) &&
-        sha256.convert(bytes).toString() == manifest.pieceHashes[index];
+        size > 0 &&
+        bytes.length == size &&
+        (AppUpgradeWindowsHash.tryBytes(bytes) ??
+                sha256.convert(bytes).toString()) ==
+            manifest.pieceHashes[index];
     _add('piece_verify_us', watch.elapsedMicroseconds);
     _add('piece_verify_calls', 1);
     return valid;
@@ -55,6 +65,7 @@ class AppUpgradeP2PPieceStore {
   /// Transfer ownership after one SHA check. The caller's original bytes may
   /// still change; neither that alias nor a view's buffer can mutate this copy.
   Uint8List verifyOwnedPiece(int index, Uint8List bytes) {
+    if (_reuseVerifiedPayload(index, bytes)) return bytes;
     if (manifest.pieceSize(index) <= 0 ||
         bytes.length != manifest.pieceSize(index)) {
       throw const AppUpgradeP2PFailure('piece_checksum_mismatch');
@@ -190,10 +201,10 @@ class AppUpgradeP2PPieceStore {
       return false;
     }
     final watch = Stopwatch()..start();
-    final digest = await sha256.bind(file.openRead()).first;
+    final digest = await appUpgradeFileSha256(file.path);
     _add('full_sha_us', watch.elapsedMicroseconds);
     _add('full_sha_scans', 1);
-    return digest.toString() == manifest.sha256;
+    return digest == manifest.sha256;
   }
 
   Future<void> _truncate(int length) async {

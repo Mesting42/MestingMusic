@@ -40,6 +40,7 @@ class SongListTools extends StatefulWidget {
     this.loadMore,
     this.hasMore = false,
     this.bookmarkEnabled = true,
+    this.requireBookmarkMembership = false,
     this.skipDistantTop = false,
     this.bottom,
     super.key,
@@ -52,6 +53,7 @@ class SongListTools extends StatefulWidget {
   /// Transient Up Next queues have no meaningful resume bookmark. Keep the
   /// surrounding list tools (including back-to-top) without storing a hint.
   final bool bookmarkEnabled;
+  final bool requireBookmarkMembership;
   final bool skipDistantTop;
   final double? bottom;
   static _SongListToolsState? _of(BuildContext context) =>
@@ -347,7 +349,11 @@ class _SongListToolsState extends State<SongListTools> {
     final bookmark = widget.bookmarkEnabled
         ? _owner!.memory.read(_owner!.owner, _listId)
         : null;
-    final showHint = bookmark != null && bookmark.updatedAt != _dismissed;
+    final showHint =
+        bookmark != null &&
+        bookmark.updatedAt != _dismissed &&
+        (!widget.requireBookmarkMembership ||
+            _sources.find(bookmark.trackId) != null);
     final currentCover = showHint
         ? _sources.find(bookmark.trackId)?.coverAsset
         : null;

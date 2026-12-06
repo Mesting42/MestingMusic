@@ -28,6 +28,18 @@ class AudioDownloadStorage {
 
   Future<bool> readable(String uri) async =>
       await channel.invokeMethod<bool>('readable', {'uri': uri}) ?? false;
+
+  Future<({int total, int available})> deviceStorage() async {
+    final values = await channel.invokeMapMethod<String, int>('deviceStorage');
+    return (total: values?['total'] ?? 0, available: values?['available'] ?? 0);
+  }
+
+  Future<Map<String, int>> downloadSizes(List<String> uris) async =>
+      await channel.invokeMapMethod<String, int>('downloadSizes', {
+        'uris': uris,
+      }) ??
+      const {};
+
   /// The caller confirms removal before deleting this exact exported URI.
   Future<void> delete(String uri) =>
       channel.invokeMethod<void>('delete', {'uri': uri});

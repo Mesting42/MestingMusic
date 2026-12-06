@@ -9,8 +9,10 @@ import 'package:just_audio/just_audio.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/diagnostics/app_exit_diagnostics.dart';
 import 'package:mesting_music/shared/models/track.dart';
+import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_fallback.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_playback_options.dart';
+import 'package:mesting_music/features/music_platform/netease/netease_playback_recovery.dart';
 import 'package:mesting_music/features/music_platform/netease/fallback/netease_public_sources.dart';
 import 'netease_v112_fallback_download_test.dart' show recording, until;
 import 'support/deterministic_audio_player.dart';
@@ -622,6 +624,7 @@ void main() {
       await handler.replaceQueue([
         localSong('one'),
         localSong('two'),
+        localSong('three'),
       ], autoplay: false);
       handler.configureTrackPlaybackResolver(
         (track) async => throw StateError('source unavailable'),
@@ -634,10 +637,135 @@ void main() {
             AudioProcessingState.error,
       );
       expect(handler.mediaItem.value!.id, 'two');
-      // The failed selection stays visible with its error. Explicit commands still let their UI surface the same source failure.
+      // Explicit Next can attempt the third track and report its failure.
       await expectLater(handler.skipToNext(), throwsStateError);
+      expect(handler.mediaItem.value!.id, 'three');
     },
   );
+
+  const unavailable = NeteaseRecordingUnavailable(
+    'Fixture recording has no playable media',
+    code: 'mediaUnavailable',
+  );
+  for (final action in [
+    'automatic',
+    'address unavailable',
+    'manual',
+    'timeout',
+    'login',
+    'all unavailable',
+  ]) {
+    test('NetEase queue recovery with $action', () async {
+      final player = CompletionPlayer();
+      final handler = MestingAudioHandler(tracks: [], player: player);
+      addTearDown(() async {
+        await handler.debugDispose();
+        await player.completions.close();
+      });
+      final songs = [
+        for (var i = 1; i <= 4; i++)
+          recording(
+            id: 'netease_$i',
+          ).copyWith(audioAsset: 'file:///fixture/$i.mp3'),
+      ];
+      await handler.replaceQueue(songs, autoplay: false);
+      final attempts = <String>[];
+      handler.configureTrackPlaybackResolver((track) async {
+        attempts.add(track.id);
+        if (track.id == songs[1].id && action == 'timeout') {
+          throw TimeoutException('Fixture temporary source outage');
+        }
+        if (track.id == songs[1].id && action == 'login') {
+          throw const MusicPlatformException(
+            'Fixture login expired',
+            code: '301',
+          );
+        }
+        if (track.id == songs[1].id && action == 'address unavailable') {
+          throw const MusicPlatformException(
+            'Fixture has no working address',
+            code: 'source_address',
+          );
+        }
+        if (track.id != songs.last.id || action == 'all unavailable') {
+          throw unavailable;
+        }
+        return track;
+      }, skipUnplayableOnAutomaticAdvance: neteaseCanSkipPlaybackFailure);
+
+      if (action == 'manual') {
+        await expectLater(
+          handler.playSingleTrack(songs[1]),
+          throwsA(same(unavailable)),
+        );
+      } else {
+        player.at = songs.first.duration;
+        player.completions.add(ProcessingState.completed);
+      }
+      final continues =
+          action == 'automatic' || action == 'address unavailable';
+      if (continues) {
+        await until(
+          () => player.playing && handler.mediaItem.value?.id == songs.last.id,
+        );
+      } else {
+        // The loader can emit a per-song error before the automatic owner
+        // publishes its terminal status. Wait for the expected queue witness.
+        if (action == 'all unavailable') {
+          await until(
+            () =>
+                handler.playbackState.value.errorMessage?.contains('本轮队列') ==
+                true,
+          );
+        } else {
+          await until(
+            () =>
+                handler.playbackState.value.processingState ==
+                AudioProcessingState.error,
+          );
+        }
+      }
+      final triedRemaining = continues || action == 'all unavailable';
+      expect(
+        attempts,
+        triedRemaining ? songs.skip(1).map((song) => song.id) : [songs[1].id],
+      );
+      expect(
+        handler.mediaItem.value?.id,
+        triedRemaining ? songs.last.id : songs[1].id,
+      );
+      expect(player.playing, continues);
+      if (!triedRemaining) {
+        expect(
+          handler.upcomingQueue.map((item) => item.id),
+          songs.skip(2).map((song) => song.id),
+        );
+      }
+    });
+  }
+
+  test('NetEase fallback keeps a temporary media failure retryable', () async {
+    final track = recording();
+    final client = MockClient((_) async => http.Response('', 503));
+    addTearDown(client.close);
+    final fallback = NeteaseFallbackResolver([
+      FixtureSource(
+        resolveValue: track.copyWith(
+          audioAsset: 'https://example.test/audio.mp3',
+        ),
+      ),
+    ], client);
+    NeteaseFallbackMiss? miss;
+    expect(
+      await fallback.resolve(
+        track,
+        current: () => true,
+        onMiss: (reason) => miss = reason,
+      ),
+      isNull,
+    );
+    expect(miss, NeteaseFallbackMiss.addressUnavailable);
+  });
 
   test(
     'cancelled stale queue lookup cannot replace or fail a later selection',

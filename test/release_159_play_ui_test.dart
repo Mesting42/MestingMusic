@@ -1,3 +1,4 @@
+import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'support/source187_paging_fixture.dart';
 // This historical fixture covers NetEase/Kugou; Soda is covered by qishui_* tests.
 import 'dart:async';
@@ -49,6 +50,9 @@ class _Queue extends Fake implements MestingAudioHandler {
   @override
   int get transportRevision => 0;
   List<Track> received = [];
+  PlaybackOrder? appliedOrder;
+  @override
+  final mediaItem = BaseAudioHandler().mediaItem;
   List<MediaItem> pending = [];
   @override
   List<MediaItem> get manuallyQueuedItems => pending;
@@ -59,8 +63,14 @@ class _Queue extends Fake implements MestingAudioHandler {
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
-  }) async => received = tracks;
+  }) async {
+    if (togetherGuard?.call() == false) return;
+    received = tracks;
+    appliedOrder = playbackOrder;
+  }
   @override
   Future<void> playSingleTrack(
     Track track, {
@@ -632,19 +642,25 @@ void main() {
           expect(masthead.onSearch, isNull);
           expect(masthead.onDetails, isNull);
           expect(masthead.coverAction, isNull);
-          expect(
-            tester
-                .widget<Text>(
-                  find.byKey(const ValueKey('ranking-masthead-title')),
-                )
-                .style!
-                .fontSize,
-            32,
-          );
+          final play = find.byKey(key);
+          await Scrollable.ensureVisible(tester.element(play), alignment: .45);
+          await tester.pump();
+          final pickMode = find.byKey(const ValueKey('playlist-play-order'));
+          await tester.tap(pickMode);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('随机播放'));
+          await tester.tap(find.text('列表循环'));
+          await tester.tap(find.text('完成'));
+          await tester.pumpAndSettle();
+          expect(queue.received, isEmpty);
           await tester.tap(find.byKey(key));
           await _settle(tester);
           expect(queue.received, hasLength(77));
           expect(queue.received.last.id, song157(76).id);
+          expect(
+            queue.appliedOrder,
+            const PlaybackOrder(shuffle: true, repeat: PlaybackRepeat.all),
+          );
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
           await tester.pump();

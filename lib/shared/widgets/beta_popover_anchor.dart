@@ -8,10 +8,22 @@ class BetaPopoverAnchor extends StatefulWidget {
     required this.foreground,
     required this.child,
     this.radius = 24,
+    this.surfaceTint,
+    this.surfaceKey,
+    this.flatDecoration,
+    this.castsShadow = false,
     super.key,
   });
   final Widget foreground, child;
   final double radius;
+  final Color? surfaceTint;
+
+  /// The painted surface when it occupies only part of the tap target.
+  final GlobalKey? surfaceKey;
+
+  /// A plain trigger decoration that travels with the glass during handoff.
+  final BoxDecoration? flatDecoration;
+  final bool castsShadow;
 
   static BetaPopoverLease? claim(Rect rect) {
     for (final state in _anchors.toList().reversed) {
@@ -54,6 +66,17 @@ class BetaPopoverLease {
   final TextStyle textStyle;
   Widget get foreground => _owner.widget.foreground;
   double get radius => _owner.widget.radius;
+  Color? get surfaceTint => _owner.widget.surfaceTint;
+  BoxDecoration? get flatDecoration => _owner.widget.flatDecoration;
+  Rect? get surfaceBounds {
+    final render = _owner.widget.surfaceKey?.currentContext?.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return render.localToGlobal(Offset.zero) & render.size;
+  }
+
+  bool get castsShadow => _owner.widget.castsShadow;
   void activate() => _owner.setBorrowed(true);
   void release() => _owner.setBorrowed(false);
 }

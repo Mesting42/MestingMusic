@@ -18,6 +18,7 @@ class PlatformTrackDuration {
       'duration',
       'Duration',
       'TimeLength',
+      'timeLength',
       'TimeLen',
       'time_len',
       'timeLen',

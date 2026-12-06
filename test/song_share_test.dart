@@ -1,3 +1,4 @@
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/shared/widgets/beta_selection_controls.dart';
 import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,7 +94,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            platformAccountProvider.overrideWithBuild((_, _) => null),
+          ],
           child: MaterialApp(
             home: MediaQuery(
               data: const MediaQueryData(
@@ -133,7 +137,10 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            platformAccountProvider.overrideWithBuild((_, _) => null),
+          ],
           child: MaterialApp(
             home: Scaffold(body: SongShareSheet(track: song())),
           ),
@@ -187,7 +194,10 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            platformAccountProvider.overrideWithBuild((_, _) => null),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: SongShareSheet(

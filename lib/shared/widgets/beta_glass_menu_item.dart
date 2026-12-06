@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// An inset optical press highlight shared by menu rows. Business callbacks
@@ -56,11 +57,14 @@ class _BetaGlassMenuItemState extends State<BetaGlassMenuItem> {
 
   @override
   Widget build(BuildContext context) {
+    // A mirrored Android window can synthesize mouse enter when a popup
+    // opens under the old pointer position. Only a real press paints on touch.
+    final hoverEnabled = defaultTargetPlatform != TargetPlatform.android;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final active =
         widget.onTap != null &&
         !_scrolling &&
-        (_pressed || _keyboardFocus || _hovered);
+        (_pressed || _keyboardFocus || (hoverEnabled && _hovered));
     final tint = dark ? Colors.white : const Color(0xFF007AFF);
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
@@ -93,7 +97,9 @@ class _BetaGlassMenuItemState extends State<BetaGlassMenuItem> {
             onHighlightChanged: (value) =>
                 setState(() => _pressed = value && !_scrolling),
             onFocusChange: (value) => setState(() => _focused = value),
-            onHover: (value) => setState(() => _hovered = value),
+            onHover: hoverEnabled
+                ? (value) => setState(() => _hovered = value)
+                : null,
             onTap: widget.onTap,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),

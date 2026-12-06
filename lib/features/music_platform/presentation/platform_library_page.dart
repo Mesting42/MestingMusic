@@ -1,3 +1,10 @@
+import '../../../shared/widgets/song_list_tools.dart';
+import '../../themes/beta_appearance.dart';
+import '../../player/sharing/song_share_sheet.dart';
+import '../domain/platform_session.dart';
+import '../../../shared/widgets/collection_header_chrome.dart';
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import '../../playlists/presentation/playlist_audit_page.dart';
@@ -81,14 +88,9 @@ class PlatformLibraryPage extends ConsumerWidget {
                       playing:
                           ref.watch(playbackStateProvider).value?.playing ??
                           false,
-                      onPlayAll: tracks.isEmpty
-                          ? null
-                          : () => playBetaSelection(
-                              context,
-                              ref,
-                              tracks.first,
-                              playAll: tracks,
-                            ),
+                      onPlayAll: null,
+                      onPlayWithOrder: (order) =>
+                          playBetaCollection(context, ref, tracks, order),
                       onPlayTrack: (track) =>
                           playBetaSelection(context, ref, track),
                       onAddTrack: (track) => ref
@@ -144,140 +146,223 @@ class PlatformCloudPlaylistPage extends ConsumerWidget {
         ),
       );
     }
+    final netease =
+        ref.watch(
+          platformAccountProvider.select((state) => state.value?.platform),
+        ) ==
+        MusicPlatform.netease;
     final playlist = ref.watch(playlistProvider(id));
     final value = ref.watch(playlistTracksProvider(id));
+    final cover = playlist.value?.coverAsset?.isNotEmpty == true
+        ? playlist.value!.coverAsset!
+        : value.value?.firstOrNull?.coverAsset ?? '';
     final window = ref.exists(playlistTrackWindowProvider(id))
         ? ref.watch(playlistTrackWindowProvider(id))
         : null;
+    final canManage = playlist.value != null && repository.canManage(id);
+    bool current() =>
+        context.mounted &&
+        identical(repository, ref.read(libraryRepositoryProvider));
+    Future<void> openComments() async {
+      try {
+        final resource = await repository.commentId(id);
+        if (!context.mounted || !current()) return;
+        openPlatformPlaylistComments(
+          context,
+          ref,
+          id: resource,
+          name: playlist.value?.name ?? '歌单',
+        );
+      } catch (error) {
+        if (context.mounted && current()) showPlatformFailure(context, error);
+      }
+    }
+
+    Future<void> share() async {
+      final item = playlist.value;
+      if (item == null || !current()) return;
+      final platform = ref.read(platformAccountProvider).value?.platform;
+      try {
+        final resource =
+            platform == MusicPlatform.netease || platform == MusicPlatform.kugou
+            ? await repository.commentId(id)
+            : '';
+        if (!context.mounted || !current()) return;
+        await showPlaylistShareSheet(
+          context,
+          platform: platform,
+          playlistId: resource,
+          title: item.name,
+          cover: cover,
+        );
+      } catch (error) {
+        if (context.mounted && current()) showPlatformFailure(context, error);
+      }
+    }
+
     return PlatformPageFrame(
       title: playlist.value?.name ?? '云端歌单',
       subtitle:
           '${ref.watch(platformAccountProvider).value?.platformLabel ?? ''}云端歌单',
       headerInScroll: true,
+      childOwnsSongList: true,
       child: PlatformRankingScrollShell(
         title: playlist.value?.name ?? '云端歌单',
-        child: MusicRefreshIndicator(
-          onRefresh: () async {
-            await repository.synchronize(forcePull: true);
-            ref.invalidate(playlistProvider(id));
-          },
-          child: ListenableBuilder(
-            listenable: window ?? const AlwaysStoppedAnimation(0),
-            builder: (context, _) => AutomaticSongPaging(
-              songListId: 'cloud-playlist:$id',
-              enabled:
-                  window != null &&
-                  window.hasMore &&
-                  !window.loading &&
-                  window.error == null,
-              onLoadMore: () => window?.loadMore() ?? Future.value(),
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: LibraryCollectionMasthead(
-                      title: playlist.value?.name ?? '云端歌单',
-                      cover: playlist.value?.coverAsset?.isNotEmpty == true
-                          ? playlist.value!.coverAsset!
-                          : value.value?.firstOrNull?.coverAsset ?? '',
-                      total: window?.total ?? value.value?.length ?? 0,
-                      toolbarActions: [
-                        IconButton(
-                          tooltip: '歌单评论',
-                          icon: const Icon(Icons.chat_bubble_outline),
-                          onPressed: () async {
-                            try {
-                              final commentId = await repository.commentId(id);
-                              if (context.mounted) {
-                                openPlatformPlaylistComments(
-                                  context,
-                                  ref,
-                                  id: commentId,
-                                  name: playlist.value?.name ?? '歌单',
-                                );
-                              }
-                            } catch (error) {
-                              if (context.mounted) {
-                                showPlatformFailure(context, error);
-                              }
-                            }
-                          },
-                        ),
-                        if (playlist.value != null && repository.canManage(id))
-                          BetaPopupMenuButton<String>(
-                            onSelected: (action) {
-                              if (action == 'audit') {
-                                Navigator.of(context).push(
-                                  betaContentRoute<void>(
-                                    PlaylistAuditPage(playlistId: id),
-                                  ),
-                                );
-                                return;
-                              }
-                              _manage(
-                                context,
-                                ref,
-                                repository,
-                                playlist.value!,
-                                action,
-                              );
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'audit',
-                                child: Text('歌单体检'),
-                              ),
-                              PopupMenuItem(
-                                value: 'rename',
-                                child: Text('编辑名称与封面'),
-                              ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text('删除歌单'),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (playlist.hasValue)
+        child: PlaylistLoading(
+          loading: value.isLoading && !value.hasValue,
+          cover: true,
+          mastheadActionCapsule: true,
+          child: MusicRefreshIndicator(
+            onRefresh: () async {
+              await repository.synchronize(forcePull: true);
+              ref.invalidate(playlistProvider(id));
+            },
+            child: ListenableBuilder(
+              listenable: window ?? const AlwaysStoppedAnimation(0),
+              builder: (context, _) => AutomaticSongPaging(
+                songListId: 'cloud-playlist:$id',
+                requireBookmarkMembership: window?.hasMore == false,
+                enabled:
+                    window != null &&
+                    window.hasMore &&
+                    !window.loading &&
+                    window.error == null,
+                onLoadMore: () => window?.loadMore() ?? Future.value(),
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
                     SliverToBoxAdapter(
-                      child: EditorialCollectionHero(
-                        compact: true,
-                        cover: playlist.value?.coverAsset ?? '',
-                        description: playlist.value?.description ?? '',
-                        tracks: value.value ?? const [],
-                        total: window?.total,
-                        loadComplete: window?.complete,
+                      child: Builder(
+                        builder: (listContext) => LibraryCollectionMasthead(
+                          title: playlist.value?.name ?? '云端歌单',
+                          cover: cover,
+                          showCount: false,
+                          hidePlaylistPlatformLabel: true,
+                          search: CollectionTrackSearch(
+                            tracks: value.value ?? const [],
+                            loadAll: window?.complete,
+                            onSelected: (track) async {
+                              final played = await playBetaSelection(
+                                listContext,
+                                ref,
+                                track,
+                                stillCurrent: current,
+                              );
+                              if (played && listContext.mounted && current()) {
+                                SongListTools.remember(listContext, track);
+                              }
+                            },
+                          ),
+                          total: window?.total ?? value.value?.length ?? 0,
+                          toolbarActions: [
+                            CollectionToolbarCapsule(
+                              onShare: playlist.hasValue ? share : null,
+                              menu: BetaPopupMenuButton<String>(
+                                tooltip: '管理歌单',
+                                icon: Icon(
+                                  CupertinoIcons.ellipsis,
+                                  color: netease
+                                      ? BetaAppearance.neteaseMenuDots
+                                      : BetaAppearance.systemRed(
+                                          Theme.of(listContext).brightness,
+                                        ),
+                                ),
+                                embeddedInPill: true,
+                                width: CollectionHeaderMetrics.actionWidth,
+                                onSelected: (action) {
+                                  if (!current()) return;
+                                  if (action == 'comments') {
+                                    openComments();
+                                    return;
+                                  }
+                                  if (!canManage) return;
+                                  if (action == 'audit') {
+                                    Navigator.of(context).push(
+                                      betaContentRoute<void>(
+                                        PlaylistAuditPage(playlistId: id),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  _manage(
+                                    context,
+                                    ref,
+                                    repository,
+                                    playlist.value!,
+                                    action,
+                                  );
+                                },
+                                itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                    value: 'comments',
+                                    child: Text('歌单评论'),
+                                  ),
+                                  if (canManage) ...const [
+                                    PopupMenuItem(
+                                      value: 'audit',
+                                      child: Text('歌单体检'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'rename',
+                                      child: Text('编辑名称与封面'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text('删除歌单'),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  PlatformSongs(
-                    sliver: true,
-                    value: value,
-                    retry: () => repository.synchronize(forcePull: true),
-                    playlistId: repository.canManage(id) ? id : null,
-                  ),
-                  SliverToBoxAdapter(
-                    child: window?.loading == true
-                        ? const PlatformFeedbackState(loading: true)
-                        : window?.error != null
-                        ? TextButton(
-                            onPressed: window!.loadMore,
-                            child: const Text('加载未完成，点击重试'),
-                          )
-                        : window?.hasMore == true
-                        ? const SizedBox(height: 12)
-                        : const MusicListEnd(),
-                  ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: BetaContentInsets.musicBottomOf(
-                        context,
-                        editorialBottomClearance,
+                    if (playlist.hasValue)
+                      SliverToBoxAdapter(
+                        child: EditorialCollectionHero(
+                          collection: (
+                            id: id,
+                            title: playlist.value?.name ?? '云端歌单',
+                            cover: playlist.value?.coverAsset ?? '',
+                          ),
+                          compact: true,
+                          playLeading: true,
+                          cover: playlist.value?.coverAsset ?? '',
+                          description: playlist.value?.description ?? '',
+                          tracks: value.value ?? const [],
+                          total: window?.total,
+                          loadComplete: window?.complete,
+                        ),
+                      ),
+                    PlatformSongs(
+                      sliver: true,
+                      value: value,
+                      retry: () => repository.synchronize(forcePull: true),
+                      playlistId: repository.canManage(id) ? id : null,
+                    ),
+                    SliverToBoxAdapter(
+                      child: window?.loading == true
+                          ? const PlatformFeedbackState(loading: true)
+                          : window?.error != null
+                          ? TextButton(
+                              onPressed: window!.loadMore,
+                              child: const Text('加载未完成，点击重试'),
+                            )
+                          : window?.hasMore == true
+                          ? const SizedBox(height: 12)
+                          : const MusicListEnd(),
+                    ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: BetaContentInsets.musicBottomOf(
+                          context,
+                          editorialBottomClearance,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

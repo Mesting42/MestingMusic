@@ -1,4 +1,9 @@
-import '../../../shared/widgets/beta_text_editing.dart';
+import '../../../shared/widgets/beta_bottom_search.dart';
+import '../../../shared/widgets/beta_edge_back.dart';
+import '../../../shared/widgets/beta_page_search_layout.dart';
+import '../../search/presentation/search_category_rail.dart';
+import '../../search/search_providers.dart';
+import '../presentation/platform_search_landing.dart';
 import 'dart:async';
 import '../../../core/cache/cached_browse_loader.dart';
 
@@ -8,9 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
-import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
-import '../../../shared/widgets/music_activity_indicator.dart';
+import '../../../shared/widgets/music_skeleton.dart';
 import '../../../shared/widgets/music_feature_page.dart';
 import 'qishui_artist_page.dart';
 import 'qishui_catalog_providers.dart';
@@ -29,8 +33,19 @@ class QishuiSearchPage extends ConsumerStatefulWidget {
 
 class _QishuiSearchPageState extends ConsumerState<QishuiSearchPage>
     with QishuiOwnedPage<QishuiSearchPage> {
-  final _query = TextEditingController();
+  late final _search = BetaPageSearchController(
+    hintText: '搜索歌曲、歌手',
+    onSubmitted: (keyword) {
+      ref
+          .read(musicSearchControllerProvider.notifier)
+          .rememberRecentSearch(keyword);
+      _submit(keyword);
+    },
+    onCleared: () => _submit(''),
+    onClosed: _close,
+  )..setActive(true);
   final _scroll = ScrollController();
+  void _close() => Navigator.of(context).maybePop();
   final _browse = CachedBrowseLoader();
   late final _catalog = ref.read(qishuiSearchCatalogProvider);
   QishuiSearchKind _kind = QishuiSearchKind.tracks;
@@ -63,7 +78,7 @@ class _QishuiSearchPageState extends ConsumerState<QishuiSearchPage>
     ++_generation;
     _cancelRead();
     _browse.dispose();
-    _query.dispose();
+    _search.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -97,7 +112,7 @@ class _QishuiSearchPageState extends ConsumerState<QishuiSearchPage>
   void _selectKind(QishuiSearchKind kind) {
     if (kind == _kind) return;
     _kind = kind;
-    _submit(_query.text);
+    _submit(_submitted);
   }
 
   Future<void> _loadMore() async {
@@ -160,10 +175,29 @@ class _QishuiSearchPageState extends ConsumerState<QishuiSearchPage>
 
   Widget _results() {
     if (_submitted.isEmpty) {
-      return const MusicFeatureMessage(message: '输入关键词，查找歌曲或歌手');
+      return ListView(
+        padding: BetaContentInsets.musicPaddingOf(
+          context,
+          const EdgeInsets.fromLTRB(22, 20, 22, 190),
+        ),
+        children: [
+          MusicSearchHistory(
+            onSearch: (word) {
+              _search.text.text = word;
+              _search.submit(word);
+            },
+          ),
+        ],
+      );
     }
     if (_busy && _length == 0) {
-      return const Center(child: MusicActivityIndicator());
+      return SingleChildScrollView(
+        child: MusicSkeletonLoading(
+          label: '正在搜索汽水音乐',
+          onRetry: () => _submit(_submitted),
+          child: const MusicSkeletonRows(count: 5),
+        ),
+      );
     }
     if (_error != null && _length == 0) {
       return MusicFeatureMessage(message: '$_error', onRetry: _loadMore);
@@ -240,46 +274,26 @@ class _QishuiSearchPageState extends ConsumerState<QishuiSearchPage>
   @override
   Widget build(BuildContext context) {
     if (!watchOwner()) return changedAccount();
-    return MusicFeaturePage(
-      title: '搜索汽水音乐',
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: BetaGlassField(
-              child: TextField(
-                contextMenuBuilder: buildBetaEditingMenu,
-                selectionControls: mestingTextSelectionControls,
-                key: const ValueKey('qishui-catalog-search-field'),
-                controller: _query,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                onSubmitted: _submit,
-                decoration: InputDecoration(
-                  labelText: '歌曲、歌手',
-                  suffixIcon: IconButton(
-                    tooltip: '搜索',
-                    onPressed: () => _submit(_query.text),
-                    icon: const Icon(Icons.search),
-                  ),
+    return BetaPageSearchLayout(
+      controller: _search,
+      child: BetaEdgeBack(
+        onBack: _close,
+        child: MusicFeaturePage(
+          title: '搜索汽水音乐',
+          child: Column(
+            children: [
+              if (_submitted.isNotEmpty)
+                SearchCategoryRail(
+                  kinds: QishuiSearchKind.values,
+                  selected: _kind,
+                  labelOf: (kind) => kind.label,
+                  keyOf: (kind) => ValueKey('qishui-search-kind-${kind.name}'),
+                  onSelected: _selectKind,
                 ),
-              ),
-            ),
+              Expanded(child: _results()),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: SegmentedButton<QishuiSearchKind>(
-              showSelectedIcon: false,
-              segments: [
-                for (final kind in QishuiSearchKind.values)
-                  ButtonSegment(value: kind, label: Text(kind.label)),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (selection) => _selectKind(selection.single),
-            ),
-          ),
-          Expanded(child: _results()),
-        ],
+        ),
       ),
     );
   }

@@ -123,7 +123,7 @@ void main() {
         dark: variant.$3,
       );
       expect(find.text('等待汽水音乐扫码'), findsOneWidget);
-      expect(find.text('登录原有汽水账号'), findsOneWidget);
+      expect(find.text('汽水扫码登录'), findsOneWidget);
       expect(gateway.requests, hasLength(1));
       expect(tester.takeException(), isNull);
       await shot(tester, 'waiting-${variant.$1.toInt()}');

@@ -219,6 +219,10 @@ class MusicPlatformApi {
     }
 
     final operation = switch (path) {
+      '/user/playlist' => MusicNetworkOperation.kugouPlaylistRead,
+      '/playlist/track/all' || '/playlist/track/all/new' =>
+        MusicNetworkOperation.kugouPlaylistTracksRead,
+      '/audio' || '/search' => MusicNetworkOperation.kugouArtistRead,
       '/user/history' => MusicNetworkOperation.kugouHistoryRead,
       '/playhistory/upload' => MusicNetworkOperation.kugouHistoryWrite,
       '/user/grade/info' => MusicNetworkOperation.kugouGrade,

@@ -1,5 +1,6 @@
 import '../domain/platform_rewards.dart';
 import '../domain/platform_session.dart';
+import 'kugou_official_api.dart';
 import 'music_platform_api.dart';
 
 /// Protocol surface for deterministic controller tests and future API changes.
@@ -20,11 +21,13 @@ abstract interface class PlatformRewardService {
 class PlatformRewardsRepository implements PlatformRewardService {
   PlatformRewardsRepository(
     this.api, {
+    this.official,
     DateTime Function()? clock,
     bool Function()? allowMutation,
   }) : _clock = clock ?? DateTime.now,
        _allowMutation = allowMutation ?? (() => true);
   final MusicPlatformApi api;
+  final KugouOfficialApi? official;
   final DateTime Function() _clock;
   final bool Function() _allowMutation;
 
@@ -44,6 +47,7 @@ class PlatformRewardsRepository implements PlatformRewardService {
       }
     }
 
+    final listen = _listenTask(owner);
     final results = await Future.wait([
       read('/youth/month/vip/record'),
       read('/user/vip/detail'),
@@ -67,6 +71,7 @@ class PlatformRewardsRepository implements PlatformRewardService {
           : VipEntitlement.parse(results[1]!),
       recordsAvailable: results[0] != null,
       membershipsAvailable: results[1] != null,
+      listenTask: await listen,
     );
   }
 
@@ -164,12 +169,82 @@ class PlatformRewardsRepository implements PlatformRewardService {
     }
   }
 
+  Future<ListenRewardTask> _listenTask(PlatformSession owner) async {
+    try {
+      final response = await official?.request(
+        KugouOfficialRoute.listenRewardTask,
+        owner,
+      );
+      if (response == null || !ok(response)) return ListenRewardTask.unknown;
+      final data = MusicPlatformApi.objectMap(response['data']);
+      // The official activity allows a claim for both 0 and 2. The claim
+      // response distinguishes an eligible listen from a missing record.
+      return switch ('${data['task_status']}') {
+        '0' || '2' => ListenRewardTask.available,
+        '3' => ListenRewardTask.claimed,
+        _ => ListenRewardTask.unknown,
+      };
+    } on KugouOfficialException {
+      return ListenRewardTask.unknown;
+    }
+  }
+
+  Future<List<VipEntitlement>?> _membershipReadback(
+    PlatformSession owner,
+  ) async {
+    try {
+      final response = await api.get(
+        '/user/vip/detail',
+        expectedSession: owner,
+      );
+      final data = MusicPlatformApi.objectMap(response['data'] ?? response);
+      return data['busi_vip'] is List ? VipEntitlement.parse(response) : null;
+    } on Object {
+      return null;
+    }
+  }
+
   @override
   Future<RewardOutcome> listen(PlatformSession owner) async {
-    final result = await _post('/youth/listen/song', owner);
-    if (ok(result)) return const RewardOutcome(true, '听歌领取成功');
-    if (code(result) == 130012) return const RewardOutcome(true, '今日听歌奖励已领取');
-    return RewardOutcome(false, '听歌领取失败：${_error(result)}');
+    final activity = official;
+    final task = await _listenTask(owner);
+    if (task == ListenRewardTask.claimed) {
+      return const RewardOutcome(true, '今日听歌奖励已领取');
+    }
+    if (task != ListenRewardTask.available || activity == null) {
+      return const RewardOutcome(false, '暂未获取酷狗听歌任务，请刷新后重试');
+    }
+    final before = await _membershipReadback(owner);
+    if (!_allowMutation()) {
+      return const RewardOutcome(false, '流畅度诊断期间暂停奖励领取');
+    }
+    // The activity's bodyless claim checks a real listening record on the server.
+    final result = await activity.request(
+      KugouOfficialRoute.listenRewardClaim,
+      owner,
+    );
+    final error = code(result);
+    if (error == 130012 || error == 131001) {
+      return const RewardOutcome(true, '今日听歌奖励已领取');
+    }
+    if (error == 130011) {
+      return const RewardOutcome(false, '酷狗尚未确认符合任务条件的听歌记录');
+    }
+    if (!ok(result)) return RewardOutcome(false, '听歌领取失败：${_error(result)}');
+    final after = await _membershipReadback(owner);
+    if (before != null && after != null) {
+      for (final entry in after) {
+        final prior = before.firstWhere((value) => value.type == entry.type);
+        final end = entry.expires;
+        final priorEnd = prior.expires;
+        if (entry.active &&
+            end != null &&
+            (!prior.active || (priorEnd != null && end.isAfter(priorEnd)))) {
+          return RewardOutcome(true, '听歌奖励已到账，${entry.label}有效期已更新');
+        }
+      }
+    }
+    return const RewardOutcome(false, '酷狗已受理领取，暂未确认会员有效期增加');
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/music_platform/guest_platform.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_display_snapshots.dart';
 import 'package:mesting_music/features/music_platform/presentation/retained_platform_snapshot.dart';
@@ -30,6 +31,14 @@ class _Accounts extends PlatformAccountController {
 /// pixels. No public/private service or filesystem participates in this host.
 class _ArtworkGate extends ArtworkRefreshCoordinator {
   final requests = <Completer<bool>>[];
+  final capturedCovers = <String>[];
+
+  @override
+  ImageInfo? take(String uri, {String scope = 'public-artwork-v1'}) {
+    capturedCovers.add(uri);
+    return super.take(uri, scope: scope);
+  }
+
   @override
   Future<bool> prepareVisibleRefresh(
     Map<String, dynamic> previous,
@@ -42,6 +51,25 @@ class _ArtworkGate extends ArtworkRefreshCoordinator {
 }
 
 void main() {
+  test('artwork capture visits repeated covers once in last-use order', () {
+    final artwork = _ArtworkGate();
+    final snapshots = PlatformDisplaySnapshots(artwork: artwork);
+    addTearDown(snapshots.dispose);
+    final owner = platformDisplayOwner(_netease);
+    snapshots.remember(owner, 'discovery', 'ready', const ['a', 'b']);
+    snapshots.remember(owner, 'recent', 'ready', const ['c', 'a']);
+    snapshots.remember(
+      platformDisplayOwner(_soda),
+      'discovery',
+      'ready',
+      const ['other-owner'],
+    );
+
+    snapshots.captureArtwork(owner);
+
+    expect(artwork.capturedCovers, ['b', 'c', 'a']);
+  });
+
   testWidgets(
     'platform round trip immediately restores its own shelf and holds replacements for ready artwork',
     (tester) async {
@@ -50,6 +78,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           platformAccountProvider.overrideWith(_Accounts.new),
+          activeGuestPlatformProvider.overrideWithValue(null),
           platformDisplaySnapshotsProvider.overrideWithValue(snapshots),
         ],
       );
@@ -193,6 +222,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           platformAccountProvider.overrideWith(_Accounts.new),
+          activeGuestPlatformProvider.overrideWithValue(null),
           platformDisplaySnapshotsProvider.overrideWithValue(snapshots),
         ],
       );

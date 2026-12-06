@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
+import '../../../../shared/widgets/music_video_slider.dart';
 import '../../../../core/audio/playback_interruption.dart';
 import '../../../../core/audio/playback_providers.dart';
 import '../../../../shared/widgets/beta_glass_controls.dart';
@@ -138,7 +139,7 @@ class _NeteaseVideoViewState extends ConsumerState<NeteaseVideoView>
             child: VideoPlayer(_video!),
           ),
           const SizedBox(height: 12),
-          VideoProgressIndicator(_video!, allowScrubbing: true),
+          MusicVideoSlider(_video!),
           const SizedBox(height: 12),
           BetaGlassButton(
             onPressed: _toggle,

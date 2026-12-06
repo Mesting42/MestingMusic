@@ -460,6 +460,7 @@ class MiniPlayerSwipeRegion extends StatefulWidget {
     required this.onNext,
     required this.child,
     this.onDragProgressChanged,
+    this.onDragDistanceChanged,
     super.key,
   });
 
@@ -467,6 +468,7 @@ class MiniPlayerSwipeRegion extends StatefulWidget {
   final VoidCallback onNext;
   final Widget child;
   final MiniPlayerDragProgressChanged? onDragProgressChanged;
+  final void Function(double distance, bool dragging)? onDragDistanceChanged;
 
   @override
   State<MiniPlayerSwipeRegion> createState() => _MiniPlayerSwipeRegionState();
@@ -480,11 +482,13 @@ class _MiniPlayerSwipeRegionState extends State<MiniPlayerSwipeRegion> {
         (_horizontalDragDistance / (miniPlayerSwipeDistanceThreshold * 1.5))
             .clamp(-1.0, 1.0);
     widget.onDragProgressChanged?.call(progress, dragging);
+    widget.onDragDistanceChanged?.call(_horizontalDragDistance, dragging);
   }
 
   void _resetDragProgress({required bool dragging}) {
     _horizontalDragDistance = 0;
     widget.onDragProgressChanged?.call(0, dragging);
+    widget.onDragDistanceChanged?.call(0, dragging);
   }
 
   @override

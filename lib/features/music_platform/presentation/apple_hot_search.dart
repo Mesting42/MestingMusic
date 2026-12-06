@@ -29,45 +29,46 @@ class _AppleHotSearchBoardsState extends State<AppleHotSearchBoards> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < widget.boards.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 7, bottom: 12),
-                  child: Semantics(
-                    selected: index == i,
-                    child: CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 9,
-                      ),
-                      minimumSize: const Size(44, 44),
-                      color: index == i
-                          ? theme.colorScheme.surfaceContainerHigh
-                          : theme.colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      onPressed: () => setState(() {
-                        _board = i;
-                        _page = 0;
-                      }),
-                      child: Text(
-                        widget.boards[i].name,
-                        style: TextStyle(
-                          fontSize: MusicTypography.subheadlineSize,
-                          fontWeight: MusicTypography.bodyWeight,
-                          color: index == i
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurface,
+        if (widget.boards.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < widget.boards.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 7, bottom: 12),
+                    child: Semantics(
+                      selected: index == i,
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        minimumSize: const Size(44, 44),
+                        color: index == i
+                            ? theme.colorScheme.surfaceContainerHigh
+                            : theme.colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(12),
+                        onPressed: () => setState(() {
+                          _board = i;
+                          _page = 0;
+                        }),
+                        child: Text(
+                          widget.boards[i].name,
+                          style: TextStyle(
+                            fontSize: MusicTypography.subheadlineSize,
+                            fontWeight: MusicTypography.bodyWeight,
+                            color: index == i
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
         LayoutBuilder(
           builder: (context, bounds) {
             final columns = bounds.maxWidth >= 650 ? 3 : 2;

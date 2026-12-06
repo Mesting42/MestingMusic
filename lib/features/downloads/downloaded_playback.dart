@@ -76,6 +76,7 @@ class DownloadedPlaybackResolver {
       final saved = downloadedPlaybackTrack(task);
       return requested.copyWith(
         audioAsset: saved.audioAsset,
+        lyricsAsset: saved.lyricsAsset.isEmpty ? null : saved.lyricsAsset,
         audioHeaders: const {},
         audioAlternatives: const [],
         playbackQuality: saved.playbackQuality,

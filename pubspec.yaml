@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.34+155
+version: 1.2.5+233
 
 environment:
   sdk: ^3.11.0
@@ -80,6 +80,8 @@ dependencies:
   # md3Music's security verification uses the official Tencent challenge page.
   # Pin its Flutter-team WebView adapter; do not emulate a successful challenge.
   webview_flutter: 4.10.0
+  # The lyric stage waits for the Android WebView's first drawable frame.
+  webview_flutter_android: 4.12.0
 
 dev_dependencies:
   dio: ^5.7.0
@@ -126,6 +128,15 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/lyric_stage/
+    - assets/lyric_stage/sonic_topography/
+    - assets/lyric_stage/sonic_topography/js/modules/00-state/
+    - assets/lyric_stage/sonic_topography/js/modules/01-scene/
+    - assets/lyric_stage/sonic_topography/js/modules/02-visual/
+    - assets/lyric_stage/sonic_topography/js/modules/07-fx/
+    - assets/lyric_stage/sonic_topography/vendor/sonic-workshop/
+    - assets/lyric_stage/sonic_topography/vendor/sonic-workshop/assets/
+    - assets/images/kugou-chat-emoji/
     - assets/themes/bikini_bottom/
     - assets/data/qishui-effects.json
     - path: third_party/qishui_effects/arm64-v8a/
@@ -136,6 +147,8 @@ flutter:
       flavors: [beta]
     - assets/data/music-regions.json
     - assets/data/release-notes.json
+    - assets/data/kugou-official-effects.json
+    - assets/images/kugou_effects/
     - assets/data/netease-full-catalog.json
     - third_party/lx_music_source/
     - third_party/lx_music_source/scripts/
@@ -172,6 +185,7 @@ flutter:
     - assets/branding/startup/
     # Shared platform/guest entry now owns every channel's first welcome page.
     - assets/branding/welcome/companions-atlas.webp
+    - assets/branding/welcome/glass-m.png
     - assets/web/verify_captcha.html
     # Retired Beta skin/brand images remain available to formal distributions.
     # Explicit progress assets below prevent an entire gallery entering Beta.
@@ -185,6 +199,12 @@ flutter:
       flavors: [stable]
     - assets/images/playlists/
     - assets/images/kugou-report-empty.png
+    - assets/images/platform-kugou.jpg
+    - assets/images/platform-kugou-glyph.png
+    - assets/images/platform-netease.jpg
+    - assets/images/platform-netease-glyph.png
+    - assets/images/platform-qishui.jpg
+    - assets/images/platform-qishui-glyph.png
     # Official follow-listening scenes from the Kugou room decoration pack.
     - assets/images/kugou-together/
     - assets/images/player/netease-style-tonearm.png
@@ -316,3 +336,35 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+  fonts:
+    - family: StageInter
+      fonts:
+        - asset: assets/lyric_stage/Inter.ttf
+    - family: StageSerif
+      fonts:
+        - asset: assets/lyric_stage/NotoSerifSC.ttf
+    - family: StageKai
+      fonts:
+        - asset: assets/lyric_stage/LXGWWenKaiLite.ttf
+    - family: StageBlackletter
+      fonts:
+        - asset: assets/lyric_stage/UnifrakturCook.ttf
+    - family: StageBodoni
+      fonts:
+        - asset: assets/lyric_stage/BodoniModa.ttf
+    - family: StageRound
+      fonts:
+        - asset: assets/lyric_stage/Nunito.ttf
+    - family: StageMono
+      fonts:
+        - asset: assets/lyric_stage/JetBrainsMono.ttf
+    - family: StageDisplay
+      fonts:
+        - asset: assets/lyric_stage/BarlowDisplay.ttf
+    - family: StageSansSC
+      fonts:
+        - asset: assets/lyric_stage/NotoSansSC.ttf
+    - family: StageBaskerville
+      fonts:
+        - asset: assets/lyric_stage/LibreBaskerville.ttf

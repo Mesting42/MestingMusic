@@ -6,8 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/core/cache/browse_response_cache.dart';
+import 'package:mesting_music/features/experience/presentation/discovery_catalogue.dart';
+import 'package:mesting_music/features/experience/presentation/discovery_playlist_showcase.dart';
+import 'package:mesting_music/shared/widgets/music_skeleton.dart';
 import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart';
 import 'package:mesting_music/features/experience/presentation/music_landing_page.dart';
+import 'package:mesting_music/features/experience/presentation/music_discovery_sections.dart';
 import 'package:mesting_music/features/history/listening_history_providers.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
@@ -23,6 +27,7 @@ import 'package:mesting_music/features/search/data/hot_music_repository.dart';
 import 'package:mesting_music/features/search/search_providers.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/widgets/music_refresh_indicator.dart';
+import 'package:mesting_music/shared/widgets/music_skeleton_reveal.dart';
 
 import 'support/personal_profile_fixture.dart';
 
@@ -60,25 +65,142 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(LiquidGlassWidgets.initialize);
 
+  testWidgets(
+    'cold discovery data fades in place and retains the result subtree',
+    (tester) async {
+      const loadingKey = ValueKey('discovery-loading-placeholder');
+      const resultKey = ValueKey('discovery-loading-result');
+      Widget page({required bool ready, bool reduce = false}) => MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 200,
+                height: 80,
+                child: MusicSkeletonReveal(
+                  loading: !ready,
+                  reveal: ready,
+                  child: ColoredBox(
+                    key: ready ? resultKey : loadingKey,
+                    color: ready ? Colors.blue : Colors.grey,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      double resultOpacity() => tester
+          .widget<FadeTransition>(
+            find
+                .ancestor(
+                  of: find.byKey(resultKey),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+
+      await tester.pumpWidget(page(ready: false));
+      await tester.pumpWidget(page(ready: true));
+      final result = tester.renderObject(find.byKey(resultKey));
+      final position = tester.getRect(find.byKey(resultKey));
+      expect(resultOpacity(), 0);
+      expect(find.byKey(loadingKey), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(resultOpacity(), inExclusiveRange(0, 1));
+      expect(tester.getRect(find.byKey(resultKey)), position);
+      await tester.pumpAndSettle();
+      expect(find.byKey(loadingKey), findsNothing);
+      expect(resultOpacity(), 1);
+      expect(tester.renderObject(find.byKey(resultKey)), same(result));
+      await tester.pumpWidget(page(ready: true));
+      expect(resultOpacity(), 1);
+
+      await tester.pumpWidget(page(ready: false, reduce: true));
+      await tester.pumpWidget(page(ready: true, reduce: true));
+      expect(resultOpacity(), 1);
+      expect(find.byKey(loadingKey), findsNothing);
+    },
+  );
+
+  for (final directory in [false, true]) {
+    testWidgets(
+      directory
+          ? 'category directory uses row shimmer'
+          : 'playlist grid uses grid shimmer',
+      (tester) async {
+        final batch = Completer<DiscoveryCatalogueBatch>();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  DiscoveryCatalogue(
+                    textOnly: directory,
+                    load: (_, _) => batch.future,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(MusicSkeletonBlock), findsWidgets);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text('已到底'), findsNothing);
+        expect(
+          find.byType(SliverGrid),
+          directory ? findsNothing : findsOneWidget,
+        );
+        batch.complete(
+          DiscoveryCatalogueBatch([
+            DiscoveryPlaylistCard(
+              title: '目录数据',
+              cover: '',
+              id: 'fixture',
+              open: () {},
+            ),
+          ]),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('目录数据'), findsOneWidget);
+        expect(find.text('已到底'), findsOneWidget);
+        expect(find.byType(MusicSkeletonBlock), findsNothing);
+      },
+    );
+  }
+
   for (final netease in [true, false]) {
     testWidgets(
       'production ${netease ? 'NetEase' : 'Kugou'} discovery keeps old rows during a slow pull refresh',
       (tester) async {
         Completer<List<Track>>? pending;
-        var dailyCalls = 0;
+        var discoveryCalls = 0;
+        Future<List<Track>> songs() async {
+          discoveryCalls++;
+          return pending?.future ?? [_track('old-song')];
+        }
+
         final fixture = (await tester.runAsync(
           () => PersonalProfileFixture.create(
             extraOverrides: [
               usesNeteaseProvider.overrideWithValue(netease),
               savedKugouSessionProvider.overrideWith((ref) async => null),
-              platformDailyProvider.overrideWith((ref) async {
-                dailyCalls++;
-                return pending?.future ?? [_track('old-song')];
-              }),
+              platformDailyProvider.overrideWith((ref) async => []),
               platformNewSongsProvider.overrideWith((ref) async => []),
-              platformDiscoveryProvider.overrideWith((ref) async => []),
+              kugouNicheDiscoveryProvider.overrideWith((ref) async => []),
+              platformDiscoveryProvider.overrideWith(
+                (ref) async => netease ? [] : songs(),
+              ),
               platformFeaturedProvider.overrideWith((ref) async => []),
-              platformFmProvider.overrideWith((ref) async => []),
+              platformFmProvider.overrideWith(
+                (ref) async => netease ? songs() : [],
+              ),
               platformExploreProvider.overrideWith((ref, kind) async => []),
               neteaseFeedPreviewProvider.overrideWith(
                 (ref, feed) async => const NeteaseBatch([]),
@@ -100,10 +222,10 @@ void main() {
         final repository = fixture.container.read(
           neteaseMusicRepositoryProvider,
         );
-        // Both platforms now present daily recommendations as a cover card;
-        // inspect its actual track snapshot rather than an obsolete song row.
+        // Discovery uses the platform-specific song groups below the showcase.
         Finder song(String title) => find.byWidgetPredicate(
-          (widget) => widget is EditorialCover && widget.track?.title == title,
+          (widget) =>
+              widget is EditorialTrackRow && widget.track.title == title,
         );
         expect(song('old-song'), findsOneWidget);
         pending = Completer<List<Track>>();
@@ -114,7 +236,7 @@ void main() {
             .onRefresh();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 150));
-        expect(dailyCalls, 2);
+        expect(discoveryCalls, 2);
         expect(song('old-song'), findsOneWidget);
         expect(song('fresh-song'), findsNothing);
         expect(

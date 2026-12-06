@@ -111,8 +111,6 @@ abstract interface class QishuiSignerSettingsStore {
 
 /// Configuration has its own data, wrapped-key and KeyStore namespace. It
 /// never opens or resets a music account's legacy encrypted preferences.
-const qishuiSelfHostedSignerAddress =
-    'https://download.csnas.asia/qishui-signer/';
 const qishuiSignerSecureStorage = FlutterSecureStorage(
   aOptions: AndroidOptions(
     storageNamespace: 'mesting_qishui_signer_v1',

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Full bleed under launcher masks. The light rolls off near their
+         upper-left edge without drawing a second, fixed rounded rectangle. -->
+    <path android:pathData="M0,0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="21"
+                android:startY="17"
+                android:endX="90"
+                android:endY="92"
+                android:startColor="#E66A53"
+                android:centerColor="#C74838"
+                android:endColor="#AB3127" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="23"
+                android:centerY="19"
+                android:gradientRadius="40"
+                android:startColor="#6BFFA78A"
+                android:endColor="#00FFA78A" />
+        </aapt:attr>
+    </path>
+</vector>

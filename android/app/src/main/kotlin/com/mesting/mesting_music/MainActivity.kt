@@ -50,12 +50,14 @@ import kotlin.math.roundToInt
 
 open class MainActivity : AudioServiceActivity() {
     private var togetherLocationBridge: TogetherLocationBridge? = null
+    private var kugouVoiceRoomBridge: KugouVoiceRoomBridge? = null
     private var audioOutputBridge: AudioOutputBridge? = null
     private var mediaVolumeBridge: MediaVolumeBridge? = null
     private var loginSuccessSoundBridge: LoginSuccessSoundBridge? = null
     private var hapticFeedbackBridge: HapticFeedbackBridge? = null
     private var localMusicBridge: LocalMusicBridge? = null
     private var neteaseCloudFileBridge: NeteaseCloudFileBridge? = null
+    private var neteaseOfficialFreeListenBridge: NeteaseOfficialFreeListenBridge? = null
     private var musicDownloadBridge: OfflineAudioStorageBridge? = null
     private var appExitDiagnosticsBridge: AppExitDiagnosticsBridge? = null
     private var requestedSurfaceHz = 0f
@@ -65,6 +67,8 @@ open class MainActivity : AudioServiceActivity() {
     private var pendingImageSave: PendingImageSave? = null
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        kugouVoiceRoomBridge?.dispose()
+        kugouVoiceRoomBridge = null
         togetherLocationBridge?.dispose()
         togetherLocationBridge = null
         appExitDiagnosticsBridge?.dispose()
@@ -75,6 +79,8 @@ open class MainActivity : AudioServiceActivity() {
         localMusicBridge = null
         neteaseCloudFileBridge?.dispose()
         neteaseCloudFileBridge = null
+        neteaseOfficialFreeListenBridge?.dispose()
+        neteaseOfficialFreeListenBridge = null
         musicDownloadBridge?.dispose()
         musicDownloadBridge = null
         refreshSurfaceCallbacks.forEach { (holder, callback) -> holder.removeCallback(callback) }
@@ -95,17 +101,25 @@ open class MainActivity : AudioServiceActivity() {
 
     override fun onResume() {
         super.onResume()
+        kugouVoiceRoomBridge?.foreground(true)
         togetherLocationBridge?.foreground(true)
         requestHighRefreshRate()
     }
 
     override fun onPause() {
+        kugouVoiceRoomBridge?.foreground(false)
         togetherLocationBridge?.foreground(false)
         super.onPause()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        neteaseOfficialFreeListenBridge = NeteaseOfficialFreeListenBridge(
+            this, flutterEngine.dartExecutor.binaryMessenger,
+        )
+        if (!flutterEngine.plugins.has(NeteaseVividOutputPlugin::class.java)) {
+            flutterEngine.plugins.add(NeteaseVividOutputPlugin())
+        }
         if (!flutterEngine.plugins.has(QishuiContextPlugin::class.java)) {
             flutterEngine.plugins.add(QishuiContextPlugin())
         }
@@ -121,6 +135,9 @@ open class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(MusicNotificationPlugin::class.java)) {
             flutterEngine.plugins.add(MusicNotificationPlugin())
         }
+        if (!flutterEngine.plugins.has(StatusBarLyricsPlugin::class.java)) {
+            flutterEngine.plugins.add(StatusBarLyricsPlugin())
+        }
         // The cached audio engine outlives this Activity. Its Together bridge
         // must detach with that engine, never when the UI merely backgrounds.
         if (!flutterEngine.plugins.has(TogetherBackgroundPlugin::class.java)) {
@@ -128,6 +145,8 @@ open class MainActivity : AudioServiceActivity() {
         }
         togetherLocationBridge?.dispose()
         togetherLocationBridge = TogetherLocationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        kugouVoiceRoomBridge?.dispose()
+        kugouVoiceRoomBridge = KugouVoiceRoomBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         localMusicBridge?.dispose()
         localMusicBridge = LocalMusicBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         neteaseCloudFileBridge?.dispose()
@@ -163,7 +182,7 @@ open class MainActivity : AudioServiceActivity() {
                     requestOverlayPermissionFromNotification(),
                 )
                 "show" -> result.success(
-                    if (canDrawOverlays()) {
+                    if (StatusBarLyricsPlugin.desktopSelected() && canDrawOverlays()) {
                         LyricsOverlayController.show(call)
                         true
                     } else {
@@ -188,6 +207,23 @@ open class MainActivity : AudioServiceActivity() {
             SYSTEM_CHANNEL,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "notificationPermissionGranted" -> result.success(
+                    androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled(),
+                )
+                "requestNotificationPermission" -> {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(
+                            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                            LYRICS_NOTIFICATION_PERMISSION_REQUEST_CODE,
+                        )
+                    } else if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                        startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                    }
+                    result.success(null)
+                }
                 "getRenderContext" -> {
                     // This is the embedder's request, not proof of which GPU
                     // backend initialized. Keep that distinction in reports.
@@ -196,6 +232,12 @@ open class MainActivity : AudioServiceActivity() {
                         "flavor" to BuildConfig.FLAVOR,
                     ))
                 }
+                "prepareLyricsWebView" -> LyricsWebViewStartup.prepare(applicationContext, result)
+                "awaitLyricsWebViewFrame" -> LyricsWebViewStartup.awaitFrame(
+                    flutterEngine,
+                    (call.arguments as? Number)?.toLong(),
+                    result,
+                )
                 "getRecentAppExits" -> {
                     val bridge = appExitDiagnosticsBridge ?: AppExitDiagnosticsBridge(this).also {
                         appExitDiagnosticsBridge = it
@@ -330,6 +372,7 @@ open class MainActivity : AudioServiceActivity() {
             SHARE_CHANNEL,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "saveNeteaseListeningAudit" -> DiagnosticReportShare.saveNeteaseListening(this, call, result)
                 "shareDiagnosticJson" -> DiagnosticReportShare.share(this, call, result)
                 "shareGlassLabDiagnosticJson" -> DiagnosticReportShare.shareGlassLab(this, call, result)
                 "shareQishuiDiagnosticJson" -> DiagnosticReportShare.shareQishui(this, call, result)
@@ -664,6 +707,10 @@ open class MainActivity : AudioServiceActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LYRICS_NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            (flutterEngine?.plugins?.get(StatusBarLyricsPlugin::class.java) as? StatusBarLyricsPlugin)?.refresh()
+            return
+        }
         if (togetherLocationBridge?.permissions(requestCode) == true) return
         if (localMusicBridge?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) return
         if (requestCode != IMAGE_SAVE_PERMISSION_REQUEST_CODE) return
@@ -1041,6 +1088,7 @@ open class MainActivity : AudioServiceActivity() {
         private const val MEDIA_LIBRARY_CHANNEL = "com.mesting.music/media_library"
         private const val APP_UPDATE_CHANNEL = "com.mesting.music/app_update"
         private const val IMAGE_SAVE_PERMISSION_REQUEST_CODE = 7103
+        private const val LYRICS_NOTIFICATION_PERMISSION_REQUEST_CODE = 7104
         private const val OVERLAY_PERMISSION_REQUEST_CODE = 7105
         private const val MAX_SAVED_IMAGE_BYTES = 10 * 1024 * 1024
         private const val MAX_UPDATE_APK_BYTES = 350L * 1024L * 1024L

@@ -1,3 +1,4 @@
+import '../../../shared/models/playlist_play_count.dart';
 import '../../../shared/utils/media_uri.dart';
 import '../../../core/diagnostics/local_music_diagnostics.dart';
 import '../data/cloud_library_repository.dart';
@@ -143,9 +144,38 @@ class NeteaseLibraryRepository extends CloudLibraryRepository {
   bool _likes(Map<String, dynamic> row) =>
       _owned(row) && '${row['specialType']}' == '5';
   String? get likedPlaylistId => _snapshot.where(_likes).map(_id).firstOrNull;
+  String? get likedPlaylistCover {
+    final playlist = _snapshot.where(_likes).firstOrNull;
+    if (playlist == null) return null;
+    final cover = firstArtworkUri([
+      playlist['coverImgUrl'],
+      playlist['picUrl'],
+      playlist['coverUrl'],
+    ]);
+    return cover.isEmpty ? null : cover;
+  }
+
   @override
   bool canManage(String id) =>
       _snapshot.any((r) => _id(r) == id && _owned(r) && !_likes(r));
+  @override
+  int? playlistTrackCount(String id) {
+    final row = _snapshot.where((row) => _id(row) == id).firstOrNull;
+    if (row == null) return null;
+    return int.tryParse('${row['trackCount']}');
+  }
+
+  @override
+  int? publicPlaylistPlayCount(String id) {
+    final row = _snapshot.where((row) => _id(row) == id).firstOrNull;
+    if (row == null ||
+        '${row['privacy']}' == '10' ||
+        row['is_private'] == true) {
+      return null;
+    }
+    return playlistPlayCount(row);
+  }
+
   @override
   Future<String> commentId(String id) async => '${(await _row(id))['id']}';
   UserPlaylist _playlist(Map<String, dynamic> row) => UserPlaylist(

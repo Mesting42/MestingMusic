@@ -17,13 +17,14 @@ class PlayerArtworkTransition extends StatefulWidget {
     required this.track,
     required this.style,
     required this.playing,
+    this.roomRecord = false,
     this.direction = 1,
     this.prepare,
     super.key,
   });
   final Track track;
   final PlayerVisualStyle style;
-  final bool playing;
+  final bool playing, roomRecord;
   final double direction;
   final Future<bool> Function(String)? prepare;
   @override
@@ -83,6 +84,7 @@ class _PlayerArtworkTransitionState extends State<PlayerArtworkTransition> {
           style: widget.style,
           track: _shown,
           playing: widget.playing,
+          roomRecord: widget.roomRecord,
         ),
       ),
       if (_waiting) const Center(child: BetaActivityIndicator()),

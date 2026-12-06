@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesting_music/features/auth/presentation/entry_glass.dart';
 import 'package:mesting_music/features/music_platform/data/kugou_account_store.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
@@ -43,7 +44,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       List<String> order() => tester
-          .widgetList<ListTile>(find.byType(ListTile))
+          .widgetList<EntryChoiceTile>(find.byType(EntryChoiceTile))
           .map((w) => w.key)
           .whereType<ValueKey<String>>()
           .map((k) => k.value)

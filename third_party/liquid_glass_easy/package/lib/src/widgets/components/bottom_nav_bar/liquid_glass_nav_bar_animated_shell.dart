@@ -35,7 +35,7 @@ import 'liquid_glass_nav_bar_style.dart';
 ///
 /// When [highlightFrac] is `null` the shell falls back to a single
 /// pass driven by [selectedIndex] (the legacy behaviour).
-class LiquidGlassAnimatedBottomNavBarShell extends StatelessWidget {
+class LiquidGlassAnimatedBottomNavBarShell extends StatefulWidget {
   final List<LiquidGlassTabBarItem> items;
   final int selectedIndex;
   final LiquidGlassTabBarLayout layout;
@@ -99,10 +99,102 @@ class LiquidGlassAnimatedBottomNavBarShell extends StatelessWidget {
   });
 
   @override
+  State<LiquidGlassAnimatedBottomNavBarShell> createState() =>
+      _LiquidGlassAnimatedBottomNavBarShellState();
+}
+
+class _LiquidGlassAnimatedBottomNavBarShellState
+    extends State<LiquidGlassAnimatedBottomNavBarShell> {
+  Object? _unselectedInputs;
+  Widget? _unselectedRow;
+  Object? _selectedInputs;
+  Widget? _selectedRow;
+  Object? _singleRowInputs;
+  Widget? _singleRow;
+
+  Widget _singleRowIcons() {
+    final layout = widget.layout;
+    final inputs = (
+      widget.items,
+      widget.itemStyle,
+      widget.adaptive,
+      widget.selectedIndex,
+      layout.padding,
+      layout.pillWidth,
+      layout.itemStep,
+    );
+    if (_singleRowInputs == inputs) return _singleRow!;
+
+    // The moving pill lives above this row. Position and deformation ticks
+    // should not rebuild the glyphs or reshape their labels.
+    _singleRowInputs = inputs;
+    return _singleRow = NavBarIconRow(
+      items: widget.items,
+      layout: layout,
+      itemStyle: widget.itemStyle,
+      selectedIndex: widget.selectedIndex,
+      adaptive: widget.adaptive,
+    );
+  }
+
+  Widget _clippedIcons({required bool selected}) {
+    final layout = widget.layout;
+    final underGlass = selected ? widget.underGlass : 0.0;
+    final inputs = (
+      widget.items,
+      widget.itemStyle,
+      widget.adaptive,
+      layout.padding,
+      layout.pillWidth,
+      layout.itemStep,
+      underGlass,
+    );
+    if (selected && _selectedInputs == inputs) return _selectedRow!;
+    if (!selected && _unselectedInputs == inputs) return _unselectedRow!;
+
+    // The pill's position changes the clip, while the glyphs change only
+    // when their geometry, style or under-glass enlargement changes.
+    final row = NavBarIconRow(
+      items: widget.items,
+      layout: layout,
+      itemStyle: widget.itemStyle,
+      forceSelected: selected,
+      forceUnselected: !selected,
+      adaptive: widget.adaptive,
+      selectedUnderGlass: underGlass,
+    );
+    if (selected) {
+      _selectedInputs = inputs;
+      _selectedRow = row;
+    } else {
+      _unselectedInputs = inputs;
+      // The reveal moves over the unselected glyphs without changing them.
+      // Keep their paint commands beneath the changing clip.
+      _unselectedRow = RepaintBoundary(child: row);
+    }
+    return selected ? _selectedRow! : _unselectedRow!;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final hasHighlight = highlightFrac != null &&
-        highlightWidth != null &&
-        highlightHeight != null;
+    final layout = widget.layout;
+    final highlightFrac = widget.highlightFrac;
+    final highlightWidth = widget.highlightWidth;
+    final highlightHeight = widget.highlightHeight;
+    final pillRect = highlightFrac != null &&
+            highlightWidth != null &&
+            highlightHeight != null
+        ? Rect.fromCenter(
+            center: Offset(
+              layout.padding +
+                  layout.pillOffset(highlightFrac) +
+                  layout.pillWidth / 2,
+              layout.height / 2,
+            ),
+            width: highlightWidth,
+            height: highlightHeight,
+          )
+        : null;
 
     final Widget innerStack = SizedBox(
       width: layout.width,
@@ -115,59 +207,35 @@ class LiquidGlassAnimatedBottomNavBarShell extends StatelessWidget {
           // When highlight IS supplied we clip it to "outside
           // the pill" so the pill window can reveal the
           // selected layer behind it.
-          if (hasHighlight)
+          if (pillRect != null)
             Positioned.fill(
               child: IgnorePointer(
                 child: ClipPath(
                   clipper: NavBarOutsidePillClipper(
-                    pillRect: _pillRect(),
-                    pillRadius: highlightHeight! / 2,
+                    pillRect: pillRect,
+                    pillRadius: pillRect.height / 2,
                   ),
-                  child: NavBarIconRow(
-                    items: items,
-                    layout: layout,
-                    itemStyle: itemStyle,
-                    forceUnselected: true,
-                    adaptive: adaptive,
-                  ),
+                  child: _clippedIcons(selected: false),
                 ),
               ),
             )
           else
             Positioned.fill(
-              child: IgnorePointer(
-                child: NavBarIconRow(
-                  items: items,
-                  layout: layout,
-                  itemStyle: itemStyle,
-                  selectedIndex: selectedIndex,
-                  adaptive: adaptive,
-                ),
-              ),
+              child: IgnorePointer(child: _singleRowIcons()),
             ),
           // ── Layer 2: selected icons + labels ──────────────
           // Only painted when a highlight is active. Clipped
           // to the pill rect so each icon "fills in" behind
           // the moving glass.
-          if (hasHighlight)
+          if (pillRect != null)
             Positioned.fill(
               child: IgnorePointer(
                 child: ClipPath(
                   clipper: NavBarInsidePillClipper(
-                    pillRect: _pillRect(),
-                    pillRadius: highlightHeight! / 2,
+                    pillRect: pillRect,
+                    pillRadius: pillRect.height / 2,
                   ),
-                  child: NavBarIconRow(
-                    items: items,
-                    layout: layout,
-                    itemStyle: itemStyle,
-                    forceSelected: true,
-                    adaptive: adaptive,
-                    // Only what the pill covers is visible in this
-                    // layer, so it is under glass exactly as much as
-                    // the pill still IS glass.
-                    selectedUnderGlass: underGlass,
-                  ),
+                  child: _clippedIcons(selected: true),
                 ),
               ),
             ),
@@ -178,13 +246,14 @@ class LiquidGlassAnimatedBottomNavBarShell extends StatelessWidget {
       ),
     );
 
-    final double effBottom = bottom ?? layout.bottomMargin;
+    final double effBottom = widget.bottom ?? layout.bottomMargin;
+    final left = widget.left;
     if (left != null) {
       // Absolute bottom-left placement (honors a custom bar position).
       return Align(
         alignment: Alignment.bottomLeft,
         child: Padding(
-          padding: EdgeInsets.only(left: left!, bottom: effBottom),
+          padding: EdgeInsets.only(left: left, bottom: effBottom),
           child: innerStack,
         ),
       );
@@ -195,24 +264,6 @@ class LiquidGlassAnimatedBottomNavBarShell extends StatelessWidget {
         padding: EdgeInsets.only(bottom: effBottom),
         child: innerStack,
       ),
-    );
-  }
-
-  /// The pill's rectangle in the shell's local coordinate space
-  /// (origin at the shell's top-left, `layout.width × layout.height`).
-  Rect _pillRect() {
-    final pillW = highlightWidth!;
-    final pillH = highlightHeight!;
-    // Centre of the pill at the fractional index, in local space.
-    final cellCenterX = layout.padding +
-        layout.pillOffset(highlightFrac!) +
-        layout.pillWidth / 2;
-    // Bar's vertical center inside the local box.
-    final cellCenterY = layout.height / 2;
-    return Rect.fromCenter(
-      center: Offset(cellCenterX, cellCenterY),
-      width: pillW,
-      height: pillH,
     );
   }
 }

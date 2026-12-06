@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mesting_music/features/music_platform/data/platform_category_search.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
@@ -54,6 +56,97 @@ class _Music extends NeteaseMusicRepository {
 }
 
 void main() {
+  test(
+    'profile honours Android tabs, cover and verified content counts',
+    () async {
+      final paths = <String>[];
+      Map<String, Object?> reply = {
+        'code': 200,
+        '/api/personal/home/page/tabs': {
+          'code': 200,
+          'data': {
+            'tabs': [
+              {'tabName': 'main'},
+              {
+                'tabName': 'voice',
+                'tabInfo': {'title': '声音'},
+              },
+              {
+                'tabName': 'event',
+                'tabInfo': {
+                  'title': '笔记',
+                  'subTitle': {'count': 0},
+                },
+              },
+            ],
+          },
+        },
+        '/api/user/page/pretend/info': {
+          'data': {
+            'backgroundValue': {
+              'singlePicValue': 'https://example.test/header.webp',
+            },
+          },
+        },
+      };
+      final client = MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response.bytes(utf8.encode(jsonEncode(reply)), 200);
+      });
+      addTearDown(client.close);
+      final repository = NeteaseUserRepository(
+        NeteaseMusicRepository(NeteaseApi(client)),
+      );
+      final presentation = await repository.profilePresentation('42');
+      expect(presentation.background, 'https://example.test/header.webp');
+      expect(presentation.sections, {
+        NeteaseProfileSection.music: null,
+        NeteaseProfileSection.notes: 0,
+      });
+
+      reply = {'code': 200, 'count': 0};
+      expect(await repository.publicPodcasts('42'), isEmpty);
+      reply = {
+        'code': 200,
+        'djRadios': [
+          {'id': 42, 'name': '公开节目'},
+        ],
+      };
+      expect((await repository.publicPodcasts('42')).single.name, '公开节目');
+      reply = {
+        'code': 200,
+        'data': {'totalCount': 0},
+      };
+      expect(await repository.publicNotes('42'), isEmpty);
+      reply = {
+        'code': 200,
+        'data': {
+          'mlogs': [
+            {
+              'resource': {
+                'mlogBaseData': {'text': '公开笔记'},
+              },
+            },
+          ],
+        },
+      };
+      expect(await repository.publicNotes('42'), ['公开笔记']);
+      reply = {'code': 200, 'data': {}};
+      await expectLater(repository.publicNotes('42'), throwsException);
+      reply = {'code': 500};
+      await expectLater(repository.publicPodcasts('42'), throwsException);
+      expect(paths.first, endsWith('/batch'));
+      expect(
+        paths.where((p) => p.endsWith('/djradio/get/byuser/v1')),
+        hasLength(3),
+      );
+      expect(
+        paths.where((p) => p.endsWith('/mlog/mymlog/get/v1')),
+        hasLength(3),
+      );
+    },
+  );
+
   test(
     'user category sends type 1002, keeps upstream IDs and paginates by 30',
     () async {

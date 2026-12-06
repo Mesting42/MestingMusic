@@ -201,7 +201,8 @@ uniform vec4 u_imageRegion;
 // The baked field (metaball_geometry.frag): x = distance range px, 0 = none,
 // y = 1 when one tint covers every member, zw = texture size px.
 uniform vec4 u_geom;
-// xy = the bake's origin in fragment px; z = which texture a bake pass writes;
+// xy = the bake's origin in fragment px; z = bake output texture index, or
+// a shared-optics flag for the unbaked draw pass;
 // w = the glass's opacity, which every glass output is multiplied by.
 uniform vec4 u_geomB;
 uniform sampler2D u_geomDist;    // raw field (16 bits), gradient
@@ -729,7 +730,7 @@ float accumulateMerged(vec2 p, vec4 lens, vec4 meta, vec4 tint,
                        inout float smoothSdf, inout float hardSdf,
                        inout vec3 anchorAcc, inout float anchorW,
                        inout vec4 tintAcc, inout float opacityAcc,
-                       inout vec2 gradAcc, inout vec2 bendAcc) {
+                       inout vec2 gradAcc, inout vec2 bendAcc, bool sharedOptics) {
     if (lens.z <= 0.0) return 1.0;
 
     // The one raw SDF for this lens — shared by all three accumulators.
@@ -738,13 +739,15 @@ float accumulateMerged(vec2 p, vec4 lens, vec4 meta, vec4 tint,
     // Hard union (== fieldHard's min).
     hardSdf = min(hardSdf, base);
 
-    // Anchor weight (== accumulateAnchor).
-    float w = exp(-max(base, 0.0) / max(u_smoothness, EPS));
-    anchorAcc += vec3(lens.xy, min(lens.z, lens.w)) * w;
-    anchorW   += w;
-    // Tint on the same weight — see accumulateAnchor.
-    tintAcc   += vec4(tint.rgb * tint.a, tint.a) * w;
-    opacityAcc += meta.w * w;
+    // A shared tint and opacity need no influence weights when there is
+    // no magnification. Distances and the gradient still blend as before.
+    if (!sharedOptics) {
+        float w = exp(-max(base, 0.0) / max(u_smoothness, EPS));
+        anchorAcc += vec3(lens.xy, min(lens.z, lens.w)) * w;
+        anchorW   += w;
+        tintAcc   += vec4(tint.rgb * tint.a, tint.a) * w;
+        opacityAcc += meta.w * w;
+    }
 
     // Smooth union, inlined so the blend weight h is shared with the gradient.
     // h and the value are bit-identical to smoothUnion(smoothSdf, base, k).
@@ -788,6 +791,12 @@ MergedField evaluateMerged(vec2 p) {
         m.bend = (n.dist < 1e8) ? lensCapsuleDir(p, n.lens, n.meta) : vec2(0.0);
         return m;
     }
+    // u_geomB.z selects the output texture when baking, never this path.
+#ifdef METABALL_BAKE
+    const bool sharedOptics = false;
+#else
+    bool sharedOptics = u_geomB.z > 0.5;
+#endif
     m.smoothSdf = 1e9;
     m.hardSdf   = 1e9;
     m.grad      = vec2(0.0);
@@ -802,38 +811,38 @@ MergedField evaluateMerged(vec2 p) {
     for (int k = 0; k < 8; k++) {
         accumulateMerged(p, memberLens(k), memberMeta(k), memberTint(k),
                          m.smoothSdf, m.hardSdf, anchorAcc, anchorW, tintAcc,
-                         opacityAcc, m.grad, m.bend);
+                         opacityAcc, m.grad, m.bend, sharedOptics);
     }
 #else
     m.h03.x = accumulateMerged(p, u_lens0, u_lensMeta0, u_lensTint0, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h03.y = accumulateMerged(p, u_lens1, u_lensMeta1, u_lensTint1, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h03.z = accumulateMerged(p, u_lens2, u_lensMeta2, u_lensTint2, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h03.w = accumulateMerged(p, u_lens3, u_lensMeta3, u_lensTint3, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h47.x = accumulateMerged(p, u_lens4, u_lensMeta4, u_lensTint4, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h47.y = accumulateMerged(p, u_lens5, u_lensMeta5, u_lensTint5, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h47.z = accumulateMerged(p, u_lens6, u_lensMeta6, u_lensTint6, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
     m.h47.w = accumulateMerged(p, u_lens7, u_lensMeta7, u_lensTint7, m.smoothSdf,
                      m.hardSdf, anchorAcc, anchorW, tintAcc, opacityAcc, m.grad,
-                     m.bend);
+                     m.bend, sharedOptics);
 #endif
     m.anchor = (anchorW > EPS) ? anchorAcc.xy / anchorW : p;
     m.depth  = (anchorW > EPS) ? anchorAcc.z / anchorW : 0.0;
-    m.tint   = resolveTint(tintAcc, anchorW);
-    m.opacity = resolveOpacity(opacityAcc, anchorW);
+    m.tint   = sharedOptics ? u_lensTint0 : resolveTint(tintAcc, anchorW);
+    m.opacity = sharedOptics ? u_lensMeta0.w : resolveOpacity(opacityAcc, anchorW);
     return m;
 }
 
@@ -906,7 +915,7 @@ vec3 sampleDispersed(vec2 uv, float shift) {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
     vec2 offset = dispersionOffsetUv(shift, luma, imageSizePx(), max(u_shapeAaPx, 1.0));
     float r = texture(u_texture_input, uv + offset).r;
-    float g = texture(u_texture_input, uv).g;
+    float g = color.g;
     float b = texture(u_texture_input, uv - offset).b;
     return vec3(r, g, b);
 }
@@ -926,7 +935,9 @@ vec3 blurFieldDispersed(vec2 uv, float shift) {
     float n = clamp(floor(8.0 + 0.35 * sigma * sigma), 8.0, float(BLUR_MAX_TAPS));
     vec2 p = FlutterFragCoord().xy;
     float spin = 6.2831853 * blurNoise(p);
+    highp vec2 direction = vec2(cos(spin), sin(spin));
     float jitter = blurNoise(p + vec2(23.0, 61.0));
+    float radialStep = 0.98889 / n;
     // Each tap splits by the centre's luma, so the fringe blurs with the frost.
     bool split = shift >= DISPERSION_MIN_LOGICAL_PX;
     vec2 off = vec2(0.0);
@@ -939,16 +950,18 @@ vec3 blurFieldDispersed(vec2 uv, float shift) {
     for (int k = 0; k < BLUR_MAX_TAPS; k++) {
         if (float(k) >= n) break;
         // Radius by the 2D Gaussian's inverse CDF, cut at 3 sigma (98.9%).
-        float u = (float(k) + jitter) / n * 0.98889;
+        float u = (float(k) + jitter) * radialStep;
         float r = sigma * sqrt(-2.0 * log(1.0 - u));
-        float a = float(k) * 2.39996323 + spin;
-        vec2 t = clamp(uv + vec2(cos(a), sin(a)) * r * pxToUv,
+        vec2 t = clamp(uv + direction * r * pxToUv,
                        vec2(0.001), vec2(0.999));
-        sum += split
-            ? vec3(texture(u_texture_input, t + off).r,
-                   texture(u_texture_input, t).g,
-                   texture(u_texture_input, t - off).b)
-            : texture(u_texture_input, t).rgb;
+        // Share the centre fetch between dispersed and ordinary frost.
+        vec3 tap = texture(u_texture_input, t).rgb;
+        if (split) {
+            tap.r = texture(u_texture_input, t + off).r;
+            tap.b = texture(u_texture_input, t - off).b;
+        }
+        sum += tap;
+        direction = glassBlurRotation * direction;
     }
     return sum / n;
 }
@@ -1153,31 +1166,26 @@ void main() {
 
     vec2 magPx = applyLensMagnification(fragPx, anchorPx, u_magnification);
 
-#ifdef LIQUID_GLASS_DESKTOP
-    // Outside the band: the straight magnified sample, no dispersion. One sample and
-    // one border call serve both sides, so each is compiled once.
+    // Both optical branches use the same sampling and rim code. Keeping
+    // one copy reduces the fragment program without changing either path's
+    // refraction coordinates, backdrop samples, or edge treatment.
     vec2 samplePx = magPx;
     float dispersionShift = 0.0;
-    bool drawBase = true;
     if (zoneMask >= 0.5) {
         float zoneT = 1.0 - clamp(distAbsPx / max(zoneLimit, EPS), 0.0, 1.0);
-
-        vec2 refrPx;
-        refrPx = computeRefractedPosition(
+#if METABALL_FUSED_PATH && !defined(LIQUID_GLASS_DESKTOP)
+        if (u_geom.x <= 0.0) bend = mergedBend(fragPx, mf);
+#endif
+        samplePx = computeRefractedPosition(
             magPx, bendNormal(bend, shapeData.normal), shapeData.sdf,
             u_refractionWidthPx, u_refractionIndex,
             REFRACTION_DEPTH_LOGICAL_PX * max(u_shapeAaPx, 1.0), zoneT
         );
-        samplePx = refrPx;
         dispersionShift = u_dispersion * zoneT;
     }
 
     vec3 preTintCol = vec3(0.0);
-    vec4 base = vec4(0.0);
-    if (drawBase) {
-        base = finalSample(samplePx, shapeMask, dispersionShift, lensTint, preTintCol);
-    }
-
+    vec4 base = finalSample(samplePx, shapeMask, dispersionShift, lensTint, preTintCol);
     vec4 borderPremul = getBorder(
         shapeData.orthoDist, shapeData.grad,
         rimTint, u_borderAlpha,
@@ -1191,57 +1199,5 @@ void main() {
     );
 
     frag_color = overlayPremul(base, borderPremul) * glassOpacity;
-#else
-    if (zoneMask < 0.5) {
-        // Outside the distortion band — straight magnified sample + border.
-        vec3 preTintCol = vec3(0.0);
-        vec4 base = finalSample(magPx, shapeMask, 0.0, lensTint, preTintCol);
-
-        vec4 borderPremul = getBorder(
-            shapeData.orthoDist, shapeData.grad,
-            rimTint, u_borderAlpha,
-            preTintCol,
-            u_borderWidth, u_borderSharpness, u_specular, u_specularColor,
-            u_glowThickness, u_glow, u_glowColor,
-            u_specular2, u_specular2Intensity, u_specular2Color,
-            u_lightOpposite.xyz,
-            u_shapeAaPx, u_rimDarkFade,
-            rimWrap
-        );
-
-        frag_color = overlayPremul(base, borderPremul) * glassOpacity;
-        return;
-    }
-
-    float zoneT = 1.0 - clamp(distAbsPx / max(zoneLimit, EPS), 0.0, 1.0);
-#if METABALL_FUSED_PATH
-    if (u_geom.x <= 0.0) bend = mergedBend(fragPx, mf);
-#endif
-
-    vec2 refrPx;
-    refrPx = computeRefractedPosition(
-        magPx, bendNormal(bend, shapeData.normal), shapeData.sdf,
-        u_refractionWidthPx, u_refractionIndex,
-            REFRACTION_DEPTH_LOGICAL_PX * max(u_shapeAaPx, 1.0), zoneT
-    );
-
-    vec3 preTintCol2 = vec3(0.0);
-    float dispersionShift = u_dispersion * zoneT;
-    vec4 base = finalSample(refrPx, shapeMask, dispersionShift, lensTint, preTintCol2);
-
-    vec4 borderPremul = getBorder(
-        shapeData.orthoDist, shapeData.grad,
-        rimTint, u_borderAlpha,
-        preTintCol2,
-        u_borderWidth, u_borderSharpness, u_specular, u_specularColor,
-        u_glowThickness, u_glow, u_glowColor,
-        u_specular2, u_specular2Intensity, u_specular2Color,
-        u_lightOpposite.xyz,
-        u_shapeAaPx, u_rimDarkFade,
-        rimWrap
-    );
-
-    frag_color = overlayPremul(base, borderPremul) * glassOpacity;
-#endif
 }
 #endif

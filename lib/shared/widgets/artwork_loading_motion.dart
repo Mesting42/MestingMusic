@@ -9,13 +9,27 @@ import 'beta_root_tab_viewport.dart';
 /// One idle-only sweep belongs to the scrolling surface. Individual image
 /// slots register their bounds and never allocate their own animation ticker.
 class ArtworkLoadingScope extends StatefulWidget {
-  const ArtworkLoadingScope({required this.child, super.key});
+  const ArtworkLoadingScope({
+    required this.child,
+    this.revealArtwork = false,
+    super.key,
+  });
   final Widget child;
+  final bool revealArtwork;
 
   static bool canReveal(BuildContext context) {
     final host = context.dependOnInheritedWidgetOfExactType<_LoadingHost>();
-    return host?.state.idle ?? true;
+    return host?.state?.idle ?? true;
   }
+
+  static bool revealsArtworkOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_LoadingHost>()
+          ?.revealArtwork ??
+      false;
+
+  /// The outgoing slot travels under the completion sweep as a static base.
+  static Widget staticSlots(Widget child) => _LoadingHost(child: child);
 
   @override
   State<ArtworkLoadingScope> createState() => _ArtworkLoadingScopeState();
@@ -136,6 +150,7 @@ class _ArtworkLoadingScopeState extends State<ArtworkLoadingScope>
     final surface = context.findRenderObject();
     if (surface is! RenderBox || !surface.attached || !surface.hasSize) return;
     for (final slot in _slots) {
+      if (_played && !slot.widget.skeleton) continue;
       final box = slot.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final bounds = MatrixUtils.transformRect(
@@ -156,22 +171,28 @@ class _ArtworkLoadingScopeState extends State<ArtworkLoadingScope>
         child = viewport.parent;
       }
       if (!bounds.overlaps(clip)) continue;
-      final shape = Path()
-        ..addRRect(
-          RRect.fromRectAndRadius(
-            bounds,
-            Radius.circular(
-              slot.widget.radius ??
-                  bounds.shortestSide * (slot.widget.circular ? .5 : .15),
-            ),
-          ),
-        );
-      if (_played && !slot.widget.skeleton) continue;
-      final path = slot.widget.skeleton ? _skeletonPath : _path;
-      path.addPath(
-        Path.combine(PathOperation.intersect, shape, Path()..addRect(clip)),
-        Offset.zero,
+      final shape = RRect.fromRectAndRadius(
+        bounds,
+        Radius.circular(
+          slot.widget.radius ??
+              bounds.shortestSide * (slot.widget.circular ? .5 : .15),
+        ),
       );
+      final path = slot.widget.skeleton ? _skeletonPath : _path;
+      // A fully visible slot already has the exact outline to sweep. Only
+      // partially visible slots need the more expensive path intersection.
+      if (bounds.intersect(clip) == bounds) {
+        path.addRRect(shape);
+      } else {
+        path.addPath(
+          Path.combine(
+            PathOperation.intersect,
+            Path()..addRRect(shape),
+            Path()..addRect(clip),
+          ),
+          Offset.zero,
+        );
+      }
     }
   }
 
@@ -201,6 +222,7 @@ class _ArtworkLoadingScopeState extends State<ArtworkLoadingScope>
   @override
   Widget build(BuildContext context) => _LoadingHost(
     state: this,
+    revealArtwork: widget.revealArtwork,
     child: NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: Stack(
@@ -225,10 +247,16 @@ class _ArtworkLoadingScopeState extends State<ArtworkLoadingScope>
 }
 
 class _LoadingHost extends InheritedWidget {
-  const _LoadingHost({required this.state, required super.child});
-  final _ArtworkLoadingScopeState state;
+  const _LoadingHost({
+    this.state,
+    this.revealArtwork = false,
+    required super.child,
+  });
+  final _ArtworkLoadingScopeState? state;
+  final bool revealArtwork;
   @override
-  bool updateShouldNotify(_LoadingHost oldWidget) => state != oldWidget.state;
+  bool updateShouldNotify(_LoadingHost oldWidget) =>
+      state != oldWidget.state || revealArtwork != oldWidget.revealArtwork;
 }
 
 /// An empty slot keeps its exact layout while a surface-level light passes.

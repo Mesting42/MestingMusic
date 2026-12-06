@@ -10,6 +10,7 @@ import '../music_platform/platform_backend_providers.dart';
 import '../music_platform/netease/netease_fallback.dart';
 import '../music_platform/netease/netease_track_sources.dart';
 import '../music_platform/netease/netease_music_repository.dart';
+import 'download_picker_results.dart';
 import 'netease_download_options.dart';
 
 /// Account/credential-scoped URL metadata discovery. Closing the sheet aborts
@@ -46,8 +47,13 @@ final memberDownloadQualitiesProvider = FutureProvider.autoDispose
 /// Members confirm a preselected verified official tier, with an explicit
 /// independent source override. Nonmembers retain the pre-existing sheet.
 class MemberDownloadQualitySheet extends ConsumerStatefulWidget {
-  const MemberDownloadQualitySheet({required this.tracks, super.key});
+  const MemberDownloadQualitySheet({
+    required this.tracks,
+    this.accountScope,
+    super.key,
+  });
   final List<Track> tracks;
+  final Object? accountScope;
   @override
   ConsumerState<MemberDownloadQualitySheet> createState() =>
       _MemberDownloadQualitySheetState();
@@ -55,9 +61,23 @@ class MemberDownloadQualitySheet extends ConsumerStatefulWidget {
 
 class _MemberDownloadQualitySheetState
     extends ConsumerState<MemberDownloadQualitySheet> {
-  late Future<Set<PlatformAudioQuality>> _options = _load();
+  late final _cache = ref.read(downloadPickerResultsProvider);
+  late final _key = downloadPickerKey(
+    widget.tracks,
+    widget.accountScope ?? ref.read(platformAccountProvider).value,
+    official: true,
+  );
+  Set<PlatformAudioQuality>? _initialOptions;
+  late Future<Set<PlatformAudioQuality>> _options;
   NeteaseTrackSource _source = NeteaseTrackSource.official;
   PlatformAudioQuality? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    final cached = _initialOptions = _cache.read(_key);
+    _options = cached == null ? _load() : Future.value(cached);
+  }
 
   Future<Set<PlatformAudioQuality>> _load() async {
     Set<PlatformAudioQuality>? common;
@@ -76,7 +96,10 @@ class _MemberDownloadQualitySheetState
         subscription.close();
       }
     }
-    return common ?? {};
+    final result = Set<PlatformAudioQuality>.unmodifiable(common ?? {});
+    // A transient official-probe failure may also produce an empty result.
+    if (mounted && result.isNotEmpty) _cache.write(_key, result);
+    return result;
   }
 
   Future<void> _chooseSource() async {
@@ -128,11 +151,15 @@ class _MemberDownloadQualitySheetState
   Widget build(
     BuildContext context,
   ) => FutureBuilder<Set<PlatformAudioQuality>>(
+    key: ObjectKey(_options),
     future: _options,
+    initialData: _initialOptions,
     builder: (context, snapshot) {
       final official = _source == NeteaseTrackSource.official;
       final loading =
-          official && snapshot.connectionState != ConnectionState.done;
+          official &&
+          !snapshot.hasData &&
+          snapshot.connectionState != ConnectionState.done;
       final choices = official
           ? snapshot.data ?? <PlatformAudioQuality>{}
           : PlatformAudioQuality.values.take(4).toSet();
@@ -195,6 +222,8 @@ class _MemberDownloadQualitySheetState
                                   );
                                 }
                                 setState(() {
+                                  _cache.remove(_key);
+                                  _initialOptions = null;
                                   _selected = null;
                                   _options = _load();
                                 });

@@ -8,6 +8,8 @@ import '../../../shared/utils/media_uri.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/artwork_viewport_work.dart';
 import '../../library/library_providers.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
+import '../data/cloud_library_repository.dart';
 import '../data/platform_library_repository.dart';
 
 /// Playlist artwork keeps its own identity through metadata changes. Repair
@@ -27,12 +29,18 @@ class PlaylistArtwork extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryRepositoryProvider);
     final repository = library is PlatformLibraryRepository ? library : null;
-    return _PlaylistFrame(
-      key: ValueKey((playlist.ownerId, playlist.id, repository)),
-      playlist: playlist,
-      repository: repository,
-      width: width,
-      height: height,
+    return PlaylistPlayCountOverlay(
+      count: library is CloudLibraryRepository
+          ? library.publicPlaylistPlayCount(playlist.id)
+          : null,
+      compact: width < 88,
+      child: _PlaylistFrame(
+        key: ValueKey((playlist.ownerId, playlist.id, repository)),
+        playlist: playlist,
+        repository: repository,
+        width: width,
+        height: height,
+      ),
     );
   }
 }

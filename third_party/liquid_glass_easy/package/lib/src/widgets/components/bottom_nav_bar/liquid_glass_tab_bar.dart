@@ -289,7 +289,8 @@ class LiquidGlassTabBar extends StatelessWidget {
   /// explicit outer slot on both renderers; pass [outerNeedsRealtime]
   /// while it is showing. [bottomInset] is the safe-area bottom inset.
   /// [batch] is off by default: every lens in both views takes a read of
-  /// its own.
+  /// its own. [singleRowDuringLite] preserves the pill's motion and its
+  /// gesture layer while drawing one row of glyphs when both surfaces are Lite.
   Widget buildGlassPillBar({
     required Widget body,
     Widget? chromeChild,
@@ -301,6 +302,8 @@ class LiquidGlassTabBar extends StatelessWidget {
     bool? useImpellerBackdrop,
     bool batch = false,
     LiquidGlassBatchMode? batchMode,
+    bool capsuleShaderBlur = false,
+    bool singleRowDuringLite = false,
     int? foregroundBatchId,
     bool realTimeCapture = true,
     bool outerNeedsRealtime = false,
@@ -321,6 +324,8 @@ class LiquidGlassTabBar extends StatelessWidget {
       useImpellerBackdrop: useImpellerBackdrop,
       batch: batch,
       batchMode: batchMode,
+      capsuleShaderBlur: capsuleShaderBlur,
+      singleRowDuringLite: singleRowDuringLite,
       foregroundBatchId: foregroundBatchId,
       realTimeCapture: realTimeCapture,
       outerNeedsRealtime: outerNeedsRealtime,
@@ -346,6 +351,8 @@ class LiquidGlassTabBar extends StatelessWidget {
     bool? useImpellerBackdrop,
     bool batch = false,
     LiquidGlassBatchMode? batchMode,
+    bool capsuleShaderBlur = false,
+    bool singleRowDuringLite = false,
     int? foregroundBatchId,
     bool realTimeCapture = true,
     bool outerNeedsRealtime = false,
@@ -383,6 +390,7 @@ class LiquidGlassTabBar extends StatelessWidget {
         barPosition: resolveBarPosition(bottomInset: bottomInset),
         itemStyle: itemStyle,
         showSelectionPill: pillStyle.show,
+        singleRowDuringLite: singleRowDuringLite,
         outerNeedsRealtime: outerNeedsRealtime,
         chromeChild: chromeChild,
         outerChild: outerChild,
@@ -396,6 +404,7 @@ class LiquidGlassTabBar extends StatelessWidget {
         barLiteGlass: barStyle.liteGlass,
         barSwell: swell,
         capsuleJoinsBatch: joinBatch,
+        capsuleShaderBlur: capsuleShaderBlur,
         // The bar capsule's contact shadow rides its style's appearance —
         // the same place every lens carries one.
         barShadow: barStyle.appearance.shadow,

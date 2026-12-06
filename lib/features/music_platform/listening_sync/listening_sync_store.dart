@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../shared/models/track.dart';
+import '../netease/netease_listening_source.dart';
 import 'listening_sync_models.dart';
 import 'kugou_playback_trace.dart';
 
@@ -12,6 +13,147 @@ import 'kugou_playback_trace.dart';
 class ListeningSyncStore {
   ListeningSyncStore(this.database);
   final AppDatabase database;
+  final Map<String, Future<void>> _historyOperations = {};
+  final Map<String, Future<void>> _neteaseWrites = {};
+  final Map<String, Future<void>> _neteaseNetwork = {};
+
+  /// History uploads and user deletion share one account lane. A deletion
+  /// waits for any already dispatched upload before its own op=0 request.
+  Future<T> serializeHistory<T>(String owner, Future<T> Function() operation) =>
+      _serialize(_historyOperations, owner, operation);
+
+  /// Account-scoped lanes survive a reporter replacement, such as a token
+  /// refresh. A slow upload cannot hold the lane used to save playback.
+  Future<void> serializeNeteaseWrite(
+    String owner,
+    Future<void> Function() op,
+  ) => _serialize(_neteaseWrites, owner, op);
+
+  Future<void> serializeNeteaseNetwork(
+    String owner,
+    Future<void> Function() op,
+  ) => _serialize(_neteaseNetwork, owner, op);
+
+  Future<T> _serialize<T>(
+    Map<String, Future<void>> operations,
+    String owner,
+    Future<T> Function() operation,
+  ) {
+    final previous = operations[owner] ?? Future<void>.value();
+    final result = previous.then((_) => operation());
+    final tail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    operations[owner] = tail;
+    tail.then((_) {
+      if (identical(operations[owner], tail)) {
+        operations.remove(owner);
+      }
+    }).ignore();
+    return result;
+  }
+
+  /// Save the user's deletion intent before waiting for a live upload. These
+  /// control rows survive restart and also cover segments closed afterwards.
+  /// The callback performs the single authenticated cloud mutation.
+  Future<T> deleteKugouHistory<T>(
+    String owner,
+    String recordingId, {
+    required Future<T> Function() delete,
+    required DateTime now,
+    String trackId = '',
+  }) async {
+    if (!RegExp(r'^kugou:[1-9]\d*$').hasMatch(owner) ||
+        !RegExp(r'^[1-9]\d*$').hasMatch(recordingId)) {
+      throw ArgumentError('Invalid Kugou history deletion identity');
+    }
+    await database.transaction(() async {
+      final keys = [
+        'history-delete:recording:$recordingId',
+        if (RegExp(r'^kugou_[a-fA-F0-9]{32}$').hasMatch(trackId))
+          'history-delete:track:${trackId.toLowerCase()}',
+      ];
+      for (final key in keys) {
+        final old = await entry(owner, key);
+        final payload = {
+          'recordingId': recordingId,
+          'trackId': trackId.toLowerCase(),
+          'deletedThroughMs': now.millisecondsSinceEpoch,
+        };
+        if (old == null) {
+          await put(
+            owner: owner,
+            id: key,
+            kind: 'history_delete_control',
+            payload: payload,
+            now: now,
+            state: ListeningSyncState.verified,
+          );
+        } else if (old.number('deletedThroughMs') <
+            now.millisecondsSinceEpoch) {
+          await change(old, old.state, now, payload: payload);
+        }
+      }
+      for (final row in await entries(
+        owner,
+        kinds: {'history'},
+        states: {ListeningSyncState.queued},
+      )) {
+        await suppressDeletedHistory(row, now);
+      }
+    });
+    return serializeHistory(owner, delete);
+  }
+
+  Future<bool> _historyDeleted(ListeningSyncEntry row) async {
+    final recordingId = row.text('recordingId');
+    final keys = [
+      if (recordingId.isNotEmpty)
+        'history-delete:recording:$recordingId'
+      else if (row.text('trackId').isNotEmpty)
+        'history-delete:track:${row.text('trackId').toLowerCase()}',
+    ];
+    final startedMs = row.number('startedAtMs') > 0
+        ? row.number('startedAtMs')
+        : row.number('time') * 1000;
+    for (final key in keys) {
+      final deletion = await entry(row.ownerId, key);
+      if (deletion != null &&
+          startedMs <= deletion.number('deletedThroughMs')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Metadata resolution can finish after the delete intent was saved, so
+  /// callers check both before and after that await and atomically at claim.
+  Future<bool> suppressDeletedHistory(
+    ListeningSyncEntry row,
+    DateTime now,
+  ) async {
+    if (!await _historyDeleted(row)) return false;
+    await change(
+      row,
+      ListeningSyncState.interrupted,
+      now,
+      expected: ListeningSyncState.queued,
+      payload: {...row.payload, 'result': 'user_deleted_history'},
+    );
+    return true;
+  }
+
+  Future<bool> claimHistory(ListeningSyncEntry row, DateTime now) =>
+      database.transaction(() async {
+        if (await suppressDeletedHistory(row, now)) return false;
+        return change(
+          row,
+          ListeningSyncState.dispatched,
+          now,
+          expected: ListeningSyncState.queued,
+        );
+      });
 
   ListeningSyncEntry _decode(PlatformListeningOutbox row) => ListeningSyncEntry(
     ownerId: row.ownerId,
@@ -35,11 +177,15 @@ class ListeningSyncStore {
     String owner, {
     Set<String>? kinds,
     Set<ListeningSyncState>? states,
+    DateTime? createdSince,
   }) async {
     final query = _query(owner);
     if (kinds != null) query.where((r) => r.kind.isIn(kinds));
     if (states != null) {
       query.where((r) => r.state.isIn(states.map((s) => s.name)));
+    }
+    if (createdSince != null) {
+      query.where((r) => r.createdAt.isBiggerOrEqualValue(createdSince));
     }
     return (await query.get()).map(_decode).toList();
   }
@@ -74,13 +220,15 @@ class ListeningSyncStore {
       .customSelect(
         "WITH facts AS (SELECT kind, state, payload, "
         "COALESCE(CAST(json_extract(payload, '\$.protocolVersion') AS TEXT) = '3', 0) AS native, "
-        "COALESCE(json_extract(payload, '\$.cloudConfirmed') = 1, 0) AS confirmed, "
+        "COALESCE(json_type(payload, '\$.recentPlayTimeMs') = 'integer' "
+        "AND json_extract(payload, '\$.recentPlayTimeMs') > 0, 0) AS confirmed, "
         "json_extract(payload, '\$.audioOrigin.adapter') AS adapter, "
         "CAST(json_extract(payload, '\$.audioOrigin.recordingId') AS TEXT) AS recording, "
         "CAST(json_extract(payload, '\$.id') AS TEXT) AS song, "
         "CAST(COALESCE(json_extract(payload, '\$.heardMs'), 0) AS INTEGER) / 1000 AS seconds "
         "FROM platform_listening_outboxes WHERE owner_id = ? "
-        "AND kind IN ('netease-startplay','netease-scrobble')) "
+        "AND kind IN ('$neteaseStartKind','$neteaseDurationKind',"
+        "'$neteaseDesktopStartKind','$neteaseDesktopDurationKind')) "
         "SELECT kind, state, native, confirmed, "
         "COALESCE(adapter = '网易云官方' AND recording = 'netease_' || song "
         "AND song GLOB '[1-9]*' AND song NOT GLOB '*[^0-9]*', 0) AS official_origin, "

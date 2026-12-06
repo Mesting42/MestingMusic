@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mesting_music/core/database/app_database.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/playlists/presentation/playlist_detail_page.dart';
-import 'package:mesting_music/features/themes/mesting_palette.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/utils/duration_format.dart';
 
@@ -45,15 +45,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('playlist-hero-track-count')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('playlist-section-track-count')),
-      findsOneWidget,
-    );
-    expect(find.text('2 首'), findsNWidgets(2));
+    expect(find.text('2 首歌曲'), findsOneWidget);
+    expect(find.byTooltip('随机播放'), findsOneWidget);
     final visibleText = tester
         .widgetList<Text>(find.byType(Text))
         .map((widget) => widget.data ?? '')
@@ -80,17 +73,22 @@ void main() {
       expect(shape.borderRadius, BorderRadius.circular(22));
     }
 
-    final playAllInk = tester.widget<Ink>(
-      find.byKey(const ValueKey('playlist-hero-action-primary')),
+    final playAll = find.byKey(const ValueKey('playlist-hero-action-primary'));
+    expect(tester.widget<FilledButton>(playAll).onPressed, isNotNull);
+    final countRect = tester.getRect(find.text('2 首歌曲'));
+    final playRect = tester.getRect(playAll);
+    expect(countRect.bottom, lessThan(playRect.top));
+    BetaGlassButton lens(String label) => tester.widget<BetaGlassButton>(
+      find.descendant(
+        of: find.byTooltip(label),
+        matching: find.byType(BetaGlassButton),
+      ),
     );
-    final playAllDecoration = playAllInk.decoration! as BoxDecoration;
-    expect(playAllDecoration.color, MestingPalette.heart);
-    expect(playAllDecoration.borderRadius, BorderRadius.circular(17));
-    expect(
-      playAllDecoration.boxShadow,
-      isNull,
-      reason: '播放全部按钮下方不应残留带直角的装饰阴影背景',
-    );
+    final back = lens('返回');
+    final menu = lens('管理歌单');
+    expect(back.height, menu.height);
+    expect(menu.embeddedInPill, isTrue);
+    expect(find.byTooltip('分享'), findsOneWidget);
   });
 
   testWidgets(
@@ -185,7 +183,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('添加歌曲'));
+    await tester.tap(find.byTooltip('添加歌曲'));
     await tester.pumpAndSettle();
 
     final picker = find.byKey(const ValueKey('favorite-track-picker'));
@@ -253,7 +251,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('添加歌曲'));
+      await tester.tap(find.byTooltip('添加歌曲'));
       await tester.pumpAndSettle();
 
       final picker = find.byKey(const ValueKey('favorite-track-picker'));
@@ -308,7 +306,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('添加歌曲'));
+    await tester.tap(find.byTooltip('添加歌曲'));
     await tester.pumpAndSettle();
 
     expect(find.text('还没有收藏歌曲'), findsOneWidget);

@@ -12,6 +12,7 @@ import '../retained_kugou_scope.dart';
 import 'netease_api.dart';
 import 'netease_features_repository.dart';
 import 'netease_music_repository.dart';
+import 'netease_official_free_listen.dart';
 import 'netease_providers.dart';
 import 'netease_rewards.dart';
 import 'netease_rewards_repository.dart';
@@ -79,6 +80,11 @@ final neteaseRewardClockProvider = Provider<DateTime Function()>(
   (ref) => DateTime.now,
 );
 
+final neteaseOfficialFreeListenLauncherProvider =
+    Provider<Future<NeteaseOfficialFreeListenLaunch> Function(Uri)>(
+      (ref) => openNeteaseOfficialFreeListen,
+    );
+
 class NeteaseRewardState {
   const NeteaseRewardState({
     this.ownerId,
@@ -91,6 +97,7 @@ class NeteaseRewardState {
     this.action,
     this.confirmedAds = 0,
     this.adWaiting = false,
+    this.officialFreeListenStatus,
     this.freeListenStale = false,
     this.message,
   });
@@ -99,6 +106,8 @@ class NeteaseRewardState {
   final NeteaseRewardSnapshot? snapshot;
   final Set<String> localDates;
   final bool sessionLoading, sessionError, loading, autoSignIn, adWaiting;
+  final NeteaseOfficialFreeListenStatus? officialFreeListenStatus;
+  bool get officialFreeListenBusy => officialFreeListenStatus?.busy ?? false;
   final bool freeListenStale;
   final NeteaseRewardAction? action;
   final int confirmedAds;
@@ -117,6 +126,7 @@ class NeteaseRewardState {
     bool clearAction = false,
     int? confirmedAds,
     bool? adWaiting,
+    NeteaseOfficialFreeListenStatus? officialFreeListenStatus,
     bool? freeListenStale,
     String? message,
     bool clearMessage = false,
@@ -131,6 +141,8 @@ class NeteaseRewardState {
     action: clearAction ? null : action ?? this.action,
     confirmedAds: confirmedAds ?? this.confirmedAds,
     adWaiting: adWaiting ?? this.adWaiting,
+    officialFreeListenStatus:
+        officialFreeListenStatus ?? this.officialFreeListenStatus,
     freeListenStale: freeListenStale ?? this.freeListenStale,
     message: clearMessage ? null : message ?? this.message,
   );
@@ -140,6 +152,15 @@ final neteaseRewardsProvider =
     NotifierProvider<NeteaseRewardsController, NeteaseRewardState>(
       NeteaseRewardsController.new,
     );
+
+/// Launch acknowledgement and Android lifecycle events can arrive in either
+/// order. Keep both observations in memory for this one visit.
+class _OfficialFreeListenVisit {
+  bool opened = false;
+  bool leftForeground = false;
+  bool returned = false;
+  Timer? foregroundCheck;
+}
 
 /// Owns reward sequencing, independent of the tab's widget lifetime. Every
 /// asynchronous continuation checks the service identity and retained epoch;
@@ -151,11 +172,13 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
       'netease_rewards.auto_attempt.$owner';
   int _generation = 0, _loadVersion = 0, _epoch = 0, _settingsVersion = 0;
   Completer<void>? _adAbort;
+  _OfficialFreeListenVisit? _officialVisit;
 
   @override
   NeteaseRewardState build() {
     stopAds();
     _adAbort = null;
+    _clearOfficialVisit();
     final ticket = ++_generation;
     _loadVersion++;
     _epoch = ref.watch(retainedNeteaseEpochProvider);
@@ -166,6 +189,7 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
     ref.onDispose(() {
       _generation++;
       stopAds();
+      _clearOfficialVisit();
     });
     // AsyncValue can retain a previous value during recomputation. Never use
     // that cookie jar while the saved login is being replaced or read again.
@@ -181,9 +205,7 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
     // Foreground restoration and a low-frequency day-boundary timer cover a
     // kept-alive session without a polling loop or a background reward service.
     final observer = AppLifecycleListener(
-      onResume: () {
-        if (_valid(ticket, service)) unawaited(resume());
-      },
+      onStateChange: (lifecycle) => _onLifecycle(lifecycle, ticket, service),
     );
     Timer? midnight;
     void scheduleDayBoundary() {
@@ -235,7 +257,11 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
 
   Future<void> resume() async {
     final service = _service;
-    if (service == null || state.action != null) return;
+    if (service == null ||
+        state.action != null ||
+        state.officialFreeListenBusy) {
+      return;
+    }
     final ticket = _generation;
     await refresh();
     if (!_valid(ticket, service) || !state.autoSignIn) return;
@@ -390,7 +416,7 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
         message: '流畅度诊断期间暂停签到与奖励领取',
       );
     }
-    if (state.action != null) {
+    if (state.action != null || state.officialFreeListenBusy) {
       return const NeteaseRewardResult(success: false, message: '当前操作尚未完成，请稍候');
     }
     final ticket = _generation;
@@ -497,11 +523,151 @@ class NeteaseRewardsController extends Notifier<NeteaseRewardState> {
     return result;
   });
 
+  Future<void> openOfficialFreeListen({
+    required bool Function() stillOnPage,
+  }) async {
+    final service = _service;
+    if (service == null ||
+        state.action != null ||
+        state.officialFreeListenBusy ||
+        state.loading ||
+        ref.read(diagnosticActivityProvider) ||
+        !stillOnPage()) {
+      return;
+    }
+    final ticket = _generation;
+    final clock = ref.read(neteaseRewardClockProvider);
+    final day = rewardDateKey(clock());
+    state = state.copyWith(
+      officialFreeListenStatus: NeteaseOfficialFreeListenStatus.opening,
+    );
+
+    final Uri? entry;
+    try {
+      entry = await service.readOfficialFreeListenEntry();
+    } on Object {
+      if (_valid(ticket, service)) {
+        state = state.copyWith(
+          officialFreeListenStatus:
+              NeteaseOfficialFreeListenStatus.entryReadFailed,
+        );
+      }
+      return;
+    }
+    if (!_valid(ticket, service)) return;
+    if (!stillOnPage() ||
+        rewardDateKey(clock()) != day ||
+        ref.read(diagnosticActivityProvider)) {
+      state = state.copyWith(
+        officialFreeListenStatus: NeteaseOfficialFreeListenStatus.interrupted,
+      );
+      return;
+    }
+    if (entry == null) {
+      state = state.copyWith(
+        officialFreeListenStatus: NeteaseOfficialFreeListenStatus.entryMissing,
+      );
+      return;
+    }
+
+    final visit = _OfficialFreeListenVisit();
+    _officialVisit = visit;
+    NeteaseOfficialFreeListenLaunch launched;
+    try {
+      launched = await ref.read(neteaseOfficialFreeListenLauncherProvider)(
+        entry,
+      );
+    } on Object {
+      launched = NeteaseOfficialFreeListenLaunch.unavailable;
+    }
+    if (!_valid(ticket, service)) return;
+    if (launched != NeteaseOfficialFreeListenLaunch.opened) {
+      _clearOfficialVisit();
+      state = state.copyWith(
+        officialFreeListenStatus:
+            launched == NeteaseOfficialFreeListenLaunch.notInstalled
+            ? NeteaseOfficialFreeListenStatus.notInstalled
+            : NeteaseOfficialFreeListenStatus.launchFailed,
+      );
+      return;
+    }
+
+    visit.opened = true;
+    state = state.copyWith(
+      officialFreeListenStatus:
+          NeteaseOfficialFreeListenStatus.waitingForReturn,
+    );
+    if (visit.returned) {
+      await _refreshAfterOfficialVisit(ticket, service);
+    } else if (!visit.leftForeground) {
+      // A split-screen launch can leave Mesting in the foreground. Release
+      // the button after one balance read if no pause arrives.
+      visit.foregroundCheck = Timer(const Duration(seconds: 2), () {
+        if (identical(_officialVisit, visit) && !visit.leftForeground) {
+          unawaited(_refreshAfterOfficialVisit(ticket, service));
+        }
+      });
+    }
+  }
+
+  void _onLifecycle(
+    AppLifecycleState lifecycle,
+    int ticket,
+    NeteaseRewardService service,
+  ) {
+    if (!_valid(ticket, service)) return;
+    final visit = _officialVisit;
+    if (visit == null) {
+      if (lifecycle == AppLifecycleState.resumed) unawaited(resume());
+      return;
+    }
+    if (lifecycle == AppLifecycleState.resumed) {
+      if (!visit.leftForeground) return;
+      visit.returned = true;
+      if (visit.opened) unawaited(_refreshAfterOfficialVisit(ticket, service));
+    } else {
+      visit.leftForeground = true;
+      visit.returned = false;
+      visit.foregroundCheck?.cancel();
+    }
+  }
+
+  void _clearOfficialVisit() {
+    _officialVisit?.foregroundCheck?.cancel();
+    _officialVisit = null;
+  }
+
+  Future<void> _refreshAfterOfficialVisit(
+    int ticket,
+    NeteaseRewardService service,
+  ) async {
+    if (!_valid(ticket, service) || _officialVisit?.opened != true) return;
+    _clearOfficialVisit();
+    state = state.copyWith(
+      officialFreeListenStatus: NeteaseOfficialFreeListenStatus.refreshing,
+    );
+    // Android's return signal says nothing about the ad. Only read account
+    // state here, even when automatic daily sign-in is enabled.
+    await refresh();
+    if (!_valid(ticket, service)) return;
+    final freshBalance =
+        !state.freeListenStale &&
+        state.snapshot?.freeListen?.remainingSeconds != null;
+    state = state.copyWith(
+      officialFreeListenStatus: freshBalance
+          ? NeteaseOfficialFreeListenStatus.refreshed
+          : NeteaseOfficialFreeListenStatus.refreshFailed,
+    );
+  }
+
   void stopAds() {
     final abort = _adAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
   }
 
+  /// Retained for historic protocol regression coverage. The free-listening
+  /// entry in the app uses [openOfficialFreeListen].
+  @visibleForTesting
   Future<NeteaseRewardResult> ads() => _run(NeteaseRewardAction.ad, (
     service,
     ticket,

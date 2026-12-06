@@ -15,6 +15,7 @@ import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/history/listening_history_providers.dart';
 import 'package:mesting_music/features/music_platform/data/embedded_music_server.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
+import 'package:mesting_music/features/music_platform/data/platform_explore.dart';
 import 'package:mesting_music/features/music_platform/discovery_startup_cache.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
@@ -22,7 +23,10 @@ import 'package:mesting_music/features/music_platform/netease/netease_api.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_providers.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_session.dart';
 import 'package:mesting_music/features/music_platform/platform_catalog_providers.dart';
+import 'package:mesting_music/features/music_platform/platform_explore_providers.dart';
+import 'package:mesting_music/features/music_platform/presentation/platform_home_visit.dart';
 import 'package:mesting_music/shared/media/artwork_refresh_coordinator.dart';
+import 'package:mesting_music/shared/models/track.dart';
 
 const _netease = NeteaseSession(
   userId: '7',
@@ -48,6 +52,48 @@ class _Server implements MusicServer {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Kugou home handoff can finish before the favorite library is ready',
+    () async {
+      final blockedFavorites = Completer<List<Track>>();
+      final favoriteStarted = Completer<void>();
+      final rank = platformExploreProvider(PlatformExploreKind.rank);
+      final container = ProviderContainer(
+        overrides: [
+          platformAccountProvider.overrideWith(_KgAccount.new),
+          rank.overrideWith((_) async => []),
+          platformFeaturedProvider.overrideWith((_) async => []),
+          platformDailyProvider.overrideWith((_) async => []),
+          recentPlaybackProvider.overrideWith((_) => Stream.value([])),
+          favoriteTracksProvider.overrideWith((_) {
+            if (!favoriteStarted.isCompleted) favoriteStarted.complete();
+            return Stream.fromFuture(blockedFavorites.future);
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final prepare = container.read(platformHomePreparationProvider)(
+        container,
+      );
+      try {
+        final lease = await prepare.timeout(const Duration(seconds: 1));
+        expect(container.read(platformDailyProvider).hasValue, isTrue);
+        expect(favoriteStarted.isCompleted, isFalse);
+
+        final afterEntrance = <void Function()>[];
+        lease.resume(schedule: afterEntrance.add);
+        expect(favoriteStarted.isCompleted, isFalse);
+        for (final work in afterEntrance) {
+          work();
+        }
+        await favoriteStarted.future.timeout(const Duration(seconds: 1));
+      } finally {
+        blockedFavorites.complete(const []);
+        (await prepare).dispose();
+      }
+    },
+  );
+
   test(
     'successful edits retain discovery across restart while invalidating the edited library',
     () async {

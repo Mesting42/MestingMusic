@@ -24,6 +24,8 @@ class BrowseCacheRoutes {
         '/everyday/recommend',
         '/home/discover',
         '/top/playlist',
+        '/playlist/catlist',
+        '/dj/toplist',
         '/rank/list',
         '/theme/playlist',
         '/scene/lists',

@@ -9,6 +9,7 @@ import java.util.Map;
  * Native work is synchronous and bounded; close returns only after earlier
  * admitted operations have released their pinned duplicates. */
 final class RingRtcReceiveBuffer {
+  enum Operation { TUNE, READ, TUNE_LARGE }
   private static final boolean nativeAvailable;
   static {
     boolean loaded=false;
@@ -28,11 +29,12 @@ final class RingRtcReceiveBuffer {
   private static Map<String,Object> status(String code) {
     Map<String,Object> row=new HashMap<>();row.put("code",code);return row;
   }
-  Map<String,Object> tune(String owner,List<?> bindings,long expiresAt) {
+  Map<String,Object> observe(String owner,List<?> bindings,long expiresAt,Operation operation) {
     if(!attached || !valid(owner) || !owners.contains(owner))return status("closed");
     long remaining=expiresAt-System.currentTimeMillis();
     if(remaining<=0 || remaining>250)return status("expired");
-    if(bindings==null || bindings.isEmpty() || bindings.size()>8)return status("invalid");
+    if(bindings==null || bindings.isEmpty() || bindings.size()>8 ||
+        (operation==Operation.READ && bindings.size()!=1))return status("invalid");
     String[] addresses=new String[bindings.size()];int[] ports=new int[bindings.size()];
     for(int i=0;i<bindings.size();++i) {
       if(!(bindings.get(i) instanceof Map))return status("invalid");
@@ -45,7 +47,13 @@ final class RingRtcReceiveBuffer {
       addresses[i]=(String)address;ports[i]=(int)number;
     }
     final int[] values;
-    try {values=nativeTune(addresses,ports);}
+    try {
+      switch (operation) {
+        case READ: values=nativeRead(addresses,ports); break;
+        case TUNE_LARGE: values=nativeTuneLarge(addresses,ports); break;
+        default: values=nativeTune(addresses,ports);
+      }
+    }
     catch (RuntimeException | LinkageError ignored) {return status("unavailable");}
     if(values==null || values.length!=7)return status("unavailable");
     for(int value:values)if(value<0)return status("unavailable");
@@ -64,4 +72,6 @@ final class RingRtcReceiveBuffer {
     return result;
   }
   private static native int[] nativeTune(String[] addresses,int[] ports);
+  private static native int[] nativeRead(String[] addresses,int[] ports);
+  private static native int[] nativeTuneLarge(String[] addresses,int[] ports);
 }

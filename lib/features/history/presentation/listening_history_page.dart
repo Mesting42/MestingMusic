@@ -100,36 +100,12 @@ class _HistoryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
-        if (DistributionChannel.isBeta)
-          BetaGlassBackButton(
-            key: const ValueKey('listening-history-back'),
-            onPressed: onBack,
-          )
-        else
-          InkWell(
-            key: const ValueKey('listening-history-back'),
-            onTap: onBack,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                color: dark
-                    ? const Color(0xE71C1722)
-                    : Colors.white.withValues(alpha: .76),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: dark
-                      ? Colors.white.withValues(alpha: .14)
-                      : const Color(0x26596784),
-                ),
-              ),
-              child: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-            ),
-          ),
+        BetaGlassBackButton(
+          key: const ValueKey('listening-history-back'),
+          onPressed: onBack,
+        ),
         const SizedBox(width: 14),
         const Expanded(
           child: Column(

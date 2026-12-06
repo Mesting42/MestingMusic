@@ -256,7 +256,7 @@ void main() {
   testWidgets(
     'vinyl pause preserves its angle and resumes while the arm changes state',
     (tester) async {
-      Widget host(bool playing) => MaterialApp(
+      Widget host(bool playing, {bool room = false}) => MaterialApp(
         home: Scaffold(
           body: Center(
             child: SizedBox.square(
@@ -264,6 +264,7 @@ void main() {
               child: ClassicVinylArtwork(
                 track: song(cover: profileFixtureCover),
                 playing: playing,
+                roomRecord: room,
               ),
             ),
           ),
@@ -271,6 +272,15 @@ void main() {
       );
       await tester.pumpWidget(host(true));
       await tester.pump(const Duration(milliseconds: 900));
+      final armBounds = tester.getRect(find.byType(OfficialVinylTonearm));
+      final recordBounds = tester.getRect(find.byType(VinylDisc));
+      await tester.pumpWidget(host(true, room: true));
+      expect(tester.getRect(find.byType(OfficialVinylTonearm)), armBounds);
+      expect(
+        tester.getRect(find.byType(VinylDisc)).width,
+        greaterThan(recordBounds.width),
+      );
+      await tester.pumpWidget(host(true));
       final angle = tester
           .widget<RotationTransition>(
             find.descendant(

@@ -6,14 +6,19 @@ import '../listening_sync/listening_sync_store.dart';
 Future<ListeningSyncEntry?> claimNeteaseNativeLog(
   ListeningSyncStore store,
   ListeningSyncEntry candidate,
-  DateTime now,
-) => store.database.transaction(() async {
+  DateTime now, {
+  Map<String, Object?> dispatchMetadata = const {},
+}) => store.database.transaction(() async {
   final row = await store.entry(candidate.ownerId, candidate.id);
   if (row == null || row.state != ListeningSyncState.queued) return null;
   const id = 'netease-native-sequence:v1';
   final counter = await store.entry(row.ownerId, id);
   final sequence = (counter?.number('next') ?? 0) & 0xffffffff;
-  final payload = {...row.payload, 'nativeSequence': sequence};
+  final payload = {
+    ...row.payload,
+    ...dispatchMetadata,
+    'nativeSequence': sequence,
+  };
   if (!await store.change(
     row,
     ListeningSyncState.dispatched,

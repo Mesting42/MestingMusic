@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../themes/beta_appearance.dart';
+import '../../themes/glass_rendering_mode.dart';
+import '../../themes/music_theme_tokens.dart';
 import '../../../shared/widgets/beta_glass_rendering.dart';
 import '../../../shared/layout/adaptive_layout.dart';
 
@@ -19,9 +21,10 @@ LiquidGlassSettings betaMusicPillGlass(
         ? Theme.of(
             context,
           ).colorScheme.surfaceContainerLow.withValues(alpha: .96)
-        : Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xCC1C1C1E)
-        : const Color(0x80F2F2F7),
+        : context.musicThemeTokens.appearanceColor(
+            const Color(0x80F2F2F7),
+            const Color(0xCC1C1C1E),
+          ),
     thickness: 30,
     blur: 2,
     lightIntensity: Theme.of(context).brightness == Brightness.dark ? .18 : .28,
@@ -93,6 +96,7 @@ class BetaMusicBottomBar extends StatelessWidget {
     this.accessory,
     this.accessoryEnabled = true,
     this.soda = false,
+    this.onTouchStart,
     super.key,
   });
   final int selectedIndex;
@@ -100,18 +104,36 @@ class BetaMusicBottomBar extends StatelessWidget {
   final GlassSearchBarConfig searchConfig;
   final bool isSearchActive, inline, accessoryEnabled;
   final bool soda;
+  final VoidCallback? onTouchStart;
   final Widget? accessory;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final bikini = hasBikiniTheme(context);
+    final clearTabs = !bikini && !soda && !isSearchActive;
+    // Performance glass has no sampled background. Give its tab surface a
+    // translucent backing so scrolling content stays below the chrome.
+    final clearMaterial =
+        clearTabs && !BetaGlassRendering.performanceOf(context);
+    final surfaceTint = bikini
+        ? theme.colorScheme.surfaceContainerLow.withValues(alpha: .96)
+        : context.musicThemeTokens.appearanceColor(
+            const Color(0x80F2F2F7),
+            const Color(0xAA1C1C1E),
+          );
+    // The search pill inherits this color. Its lens uses zero alpha at rest.
+    // The motion material raises alpha and uses the theme's RGB as fill.
+    final clearTint =
+        GlassRenderingModeScope.of(context) == GlassRenderingMode.adaptive
+        ? surfaceTint.withValues(alpha: 0)
+        : Colors.transparent;
     final foreground = theme.colorScheme.onSurface;
     final scaled = (MediaQuery.textScalerOf(context).scale(24) - 24).clamp(
       0.0,
       28.0,
     );
-    final bar = GlassTabBar.searchable(
+    final tabBar = GlassTabBar.searchable(
       key: const ValueKey('beta6-official-music-bar'),
       tabs: soda ? qishuiMusicTabs : betaMusicTabs,
       selectedIndex: soda ? qishuiVisualTab(selectedIndex) : selectedIndex,
@@ -136,6 +158,12 @@ class BetaMusicBottomBar extends StatelessWidget {
       horizontalPadding: 20,
       verticalPadding: 16,
       spacing: 8,
+      // Give the moving lens room at either end without scaling the entire
+      // bar toward the viewport edges. The tab spring and drag stay active.
+      indicatorExpansion: clearTabs
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 8)
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      pressScale: clearTabs ? 1.0 : null,
       selectedIconColor: bikini
           ? theme.colorScheme.onPrimaryContainer
           : BetaAppearance.navigation(Theme.of(context).brightness),
@@ -148,9 +176,10 @@ class BetaMusicBottomBar extends StatelessWidget {
       // behind the caption erases red-on-glass contrast in both appearances.
       indicatorColor: bikini
           ? theme.colorScheme.primaryContainer
-          : theme.brightness == Brightness.dark
-          ? const Color(0x0DFFFFFF)
-          : const Color(0x33FFFFFF),
+          : context.musicThemeTokens.appearanceColor(
+              const Color(0x33FFFFFF),
+              const Color(0x0DFFFFFF),
+            ),
       labelFontSize: 10,
       iconSize: 28,
       iconLabelSpacing: 0,
@@ -162,11 +191,8 @@ class BetaMusicBottomBar extends StatelessWidget {
       settings: BetaGlassRendering.tune(
         context,
         LiquidGlassSettings(
-          glassColor: bikini
-              ? theme.colorScheme.surfaceContainerLow.withValues(alpha: .96)
-              : theme.brightness == Brightness.dark
-              ? const Color(0xAA1C1C1E)
-              : const Color(0x80F2F2F7),
+          glassColor: clearMaterial ? clearTint : surfaceTint,
+          shadowElevation: clearMaterial ? 0 : 1,
           thickness: 30,
           blur: 2,
           chromaticAberration: .01,
@@ -182,9 +208,15 @@ class BetaMusicBottomBar extends StatelessWidget {
           saturation: 1.2,
           specularSharpness: GlassSpecularSharpness.medium,
         ),
+        minimumOpacity: clearMaterial ? 0 : .82,
       ),
       searchConfig: searchConfig,
     );
+    // The native tab lens lifts on pointer down, before selection is issued.
+    // Adaptive glass can enter its motion material on that same frame.
+    final bar = onTouchStart == null
+        ? tabBar
+        : Listener(onPointerDown: (_) => onTouchStart!(), child: tabBar);
     if (!mestingIsTabletWindow(MediaQuery.sizeOf(context))) return bar;
     // A generous tablet ceiling keeps all destinations, search and the mini
     // player together without stretching their gaps across a landscape screen.

@@ -179,6 +179,7 @@ class BetaSelectionChip extends StatelessWidget {
     this.labelPadding,
     this.avatarBoxConstraints,
     this.showCheckmark,
+    this.castShadow = true,
     super.key,
   });
   final Widget label;
@@ -189,6 +190,7 @@ class BetaSelectionChip extends StatelessWidget {
   final EdgeInsetsGeometry? padding, labelPadding;
   final BoxConstraints? avatarBoxConstraints;
   final bool? showCheckmark;
+  final bool castShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +214,7 @@ class BetaSelectionChip extends StatelessWidget {
         height: 44,
         horizontalPadding: insets == null ? 14 : insets.horizontal / 2,
         accent: selected,
+        castShadow: castShadow,
         onPressed: onSelected == null ? null : () => onSelected!(!selected),
         child: DefaultTextStyle.merge(
           style: labelStyle,

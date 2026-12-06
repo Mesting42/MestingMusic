@@ -140,8 +140,10 @@ class PlatformPageFrame extends StatelessWidget {
     this.centerTitle = false,
     this.titleWeight = MusicTypography.titleWeight,
     this.titleFontSize = MusicTypography.bodySize,
+    this.backgroundColor,
     this.musicChrome = true,
     this.headerInScroll = false,
+    this.childOwnsSongList = false,
     this.settingsPage = false,
     super.key,
   });
@@ -160,8 +162,10 @@ class PlatformPageFrame extends StatelessWidget {
   /// Collection mastheads own their navigation and scroll with the artwork.
   /// All other secondary pages retain the established fixed glass header.
   final bool headerInScroll;
+  final bool childOwnsSongList;
   final FontWeight titleWeight;
   final double titleFontSize;
+  final Color? backgroundColor;
   @override
   Widget build(BuildContext context) =>
       settingsPage && DistributionChannel.isBeta
@@ -187,7 +191,8 @@ class PlatformPageFrame extends StatelessWidget {
               child: BetaEdgeBack(
                 child: Scaffold(
                   key: pageKey,
-                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  backgroundColor:
+                      backgroundColor ?? Theme.of(context).colorScheme.surface,
                   body: SafeArea(
                     top: !headerInScroll,
                     child: Column(
@@ -283,10 +288,16 @@ class PlatformPageFrame extends StatelessWidget {
                         Expanded(
                           child: ColoredBox(
                             color: Theme.of(context).colorScheme.surface,
-                            child: SongListTools(
-                              listId: 'platform-frame:$title:${pageKey ?? ''}',
-                              child: ArtworkRevealBoundary(child: child),
-                            ),
+                            // Paged collection details supply a stable list ID
+                            // and their own overlay. Never show the legacy
+                            // frame bookmark over a second collection.
+                            child: childOwnsSongList
+                                ? ArtworkRevealBoundary(child: child)
+                                : SongListTools(
+                                    listId:
+                                        'platform-frame:$title:${pageKey ?? ''}',
+                                    child: ArtworkRevealBoundary(child: child),
+                                  ),
                           ),
                         ),
                       ],

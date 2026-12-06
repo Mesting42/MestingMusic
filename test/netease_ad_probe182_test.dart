@@ -115,8 +115,8 @@ void main() {
       ]);
       final root = jsonDecode(result.report.json) as Map;
       expect(root['schema'], 2);
-      expect(root['appVersion'], '1.0.96');
-      expect(root['appVersionCode'], 114);
+      expect(root.containsKey('appVersion'), isFalse);
+      expect(root.containsKey('appVersionCode'), isFalse);
       expect(root['requestContext']['extFromEntry'], isFalse);
       expect(root['requestContext']['deviceSdkContextAdded'], isFalse);
       expect(root['adDisplayed'], isFalse);

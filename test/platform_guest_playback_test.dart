@@ -8,6 +8,7 @@ import 'package:mesting_music/features/music_platform/data/embedded_kugou_music_
 import 'package:mesting_music/features/music_platform/data/embedded_music_server.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/music_platform/domain/platform_audio_quality.dart';
 
 class _Server implements MusicServer {
   @override
@@ -25,6 +26,71 @@ void main() {
     'hash': 'HASH',
     'songname': '测试歌曲',
   })!;
+
+  test(
+    'guest falls back only to an official public grant for the same hash',
+    () async {
+      const hash = 'd41d8cd98f00b204e9800998ecf8427e';
+      final recording = EmbeddedKugouMusicSource.platformTrack({
+        'hash': hash,
+        'songname': '公开检索结果',
+      })!;
+      var publicReads = 0;
+      final client = MockClient((request) async {
+        expect(request.headers['authorization'], isNull);
+        if (request.url.host == 'm.kugou.com') {
+          publicReads++;
+          expect(request.url.queryParameters['hash'], hash);
+          return _response({
+            'status': 1,
+            'hash': hash,
+            'url': 'https://media.example/public.mp3',
+          });
+        }
+        return _response({
+          'status': 0,
+          'data': {'error_code': 20017},
+        }, 502);
+      });
+      final result = await EmbeddedKugouMusicSource(
+        client,
+        MusicPlatformApi(server: _Server(), client: client),
+      ).resolveGuestTrack(recording, current: () => true);
+      expect(result.audioAsset, 'https://media.example/public.mp3');
+      expect(result.isPreview, isFalse);
+      expect(publicReads, 1);
+    },
+  );
+
+  test(
+    'guest sends the album recording and accepts a secondary preview URL',
+    () async {
+      final recording = track.copyWith(
+        platformSongId: '78294651',
+        duration: const Duration(seconds: 180),
+      );
+      final client = MockClient((request) async {
+        expect(request.url.queryParameters['album_audio_id'], '78294651');
+        expect(request.headers['authorization'], isNull);
+        return _response({
+          'status': 1,
+          'data': {
+            'url': '',
+            'play_url': 'https://media.example/trial.mp3',
+            'timeLength': 30,
+            'fail_process': ['buy'],
+          },
+        });
+      });
+      final result = await EmbeddedKugouMusicSource(
+        client,
+        MusicPlatformApi(server: _Server(), client: client),
+      ).resolveTrack(recording);
+      expect(result.audioAsset, 'https://media.example/trial.mp3');
+      expect(result.isPreview, isTrue);
+      expect(result.duration, recording.duration);
+    },
+  );
 
   test(
     'guest uses permitted preview after ordinary URL is unavailable, even with HTTP 502 business response',
@@ -117,7 +183,7 @@ void main() {
       ).resolveTrack(track);
       expect(result.isPlayable, false);
       expect(registrations, 1);
-      expect(result.availabilityMessage, contains('登录酷狗'));
+      expect(result.availabilityMessage, contains('重试'));
     },
   );
 
@@ -183,6 +249,49 @@ void main() {
       expect(
         paths.every((uri) => !uri.queryParameters.containsKey('free_part')),
         true,
+      );
+    },
+  );
+
+  test(
+    'authenticated room prefers the full official tier over a short grant',
+    () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        final lossless = request.url.queryParameters['quality'] == 'flac';
+        return _response({
+          'status': 1,
+          'data': {
+            'url': lossless
+                ? 'https://media.example/sixty-second.flac'
+                : 'https://media.example/full.mp3',
+            'timeLength': lossless ? 60 : 238,
+            'priv_status': 1,
+          },
+        });
+      });
+      final api = MusicPlatformApi(server: _Server(), client: client)
+        ..session = const PlatformSession(userId: '7', token: 'token');
+      final result = await EmbeddedKugouMusicSource(client, api).resolveTrack(
+        track.copyWith(
+          platformSongId: '1234',
+          duration: const Duration(seconds: 238),
+        ),
+        quality: PlatformAudioQuality.lossless,
+      );
+      expect(result.audioAsset, endsWith('/full.mp3'));
+      expect(result.isPreview, isFalse);
+      expect(result.duration, const Duration(seconds: 238));
+      expect(requests.map((uri) => uri.queryParameters['quality']), [
+        'flac',
+        '320',
+      ]);
+      expect(
+        requests.every(
+          (uri) => uri.queryParameters['album_audio_id'] == '1234',
+        ),
+        isTrue,
       );
     },
   );

@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/features/auth/beta_account_choice.dart';
+import 'package:mesting_music/features/auth/presentation/entry_glass.dart';
 import 'package:mesting_music/app/router/beta_tab_shell.dart';
 import 'package:mesting_music/features/music_platform/discovery_startup_cache.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
@@ -16,6 +17,10 @@ import 'package:mesting_music/features/music_platform/presentation/platform_logi
 import 'package:mesting_music/features/music_platform/qishui/qishui_pages.dart';
 
 class _Accounts extends PlatformAccountController {
+  _Accounts(this.playbackReady);
+
+  final Future<void> playbackReady;
+
   @override
   Future<PlatformSession?> build() async => const PlatformSession(
     userId: 'host',
@@ -30,8 +35,16 @@ class _Accounts extends PlatformAccountController {
         platform: platform,
       );
   @override
-  Future<void> switchPlatform(MusicPlatform platform) async =>
-      state = AsyncData(await retainedIdentity(platform));
+  Future<bool> switchRetainedPlatform(
+    MusicPlatform platform, {
+    bool Function()? isCurrent,
+  }) async {
+    final session = await retainedIdentity(platform);
+    if (session == null || isCurrent?.call() == false) return false;
+    state = AsyncData(session);
+    await playbackReady;
+    return true;
+  }
 }
 
 void main() {
@@ -44,13 +57,18 @@ void main() {
       });
       final preferences = await SharedPreferences.getInstance();
       final preparation = Completer<DiscoveryStartupCache>();
+      final playback = Completer<void>();
+      int homeReads = 0;
       final container = ProviderContainer(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(preferences),
-          platformAccountProvider.overrideWith(_Accounts.new),
-          platformHomePreparationProvider.overrideWithValue(
-            (_) => preparation.future,
+          platformAccountProvider.overrideWith(
+            () => _Accounts(playback.future),
           ),
+          platformHomePreparationProvider.overrideWithValue((_) {
+            homeReads++;
+            return preparation.future;
+          }),
         ],
       );
       await container.read(platformAccountProvider.future);
@@ -120,6 +138,26 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('酷狗音乐'));
       await tester.pump(const Duration(milliseconds: 80));
+      expect(homeReads, 0);
+      bool departedRowStillCurrent() =>
+          find.text('网易云音乐 · 当前平台').evaluate().isNotEmpty ||
+          find
+              .ancestor(
+                of: find.byType(EntryCurrentStatus),
+                matching: find.widgetWithText(EntryChoiceTile, '网易云音乐'),
+              )
+              .evaluate()
+              .isNotEmpty;
+      // Account publication happens before queue restoration. The chooser's
+      // rows should stay in place while its selected destination is busy.
+      expect(
+        container.read(platformAccountProvider).value?.platform,
+        MusicPlatform.kugou,
+      );
+      expect(departedRowStillCurrent(), isTrue);
+      playback.complete();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(homeReads, 1);
       expect(
         find.byType(MusicPlatformSwitchPage),
         findsOneWidget,
@@ -130,6 +168,9 @@ void main() {
       var observedHomeMotion = false;
       for (var i = 0; i < 70; i++) {
         await tester.pump(const Duration(milliseconds: 16));
+        if (find.byType(MusicPlatformSwitchPage).evaluate().isNotEmpty) {
+          expect(departedRowStillCurrent(), isTrue);
+        }
         final home = find.byKey(const ValueKey('home-scroll'));
         if (home.evaluate().isNotEmpty &&
             tester.getTopLeft(home).dx.abs() > 1) {

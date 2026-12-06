@@ -34,6 +34,9 @@ class P8PTransferReceiver {
     required this.closeTransport,
     this.onDiagnostic,
     this.onLifecycle,
+    this.singleRequest = false,
+    this.onPacedPrefetchReady,
+    this.onBodyProgressMilestone,
   }) {
     if (!P8PTransferProtocol.wireId(book.generation)) {
       throw ArgumentError('P8P generation outside wire bounds');
@@ -46,6 +49,10 @@ class P8PTransferReceiver {
   final Future<void> Function() closeTransport;
   final P8PDiagnosticObserver? onDiagnostic;
   final P8PLifecycleObserver? onLifecycle;
+  final bool singleRequest;
+  final void Function()? onPacedPrefetchReady;
+  final void Function()? onBodyProgressMilestone;
+  static const _prefetchTailBytes = 128 * 1024;
   bool _firstHeaderObserved = false;
   bool _failureObserved = false;
   P8PLeaseBook get book => writer.book;
@@ -55,7 +62,20 @@ class P8PTransferReceiver {
   bool _closed = false;
   int _lastIssued = 0;
   int _sourceCapacity = 2;
-  int get sourceCapacity => _sourceCapacity;
+  int get sourceCapacity {
+    if (singleRequest) return 1;
+    if (onPacedPrefetchReady == null || _sourceCapacity == 1) {
+      return _sourceCapacity;
+    }
+    if (_pending.length != 1) return 1;
+    final ticket = _pending.values.single;
+    return _canPrefetch(ticket, ticket._received) ? 2 : 1;
+  }
+
+  bool _canPrefetch(P8PTransferTicket ticket, int received) =>
+      !ticket._cancelled &&
+      received > 0 &&
+      ticket.lease.bytes - received <= _prefetchTailBytes;
   int get pending => _pending.length;
   int get bufferedBytes => _pending.values.fold(
     0,
@@ -93,6 +113,7 @@ class P8PTransferReceiver {
         lease.source != source ||
         !P8PTransferProtocol.wireId(lease.id) ||
         lease.id <= _lastIssued ||
+        (singleRequest && _pending.isNotEmpty) ||
         _pending.length >= P8PTransferProtocol.maxInflight) {
       throw StateError('p8p_invalid_source_request');
     }
@@ -261,7 +282,24 @@ class P8PTransferReceiver {
         ticket._received + frame.body.length,
         frame.body,
       );
+      final previous = ticket._received;
       ticket._received += frame.body.length;
+      if (onBodyProgressMilestone != null) {
+        // First bytes establish prefix progress. At half a piece the
+        // coordinator can reassess a second request for a proven peer.
+        final half = ticket.lease.bytes ~/ 2;
+        if (previous == 0 || (previous < half && ticket._received >= half)) {
+          onBodyProgressMilestone!();
+        }
+      }
+      if (onPacedPrefetchReady != null &&
+          !singleRequest &&
+          _sourceCapacity == 2 &&
+          _pending.length == 1 &&
+          !_canPrefetch(ticket, previous) &&
+          _canPrefetch(ticket, ticket._received)) {
+        onPacedPrefetchReady!();
+      }
     } catch (error) {
       _fail(error, activeTicket);
     }

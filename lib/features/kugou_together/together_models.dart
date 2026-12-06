@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../shared/models/track.dart';
 import '../music_platform/data/platform_artwork.dart';
+import '../music_platform/data/platform_track_duration.dart';
 
 /// Contracts ported from md3Music a69503b (AGPL-3.0). Room identifiers,
 /// copyright hashes and mixsong IDs remain separate throughout the adapter.
@@ -208,8 +209,7 @@ class TogetherSong {
     };
     final original = togetherText(row, ['genting_hash', 'original_hash']);
     final hash = togetherText(row, ['hash', 'file_hash', 'audio_hash']);
-    final milliseconds = togetherInt(row, ['duration_ms', 'timelength']);
-    final seconds = togetherInt(row, ['duration', 'time_length']);
+    // Keep the full catalogue length even when a local decoder opens a clip.
     return TogetherSong(
       hash: hash.isEmpty ? original : hash,
       originalHash: original,
@@ -235,9 +235,7 @@ class TogetherSong {
         'singer',
       ]),
       cover: PlatformArtwork.fromPayload(row),
-      duration: Duration(
-        milliseconds: milliseconds > 0 ? milliseconds : seconds * 1000,
-      ),
+      duration: PlatformTrackDuration.fromFields(row) ?? Duration.zero,
     );
   }
   static TogetherSong? fromTrack(Track track) {

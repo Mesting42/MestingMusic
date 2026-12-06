@@ -31,6 +31,7 @@ import 'package:mesting_music/features/music_platform/netease/full/netease_catal
 import 'package:mesting_music/features/music_platform/presentation/beta_personal_profile.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_design.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
+import 'package:mesting_music/features/experience/presentation/music_library_page.dart';
 import 'package:mesting_music/features/themes/app_theme.dart';
 import 'package:mesting_music/features/themes/music_theme_preset.dart';
 import 'package:mesting_music/shared/widgets/beta_scroll_behavior.dart';
@@ -238,6 +239,18 @@ void main() {
             tester,
             'profile-${dark ? 'dark' : 'light'}-${compact ? 'narrow' : 'regular'}',
           );
+          expect(find.text('我喜欢的音乐'), findsNothing);
+          expect(find.text('网易云听歌排行'), findsNothing);
+          await mount(
+            tester,
+            const Scaffold(body: MusicLibraryPage()),
+            dark: dark,
+            width: compact ? 320 : 390,
+            textScale: compact ? 1.3 : 1,
+          );
+          expect(find.text('我喜欢的音乐'), findsOneWidget);
+          expect(find.text('已下载'), findsNothing);
+          expect(find.text('我的歌单'), findsWidgets);
           await tester.scrollUntilVisible(find.text('收藏的歌单 · 1'), 180);
           expect(find.text('创建的歌单 · 1'), findsOneWidget);
           expect(find.text('收藏的歌单 · 1'), findsOneWidget);

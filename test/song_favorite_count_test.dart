@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/features/library/data/song_favorite_count.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/library/presentation/favorite_toggle_button.dart';
@@ -12,6 +13,8 @@ import 'package:mesting_music/features/player/presentation/player_visual_stages.
 import 'package:mesting_music/shared/models/track.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('读取网易云歌曲红心人数，包括合法的零', () {
     expect(
       songFavoriteCount(
@@ -134,6 +137,38 @@ void main() {
     cache.invalidate(song);
     expect(await cache.load(song, request, () => true), 12);
     expect(requests, 2);
+  });
+
+  test('持久收藏数可同步读取，更新错误保留上次成功值', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final cache = SongFavoriteCountCache(preferences: preferences);
+    const song = (TrackSource.netease, '1');
+    const otherPlatform = (TrackSource.kugou, '1');
+    expect(
+      await cache.load(
+        song,
+        () async => {
+          'code': 200,
+          'data': {'count': 12},
+        },
+        () => true,
+      ),
+      12,
+    );
+    cache.dispose();
+
+    final restored = SongFavoriteCountCache(preferences: preferences);
+    expect(restored.peek(song), 12);
+    expect(restored.peek(otherPlatform), isNull);
+
+    restored.invalidate(song);
+    final response = Completer<Map<String, dynamic>>();
+    final refresh = restored.load(song, () => response.future, () => true);
+    expect(restored.peek(song), 12);
+    response.completeError(StateError('offline'));
+    expect(await refresh, 12);
+    expect(restored.peek(song), 12);
   });
 
   testWidgets('独立红心显示上限，保留触摸；无数据保持原样', (tester) async {

@@ -12,6 +12,7 @@ import '../music_platform/platform_backend_providers.dart';
 import '../music_platform/netease/netease_fallback.dart';
 import '../themes/music_typography.dart';
 import '../music_platform/membership_badge_provider.dart';
+import 'download_picker_results.dart';
 import 'member_download_quality_sheet.dart';
 import 'netease_download_options.dart';
 
@@ -57,9 +58,13 @@ Future<AudioDownloadSelection?> chooseAudioDownloadSelection(
     isScrollControlled: true,
     builder: (_) => Consumer(
       builder: (context, ref, _) {
+        // Recreate the reader if account rights or fallback policy changed.
+        final account = ref.watch(platformAccountProvider).value;
+        final scope = (account, ref.watch(neteaseFallbackEnabledProvider));
+        final cacheKey = ValueKey(scope);
         if (tracks.isEmpty ||
             tracks.any((track) => track.source != TrackSource.netease)) {
-          return _DownloadQualitySheet(tracks);
+          return _DownloadQualitySheet(tracks, scope, key: cacheKey);
         }
         final membership = ref.watch(neteaseOfficialMembershipProvider);
         if (membership.isLoading) {
@@ -71,9 +76,13 @@ Future<AudioDownloadSelection?> chooseAudioDownloadSelection(
         // Only a confirmed official product enables the member flow. Local badges,
         // failed reads, and expired products do not grant additional download tiers.
         if (!membership.hasError && membership.value?.tier != null) {
-          return MemberDownloadQualitySheet(tracks: tracks);
+          return MemberDownloadQualitySheet(
+            tracks: tracks,
+            accountScope: scope,
+            key: cacheKey,
+          );
         }
-        return _DownloadQualitySheet(tracks);
+        return _DownloadQualitySheet(tracks, scope, key: cacheKey);
       },
     ),
   );
@@ -85,24 +94,35 @@ Future<AudioDownloadSelection?> chooseAudioDownloadSelection(
 }
 
 class _DownloadQualitySheet extends ConsumerStatefulWidget {
-  const _DownloadQualitySheet(this.tracks);
+  const _DownloadQualitySheet(this.tracks, this.accountScope, {super.key});
   final List<Track> tracks;
+  final Object accountScope;
   @override
   ConsumerState<_DownloadQualitySheet> createState() =>
       _DownloadQualitySheetState();
 }
 
 class _DownloadQualitySheetState extends ConsumerState<_DownloadQualitySheet> {
+  late final _cache = ref.read(downloadPickerResultsProvider);
+  late final _key = downloadPickerKey(
+    widget.tracks,
+    widget.accountScope,
+    official: false,
+  );
+  Set<PlatformAudioQuality>? _initialChoices;
   late Future<Set<PlatformAudioQuality>> _choices;
+
   @override
   void initState() {
     super.initState();
-    _choices = _load();
+    final cached = _initialChoices = _cache.read(_key);
+    _choices = cached == null ? _load() : Future.value(cached);
   }
 
   Future<Set<PlatformAudioQuality>> _load() async {
     Set<PlatformAudioQuality>? common;
     var next = 0;
+    var cacheable = true;
     // Batch actions offer the intersection, so every selected song supports
     // the requested tier. At most three metadata reads run concurrently.
     Future<void> worker() async {
@@ -119,6 +139,7 @@ class _DownloadQualitySheetState extends ConsumerState<_DownloadQualitySheet> {
                 !ref.read(neteaseFallbackEnabledProvider)) {
               rethrow;
             }
+            cacheable = false;
             options = {};
           }
           // Official metadata may advertise only preview/no tiers. These four
@@ -141,7 +162,9 @@ class _DownloadQualitySheetState extends ConsumerState<_DownloadQualitySheet> {
     await Future.wait(
       List.generate(widget.tracks.length.clamp(0, 3), (_) => worker()),
     );
-    return common ?? {};
+    final result = Set<PlatformAudioQuality>.unmodifiable(common ?? {});
+    if (mounted && cacheable) _cache.write(_key, result);
+    return result;
   }
 
   @override
@@ -171,9 +194,12 @@ class _DownloadQualitySheetState extends ConsumerState<_DownloadQualitySheet> {
             ),
             const SizedBox(height: 16),
             FutureBuilder<Set<PlatformAudioQuality>>(
+              key: ObjectKey(_choices),
               future: _choices,
+              initialData: _initialChoices,
               builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+                if (!snapshot.hasData &&
+                    snapshot.connectionState != ConnectionState.done) {
                   return const Center(
                     child: BetaActivityIndicator(label: '正在读取歌曲音质'),
                   );
@@ -189,7 +215,11 @@ class _DownloadQualitySheetState extends ConsumerState<_DownloadQualitySheet> {
                               downloadSongQualitiesProvider(track.id),
                             );
                           }
-                          setState(() => _choices = _load());
+                          _cache.remove(_key);
+                          setState(() {
+                            _initialChoices = null;
+                            _choices = _load();
+                          });
                         },
                         child: const Text('重新读取'),
                       ),

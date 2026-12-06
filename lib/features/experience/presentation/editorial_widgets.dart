@@ -1,3 +1,4 @@
+import '../../library/library_providers.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import '../../themes/theme_pack/bikini_heading.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
@@ -10,10 +11,15 @@ import '../../../shared/widgets/music_list_footer.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../../../shared/widgets/music_refresh_indicator.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
+import '../../music_platform/guest_platform.dart';
+import '../../music_platform/presentation/platform_login_options_page.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'cold_start_greeting.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../player/presentation/beta_playback_actions.dart';
+import '../../queue/kugou_queue_history.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -48,12 +54,17 @@ class EditorialScroll extends StatelessWidget {
     required this.children,
     this.onRefresh,
     this.scene,
+    this.discovery = false,
+    this.cacheExtent,
+    this.includeTopInset = true,
     this.footer = const MusicListEnd(label: '已到底'),
     super.key,
   });
   final List<Widget> children;
   final Future<void> Function()? onRefresh;
   final BikiniScene? scene;
+  final bool discovery, includeTopInset;
+  final double? cacheExtent;
   final Widget footer;
 
   /// Box sections must share a lazy delegate. One SliverToBoxAdapter per shelf
@@ -83,6 +94,9 @@ class EditorialScroll extends StatelessWidget {
     final themed =
         scene != null && children.isNotEmpty && BikiniHeading.enabled(context);
     final scroll = CustomScrollView(
+      // The discovery route can mount several shelves at once during a tab
+      // transition. Keep its lookahead smaller than a whole additional card.
+      cacheExtent: cacheExtent ?? (discovery ? 120 : null),
       physics: const ArtworkFrontierPhysics(
         parent: AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       ),
@@ -93,7 +107,9 @@ class EditorialScroll extends StatelessWidget {
           ),
         SliverPadding(
           padding: EdgeInsets.only(
-            top: themed ? 0 : MediaQuery.paddingOf(context).top + 14,
+            top: themed || !includeTopInset
+                ? 0
+                : MediaQuery.paddingOf(context).top + 14,
             bottom: BetaContentInsets.musicBottomOf(
               context,
               editorialBottomClearance,
@@ -111,6 +127,7 @@ class EditorialScroll extends StatelessWidget {
         ? scroll
         : MusicRefreshIndicator(onRefresh: onRefresh!, child: scroll);
     return ArtworkLoadingScope(
+      revealArtwork: discovery,
       child: SongListTools.contains(context)
           ? content
           : SongListTools(child: content),
@@ -193,6 +210,14 @@ class EditorialHeader extends ConsumerWidget {
               ],
             ),
           ),
+          if (!back &&
+              (title == '发现' || title == '功能') &&
+              ref.watch(activeGuestPlatformProvider) != null)
+            IconButton(
+              tooltip: '切换音乐平台',
+              onPressed: () => openMusicPlatformSwitch(context),
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
           trailing ??
               IconButton(
                 tooltip: '我的账号',
@@ -271,6 +296,7 @@ class EditorialCover extends StatelessWidget {
     this.height,
     this.rank,
     this.coverAction,
+    this.playCount,
     required this.onTap,
     super.key,
   });
@@ -286,6 +312,7 @@ class EditorialCover extends StatelessWidget {
 
   /// A separate overlay target leaves the cover's navigation tap unchanged.
   final Widget? coverAction;
+  final int? playCount;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -301,101 +328,107 @@ class EditorialCover extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(feature ? 22 : 12),
-              child: Stack(
-                children: [
-                  if (coverBuilder != null)
-                    coverBuilder!(width, height ?? width * (feature ? 1.13 : 1))
-                  else if (track != null)
-                    TrackArtwork(
-                      track: track!,
-                      width: width,
-                      height: height ?? width * (feature ? 1.13 : 1),
-                    )
-                  else
-                    ArtworkImage(
-                      uri: cover,
-                      retryOnNetworkError: true,
-                      persistentNetworkCacheKey: 'editorial-cover:$cover',
-                      width: width,
-                      height: height ?? width * (feature ? 1.13 : 1),
-                      fit: BoxFit.cover,
-                    ),
-                  if (feature)
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: .82),
-                            ],
-                            stops: const [.4, 1],
+              child: PlaylistPlayCountOverlay(
+                count: playCount,
+                child: Stack(
+                  children: [
+                    if (coverBuilder != null)
+                      coverBuilder!(
+                        width,
+                        height ?? width * (feature ? 1.13 : 1),
+                      )
+                    else if (track != null)
+                      TrackArtwork(
+                        track: track!,
+                        width: width,
+                        height: height ?? width * (feature ? 1.13 : 1),
+                      )
+                    else
+                      ArtworkImage(
+                        uri: cover,
+                        retryOnNetworkError: true,
+                        persistentNetworkCacheKey: 'editorial-cover:$cover',
+                        width: width,
+                        height: height ?? width * (feature ? 1.13 : 1),
+                        fit: BoxFit.cover,
+                      ),
+                    if (feature)
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: .82),
+                              ],
+                              stops: const [.4, 1],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (rank != null)
-                    Positioned(
-                      top: 14,
-                      left: 18,
-                      child: Text(
-                        '$rank',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 56,
-                          height: 1,
-                          fontWeight: MusicTypography.titleWeight,
-                          shadows: [
-                            Shadow(color: Colors.black45, blurRadius: 12),
+                    if (rank != null)
+                      Positioned(
+                        top: 14,
+                        left: 18,
+                        child: Text(
+                          '$rank',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 56,
+                            height: 1,
+                            fontWeight: MusicTypography.titleWeight,
+                            shadows: [
+                              Shadow(color: Colors.black45, blurRadius: 12),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (feature)
+                      Positioned(
+                        left: width < 220 ? 12 : 18,
+                        right: coverAction == null
+                            ? 12
+                            : width < 220
+                            ? 54
+                            : 66,
+                        bottom: width < 220 ? 12 : 18,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Color(0xE6FFFFFF),
+                                fontSize: width < 220
+                                    ? 11
+                                    : MusicTypography.footnoteSize,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: MusicTypography.titleWeight,
+                                fontSize: width < 220
+                                    ? 18
+                                    : MusicTypography.sectionTitleSize,
+                                height: 1.2,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  if (feature)
-                    Positioned(
-                      left: width < 220 ? 12 : 18,
-                      right: coverAction == null
-                          ? 12
-                          : width < 220
-                          ? 54
-                          : 66,
-                      bottom: width < 220 ? 12 : 18,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Color(0xE6FFFFFF),
-                              fontSize: width < 220
-                                  ? 11
-                                  : MusicTypography.footnoteSize,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: MusicTypography.titleWeight,
-                              fontSize: width < 220
-                                  ? 18
-                                  : MusicTypography.sectionTitleSize,
-                              height: 1.2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (coverAction != null)
-                    Positioned(right: 8, bottom: 8, child: coverAction!),
-                ],
+                    if (coverAction != null)
+                      Positioned(right: 8, bottom: 8, child: coverAction!),
+                  ],
+                ),
               ),
             ),
             if (!feature) ...[
@@ -495,12 +528,13 @@ class EditorialTrackRow extends ConsumerWidget {
     child: InkWell(
       onLongPress: () =>
           showSongActions(context, ref, track, favorites: favorites),
-      onTap: () {
-        SongListTools.remember(context, track);
+      onTap: () async {
         if (onPlay != null) {
+          SongListTools.remember(context, track);
           onPlay!();
         } else {
-          playEditorialTrack(context, ref, track, contextTracks);
+          final played = await playBetaSelection(context, ref, track);
+          if (played && context.mounted) SongListTools.remember(context, track);
         }
       },
       child: Padding(
@@ -608,21 +642,48 @@ class EditorialCollectionHero extends ConsumerWidget {
     this.description = '',
     this.compact = false,
     this.total,
+    this.playLeading = false,
     this.loadComplete,
+    this.collection,
     super.key,
   });
   final bool compact;
+  final bool playLeading;
   final String cover;
   final String description;
   final List<Track> tracks;
   final int? total;
   final Future<List<Track>> Function()? loadComplete;
+  final KugouQueueCollection? collection;
 
-  Future<void> _play(BuildContext context, WidgetRef ref) async {
+  Future<void> _play(
+    BuildContext context,
+    WidgetRef ref, [
+    PlaybackOrder? order,
+  ]) async {
     try {
+      final repository = ref.read(libraryRepositoryProvider);
       final all = loadComplete == null ? tracks : await loadComplete!();
+      if (!context.mounted ||
+          !identical(repository, ref.read(libraryRepositoryProvider))) {
+        return;
+      }
       if (context.mounted && all.isNotEmpty) {
-        await playBetaSelection(context, ref, all.first, playAll: all);
+        final first = all[order?.startIndex(all.length) ?? 0];
+        final played = await playBetaSelection(
+          context,
+          ref,
+          first,
+          playAll: all,
+          playbackOrder: order,
+          resetSingleRepeat: true,
+          collection: collection,
+        );
+        if (played &&
+            context.mounted &&
+            identical(repository, ref.read(libraryRepositoryProvider))) {
+          SongListTools.remember(context, first);
+        }
       }
     } catch (failure) {
       if (context.mounted) showPlatformFailure(context, failure);
@@ -665,9 +726,12 @@ class EditorialCollectionHero extends ConsumerWidget {
         Align(
           alignment: compact ? Alignment.centerLeft : Alignment.center,
           child: compact
-              ? CollectionPlayAllButton(
+              ? PlaylistSongToolbar(
+                  playLeading: playLeading,
                   total: total ?? tracks.length,
-                  onPressed: tracks.isEmpty ? null : () => _play(context, ref),
+                  onPlayWithOrder: tracks.isEmpty
+                      ? null
+                      : (order) => _play(context, ref, order),
                 )
               : BetaActionButton.icon(
                   red: true,

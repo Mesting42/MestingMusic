@@ -303,9 +303,10 @@ void main() {
           dark: dark,
           compact: compact,
         );
-        expect(find.text('当前等级：Lv.9'), findsOneWidget);
-        expect(find.text('还需听 2126 首歌'), findsOneWidget);
-        expect(find.text('还需登录 0 天'), findsOneWidget);
+        expect(find.text('Lv.9'), findsOneWidget);
+        expect(find.text('2126 首'), findsOneWidget);
+        expect(find.text('登录天数'), findsOneWidget);
+        expect(find.text('已达标'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await capture(tester, 'level-$mode');
       });

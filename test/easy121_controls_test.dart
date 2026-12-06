@@ -2,6 +2,10 @@
 // ignore_for_file: implementation_imports
 import 'package:liquid_glass_easy/src/widgets/components/bottom_nav_bar/liquid_glass_animated_nav_bar.dart'
     show LiquidGlassAnimatedNavBar;
+import 'package:liquid_glass_easy/src/widgets/components/bottom_nav_bar/liquid_glass_nav_bar_animated_shell.dart'
+    show LiquidGlassAnimatedBottomNavBarShell;
+import 'package:liquid_glass_easy/src/widgets/components/bottom_nav_bar/liquid_glass_nav_bar_icon_row.dart'
+    show NavBarIconRow;
 import 'support/release_145_qa.dart' show initialize145QA, theme145;
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -25,10 +29,12 @@ Widget harness(
   Widget child, {
   bool dark = false,
   bool reduced = false,
+  ValueNotifier<bool>? interaction,
 }) => GlassRenderingModeScope(
   mode: mode,
   child: GlassRendererScope(
     performance: mode == GlassRenderingMode.performance,
+    interaction: interaction,
     child: MaterialApp(
       theme: theme145(dark),
       builder: (context, app) => RepaintBoundary(
@@ -61,6 +67,64 @@ Future<void> screenshot(WidgetTester tester, String name) async {
 
 void main() {
   setUpAll(initialize145QA);
+
+  testWidgets(
+    'adaptive motion retains the tab gesture and restores its reveal',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final moving = ValueNotifier(false);
+      addTearDown(moving.dispose);
+      final selections = <int>[];
+      await tester.pumpWidget(
+        harness(
+          GlassRenderingMode.adaptive,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: BetaMusicBottomBar(
+              selectedIndex: 0,
+              onTabSelected: selections.add,
+              searchConfig: GlassSearchBarConfig(onSearchToggle: (_) {}),
+            ),
+          ),
+          interaction: moving,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final overlay = find.byKey(
+        const ValueKey('lg-animated-nav-gesture-overlay'),
+      );
+      final gestureOwner = tester.element(overlay);
+      final region = tester.getRect(overlay);
+      final touch = Offset(region.left + region.width * .38, region.center.dy);
+      final gesture = await tester.startGesture(touch);
+      await tester.pump(const Duration(milliseconds: 60));
+
+      LiquidGlassAnimatedBottomNavBarShell shell() =>
+          tester.widget(find.byType(LiquidGlassAnimatedBottomNavBarShell));
+      expect(shell().highlightFrac, isNotNull);
+      moving.value = true;
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(shell().highlightFrac, isNull);
+      expect(tester.element(overlay), same(gestureOwner));
+      final icons = find.byType(NavBarIconRow);
+      final row = tester.widget<NavBarIconRow>(icons);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.widget<NavBarIconRow>(icons), same(row));
+      await gesture.up();
+      await tester.pump();
+      expect(selections, [1]);
+
+      moving.value = false;
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(shell().highlightFrac, isNotNull);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final mode in GlassRenderingMode.values) {
     testWidgets(
       '${mode.name}: glyphs remain visible while scrubbing; controls commit',

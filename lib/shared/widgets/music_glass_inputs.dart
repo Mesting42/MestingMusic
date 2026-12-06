@@ -2,6 +2,7 @@
 // ignore_for_file: no_logic_in_create_state
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../core/platform/distribution_channel.dart';
 
@@ -24,7 +25,12 @@ class MusicSlider extends Slider {
     super.thumbColor,
     super.padding,
     super.semanticFormatterCallback,
+    this.preserveCustomTrack = false,
+    this.absoluteScrub = false,
+    this.keepGlassWhenDisabled = false,
   });
+
+  final bool preserveCustomTrack, absoluteScrub, keepGlassWhenDisabled;
 
   // A build flavor is fixed for the process; Stable retains Flutter state.
   @override
@@ -36,6 +42,26 @@ class _MusicSliderState extends State<Slider> {
   @override
   Widget build(BuildContext context) {
     final theme = SliderTheme.of(context);
+    // Themes can switch while this slider remains mounted. Use a child
+    // Material slider only for the character rail, so shape changes have
+    // their own state without replacing the page's scrub controller.
+    if ((widget as MusicSlider).preserveCustomTrack) {
+      return Slider(
+        value: widget.value,
+        min: widget.min,
+        max: widget.max,
+        divisions: widget.divisions,
+        label: widget.label,
+        onChanged: widget.onChanged,
+        onChangeStart: widget.onChangeStart,
+        onChangeEnd: widget.onChangeEnd,
+        semanticFormatterCallback: widget.semanticFormatterCallback,
+        activeColor: widget.activeColor,
+        inactiveColor: widget.inactiveColor,
+        thumbColor: widget.thumbColor,
+        padding: widget.padding,
+      );
+    }
     return Padding(
       padding: widget.padding ?? EdgeInsets.zero,
       child: GlassSlider(
@@ -51,7 +77,21 @@ class _MusicSliderState extends State<Slider> {
         activeColor: widget.activeColor ?? theme.activeTrackColor,
         inactiveColor: widget.inactiveColor ?? theme.inactiveTrackColor,
         thumbColor: widget.thumbColor ?? Colors.white,
+        // The player scrubber is a high-frequency control. Keep its thumb
+        // legible and optically stable instead of bending the artwork beneath
+        // it into a second glass capsule.
+        thumbRadius: 8,
+        thumbShadow: const [],
+        interactionBehavior: GlassInteractionBehavior.none,
+        style: const easy.LiquidGlassStyle(
+          refractionIndex: 1,
+          refractionWidth: 0,
+          magnification: 1,
+          dispersion: 0,
+        ),
         trackHeight: theme.trackHeight ?? 4,
+        absoluteScrub: (widget as MusicSlider).absoluteScrub,
+        keepGlassWhenDisabled: (widget as MusicSlider).keepGlassWhenDisabled,
       ),
     );
   }

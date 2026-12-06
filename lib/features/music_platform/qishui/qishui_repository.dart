@@ -25,12 +25,14 @@ class QishuiRepository {
     this.api, {
     QishuiWriteJournal? writeJournal,
     QishuiOfficialAudioCache? audioCache,
+    this.guest = false,
   }) : credential = api.credential,
        _ownerId = api.session?.userId,
        _audioCache = audioCache ?? QishuiOfficialAudioCache(api.client),
        _journal = writeJournal ?? QishuiWriteJournal(),
        _ownerAbort = api.identityAbort;
   final QishuiApi api;
+  final bool guest;
   final QishuiWriteJournal _journal;
   final QishuiOfficialAudioCache _audioCache;
   Future<void> _writeTail = Future.value();
@@ -341,11 +343,21 @@ class QishuiRepository {
       caller == null ? _ownerAbort : Future.any([_ownerAbort, caller]);
   final String? credential;
   final String? _ownerId;
-  bool get current =>
-      credential != null &&
-      api.credential == credential &&
-      _ownerId != null &&
-      api.session?.userId == _ownerId;
+  bool get current => guest
+      ? api.session == null
+      : credential != null &&
+            api.credential == credential &&
+            _ownerId != null &&
+            api.session?.userId == _ownerId;
+
+  // These are the existing first-party catalogue and media reads. Guest
+  // repositories cannot open a personal route or send a mutation.
+  static const _guestReads = {
+    '/luna/discover/mix',
+    '/luna/feed/song-tab',
+    '/luna/playlist/detail',
+    '/luna/media_v2',
+  };
   Future<Map<String, dynamic>> call(
     String path, {
     Map<String, Object?> body = const {},
@@ -355,12 +367,21 @@ class QishuiRepository {
     Future<void>? abortTrigger,
   }) {
     if (!current) throw const QishuiException('账号已变化，请重新打开');
+    if (guest &&
+        (write ||
+            !_guestReads.contains(path) && !path.startsWith('/luna/search/'))) {
+      throw const QishuiException(
+        '请先登录汽水账号',
+        kind: QishuiFailureKind.authentication,
+      );
+    }
     return api.request(
       path,
       body: body,
       query: query,
       get: get,
       write: write,
+      authenticated: !guest,
       expectedCredential: credential,
       abortTrigger: abortTrigger,
     );
@@ -628,6 +649,7 @@ class QishuiRepository {
     Track track, {
     bool download = false,
     bool allowEncryptedPreparation = true,
+    bool prepareQueuedEncryptedAudio = false,
     PlatformAudioQuality? quality,
     bool requireQuality = true,
     Future<void>? abortTrigger,
@@ -640,6 +662,12 @@ class QishuiRepository {
     }
     if (track.duration <= Duration.zero) {
       throw const QishuiException('汽水未返回歌曲时长，暂不能确认完整版');
+    }
+    if (guest && (download || track.hasLocalAudio)) {
+      throw const QishuiException(
+        '请先登录汽水账号',
+        kind: QishuiFailureKind.authentication,
+      );
     }
     abortTrigger = _abort(abortTrigger);
     final data = await _playbackData(
@@ -662,7 +690,9 @@ class QishuiRepository {
           .length,
     );
     final candidates = QishuiPlaybackSelection.candidates(
-      streams,
+      // Only URLs the platform returns as directly readable for guests are
+      // used here. The authenticated decoder and its cache stay account-bound.
+      guest ? streams.where((media) => !media.encrypted).toList() : streams,
       catalogDuration: track.duration,
       download: download,
       quality: quality,
@@ -675,14 +705,6 @@ class QishuiRepository {
       current: () => current && !cancelled && stillCurrent?.call() != false,
       prepare: (selected, attempt) async {
         final candidate = selected.media;
-        if (candidate.encrypted && !allowEncryptedPreparation) {
-          // Its native decryptor needs the complete file. Let an explicit
-          // playback request own this work instead of downloading in advance.
-          throw const QishuiException(
-            '加密音频将在点播后准备',
-            kind: QishuiFailureKind.operation,
-          );
-        }
         MusicNetworkDiagnostics.shared.record(
           platform: 'qishui',
           operation: MusicNetworkOperation.playbackUrl,
@@ -707,6 +729,14 @@ class QishuiRepository {
                 ownerKey: credential!,
                 trackId: track.platformSongId,
                 abort: abortTrigger!,
+                // The official decoder needs a complete file. Bound unattended
+                // reads to ordinary-sized songs and reuse valid larger files.
+                cachedOnly:
+                    !allowEncryptedPreparation &&
+                    !(prepareQueuedEncryptedAudio &&
+                        !selected.isPreview &&
+                        candidate.fileSize > 0 &&
+                        candidate.fileSize <= 20 * 1024 * 1024),
                 current: () => current && stillCurrent?.call() != false,
               )
             : null;

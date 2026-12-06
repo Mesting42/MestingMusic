@@ -1,5 +1,23 @@
 import '../../../shared/models/track.dart';
 
+// Separate journal kinds prevent an older app from sending desktop rows as
+// weblog or Android BI after a rollback. Both pairs share the display totals.
+const neteaseStartKind = 'netease-startplay';
+const neteaseDurationKind = 'netease-scrobble';
+const neteaseDesktopStartKind = 'netease-desktop-plv';
+const neteaseDesktopDurationKind = 'netease-desktop-pld';
+const neteaseStartKinds = {neteaseStartKind, neteaseDesktopStartKind};
+const neteaseListeningKinds = {
+  ...neteaseStartKinds,
+  neteaseDurationKind,
+  neteaseDesktopDurationKind,
+};
+const neteaseDesktopLogVersion = 4;
+const neteaseDesktopLogTransport = 'desktop-ncbl-v3';
+
+bool isNeteaseDesktopListeningKind(String kind) =>
+    kind == neteaseDesktopStartKind || kind == neteaseDesktopDurationKind;
+
 final _neteaseRecording = RegExp(r'^netease_[1-9]\d*$');
 
 bool _matchesRecording(String id, AudioOrigin? origin) =>
@@ -33,10 +51,19 @@ bool hasOfficialNeteaseListeningOrigin(Map<String, Object?> payload) =>
 bool canSendNeteaseListeningRecord(
   Map<String, Object?> payload, {
   required bool nativeLogEnabled,
-}) =>
-    (nativeLogEnabled || int.tryParse('${payload['protocolVersion']}') != 3) &&
-    (hasOfficialNeteaseListeningOrigin(payload) ||
-        hasMemberLocalListeningGrant(payload));
+  bool desktopLogEnabled = false,
+}) {
+  final transportEnabled = switch (int.tryParse(
+    '${payload['protocolVersion']}',
+  )) {
+    neteaseDesktopLogVersion => desktopLogEnabled,
+    3 => nativeLogEnabled,
+    _ => true,
+  };
+  return transportEnabled &&
+      (hasOfficialNeteaseListeningOrigin(payload) ||
+          hasMemberLocalListeningGrant(payload));
+}
 
 /// A grant describes permission for this new measured interval; it never
 /// rewrites the real audioOrigin, nor upgrades pre-existing journal records.

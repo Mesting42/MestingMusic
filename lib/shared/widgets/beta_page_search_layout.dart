@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'collection_track_search.dart';
 import 'package:flutter/material.dart';
 import 'beta_glass_rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -64,10 +64,7 @@ class BetaPageSearchLayout extends StatelessWidget {
                       type: MaterialType.transparency,
                       child: GlassTabBar.searchable(
                         tabs: const [
-                          GlassTab(
-                            label: '搜索',
-                            icon: Icon(CupertinoIcons.search),
-                          ),
+                          GlassTab(label: '搜索', icon: Icon(musicSearchIcon)),
                         ],
                         selectedIndex: 0,
                         onTabSelected: (_) => controller.focus.requestFocus(),
@@ -82,6 +79,7 @@ class BetaPageSearchLayout extends StatelessWidget {
                         whitenAtBottom: false,
                         settings: betaMusicPillGlass(context),
                         searchConfig: GlassSearchBarConfig(
+                          searchIcon: const Icon(musicSearchIcon),
                           controller: controller.text,
                           focusNode: controller.focus,
                           hintText: controller.hintText,

@@ -2,7 +2,9 @@ package com.mesting.music
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +34,10 @@ internal object LyricsOverlayController {
     private const val SETTINGS_OVERLAY_MAX_WIDTH_DP = 360
     private const val SETTINGS_OVERLAY_SIDE_INSET_DP = 10
 
+    private val SETTINGS_INK = Color.rgb(32, 36, 43)
+    private val SETTINGS_MUTED = Color.rgb(65, 84, 109)
+    private val IOS_BLUE = Color.rgb(0, 122, 255)
+
     private val colorPalette = intArrayOf(
         Color.WHITE,
         Color.rgb(255, 212, 92),
@@ -52,7 +58,7 @@ internal object LyricsOverlayController {
     private var compactLyricsSurface: LinearLayout? = null
     private var compactDivider: View? = null
     private var compactControls: LinearLayout? = null
-    private var settingsContent: LinearLayout? = null
+    private var settingsContent: View? = null
     private var lyricStatusLabel: TextView? = null
     private var currentLine: TextView? = null
     private var nextLine: TextView? = null
@@ -62,6 +68,9 @@ internal object LyricsOverlayController {
     private var favoriteButton: TextView? = null
     private var lockStateLabel: TextView? = null
     private var settingsPreview: TextView? = null
+    private var settingsNextPreview: TextView? = null
+    private var fontStyle = OverlayLyricFont.SYSTEM
+    private val fontButtons = mutableListOf<Pair<OverlayLyricFont, TextView>>()
     private var fontSizeValue: TextView? = null
     private var fontSizeSeek: SeekBar? = null
     private var lockSwitch: Switch? = null
@@ -135,7 +144,8 @@ internal object LyricsOverlayController {
             }
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
-                if (locked || settingsExpanded) return false
+                if (locked) return false
+                if (settingsExpanded && event.actionMasked != MotionEvent.ACTION_OUTSIDE) return false
                 val layoutParams = params ?: return false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
@@ -185,9 +195,17 @@ internal object LyricsOverlayController {
             }
             layout.addView(content)
         }
-        settingsContent = buildSettingsContent(appContext).also {
-            it.visibility = View.GONE
-            layout.addView(it)
+        settingsContent = object : android.widget.ScrollView(appContext) {
+            override fun onMeasure(width: Int, height: Int) {
+                val maximum = (appContext.resources.displayMetrics.heightPixels - dp(80))
+                    .coerceAtLeast(dp(160))
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(maximum, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            addView(buildSettingsContent(appContext))
+            visibility = View.GONE
+            layout.addView(this)
         }
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -254,6 +272,7 @@ internal object LyricsOverlayController {
         lyricStatusLabel?.text = if (playing) "正在播放" else "已暂停"
         val requestedLocked = args["locked"] as? Boolean ?: locked
         locked = requestedLocked
+        fontStyle = OverlayLyricFont.fromKey(args["fontStyle"] as? String ?: fontStyle.key)
         fontSize = ((args["fontSize"] as? Number)?.toFloat() ?: fontSize).coerceIn(14f, 34f)
         val color = args["textColor"] as? String
         if (color != null) {
@@ -269,6 +288,9 @@ internal object LyricsOverlayController {
     private fun updateLyricLines(current: String, next: String) {
         val currentView = currentLine ?: return
         val nextView = nextLine ?: return
+        // Settings use the latest lyric even while compact text is animating.
+        settingsPreview?.text = current
+        settingsNextPreview?.text = next
         if (displayedCurrentLine.isEmpty()) {
             displayedCurrentLine = current
             displayedNextLine = next
@@ -308,7 +330,6 @@ internal object LyricsOverlayController {
                 displayedNextLine = next
                 currentView.text = current
                 nextView.text = next
-                settingsPreview?.text = current
                 currentView.alpha = 0f
                 nextView.alpha = 0f
                 currentView.translationY = travel
@@ -352,6 +373,8 @@ internal object LyricsOverlayController {
         favoriteButton = null
         lockStateLabel = null
         settingsPreview = null
+        settingsNextPreview = null
+        fontButtons.clear()
         fontSizeValue = null
         fontSizeSeek = null
         lockSwitch = null
@@ -374,7 +397,10 @@ internal object LyricsOverlayController {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(
                     ImageView(appContext).apply {
-                        setImageResource(R.drawable.mesting_mark_foreground)
+                        // Use the same adaptive launcher identity as the task
+                        // switcher. The old foreground-only mark rendered as
+                        // a blank tile on some OEM expanded panels.
+                        setImageResource(R.mipmap.ic_launcher)
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
                         setPadding(dp(6), dp(6), dp(6), dp(6))
                         contentDescription = "Mesting"
@@ -456,7 +482,11 @@ internal object LyricsOverlayController {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(0), dp(8), dp(0), dp(2))
-                settingsButton = controlButton(appContext, "", "settings").also(::addView)
+                settingsButton = controlButton(appContext, "", "settings").also { button ->
+                    // Inset the gear while keeping the shared 48dp touch target.
+                    (button.layoutParams as LinearLayout.LayoutParams).marginStart = dp(8)
+                    addView(button)
+                }
                 addView(View(appContext), LinearLayout.LayoutParams(0, dp(1), 1f))
                 addView(controlButton(appContext, "", "previous"))
                 playButton = controlButton(appContext, "", "playPause").also(::addView)
@@ -474,6 +504,9 @@ internal object LyricsOverlayController {
     private fun buildSettingsContent(appContext: Context) = LinearLayout(appContext).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
+        // Keep the last border and reset action inside the scroll viewport on
+        // small screens. The native ScrollView owns vertical scrolling.
+        setPadding(dp(16), dp(16), dp(16), dp(24))
         addView(
             LinearLayout(appContext).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -481,48 +514,30 @@ internal object LyricsOverlayController {
                 addView(
                     LinearLayout(appContext).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(settingText(appContext, "桌面歌词", 18f, Color.WHITE, true))
-                        addView(settingText(appContext, "样式修改会立即生效", 11f, Color.parseColor("#8CFFFFFF")))
+                        addView(settingText(appContext, "桌面歌词设置", 18f, SETTINGS_INK, true))
                     },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
                 )
                 addView(
-                    settingButton(appContext, "完成") { setSettingsExpanded(false) },
+                    settingButton(appContext, "关闭") { setSettingsExpanded(false) },
                     LinearLayout.LayoutParams(dp(68), dp(38)),
                 )
             },
         )
 
-        settingsPreview = settingText(appContext, "让音乐停留在桌面", fontSize, textColor, true).also {
-            it.gravity = Gravity.CENTER
-            it.maxLines = 2
-            it.background = gradientBackground(
-                intArrayOf(
-                    Color.parseColor("#20FFFFFF"),
-                    Color.parseColor("#0CFFFFFF"),
-                ),
-                Color.parseColor("#28FFFFFF"),
-                18f,
-            )
-            it.setPadding(dp(10), dp(12), dp(10), dp(12))
-            addView(
-                it,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(76),
-                ).apply { topMargin = dp(15) },
-            )
-        }
+        addView(settingText(appContext, "当前歌词预览", 11f, SETTINGS_MUTED, true))
+        settingsPreview = lyricTextView(appContext, fontSize, true).also(::addView)
+        settingsNextPreview = lyricTextView(appContext, fontSize - 4f, false).also(::addView)
 
         addView(
             LinearLayout(appContext).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(
-                    settingText(appContext, "字体大小", 14f, Color.WHITE, true),
+                    settingText(appContext, "字体大小", 14f, SETTINGS_INK, true),
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
                 )
-                fontSizeValue = settingText(appContext, "${fontSize.roundToInt()}sp", 13f, Color.parseColor("#FF70B7FF"), true).also(::addView)
+                fontSizeValue = settingText(appContext, "${fontSize.roundToInt()}sp", 13f, SETTINGS_MUTED, true).also(::addView)
             },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -532,8 +547,7 @@ internal object LyricsOverlayController {
         fontSizeSeek = SeekBar(appContext).also { seek ->
             seek.max = 20
             seek.progress = (fontSize - 14f).roundToInt()
-            seek.progressTintList = ColorStateList.valueOf(Color.parseColor("#FF0A84FF"))
-            seek.thumbTintList = ColorStateList.valueOf(Color.parseColor("#FF0A84FF"))
+            OverlayLyricSlider.apply(seek, IOS_BLUE)
             seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(view: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
@@ -547,8 +561,37 @@ internal object LyricsOverlayController {
             addView(seek, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
         }
 
+        addView(settingText(appContext, "字体风格", 14f, SETTINGS_INK, true))
+        addView(OverlayFontChoiceRow(appContext).apply {
+            setPadding(0, dp(2), 0, dp(4))
+            for (choice in OverlayLyricFont.entries) {
+                val button = settingText(appContext, "词\n" + choice.label, 13f, SETTINGS_INK, false).apply {
+                    gravity = Gravity.CENTER
+                    typeface = choice.typeface(appContext, false)
+                    includeFontPadding = true
+                    minimumHeight = dp(46)
+                    setPadding(dp(3), dp(5), dp(3), dp(5))
+                    contentDescription = choice.label
+                    setOnClickListener {
+                        fontStyle = choice
+                        applyAppearance()
+                        emitSettingsChanged()
+                    }
+                }
+                // Measure each typeface at the current system font scale.
+                // The row then gives all cards the tallest natural height.
+                addView(button, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                })
+                fontButtons += choice to button
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
         addView(
-            settingText(appContext, "字体颜色", 14f, Color.WHITE, true),
+            settingText(appContext, "字体颜色", 14f, SETTINGS_INK, true),
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -561,7 +604,7 @@ internal object LyricsOverlayController {
                 clipChildren = false
                 clipToPadding = false
                 setPadding(dp(2), dp(5), dp(2), dp(2))
-                colorPalette.toList().chunked(4).forEach { rowColors ->
+                colorPalette.toList().chunked(8).forEach { rowColors ->
                     addView(
                         LinearLayout(appContext).apply {
                             orientation = LinearLayout.HORIZONTAL
@@ -569,17 +612,11 @@ internal object LyricsOverlayController {
                             clipChildren = false
                             clipToPadding = false
                             rowColors.forEach { color ->
-                                val button = TextView(appContext).apply {
+                                val button = OverlayColorDot(appContext, color).apply {
                                     gravity = Gravity.CENTER
                                     includeFontPadding = false
                                     textSize = 15f
-                                    setTextColor(
-                                        if (color == Color.WHITE) {
-                                            Color.DKGRAY
-                                        } else {
-                                            Color.WHITE
-                                        },
-                                    )
+                                    setTextColor(if (Color.luminance(color) > .45f) Color.DKGRAY else Color.WHITE)
                                     contentDescription = "选择歌词颜色"
                                     setOnClickListener {
                                         textColor = color
@@ -590,9 +627,9 @@ internal object LyricsOverlayController {
                                 colorButtons += color to button
                                 addView(
                                     button,
-                                    LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                                        marginStart = dp(4)
-                                        marginEnd = dp(4)
+                                    LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                                        marginStart = dp(2)
+                                        marginEnd = dp(2)
                                         topMargin = dp(3)
                                         bottomMargin = dp(3)
                                     },
@@ -621,8 +658,8 @@ internal object LyricsOverlayController {
                 addView(
                     LinearLayout(appContext).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(settingText(appContext, "锁定桌面歌词", 14f, Color.WHITE, true))
-                        addView(settingText(appContext, "锁定后防止误拖动", 10f, Color.parseColor("#80FFFFFF")))
+                        addView(settingText(appContext, "锁定桌面歌词", 14f, SETTINGS_INK, true))
+                        addView(settingText(appContext, "锁定后防止误拖动", 10f, SETTINGS_MUTED))
                     },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
                 )
@@ -653,6 +690,7 @@ internal object LyricsOverlayController {
         addView(
             settingButton(appContext, "恢复默认样式") {
                 fontSize = 17f
+                fontStyle = OverlayLyricFont.SYSTEM
                 textColor = Color.WHITE
                 locked = false
                 applyAppearance()
@@ -680,10 +718,18 @@ internal object LyricsOverlayController {
         compactHeader?.visibility = if (expanded) View.VISIBLE else View.GONE
         compactDivider?.visibility = if (expanded) View.VISIBLE else View.GONE
         compactControls?.visibility = if (expanded) View.VISIBLE else View.GONE
+        compactControls?.background = if (expanded) {
+            // The lyric text remains open to the shared glass surface. This
+            // lower plate gives the playback controls a tactile base without
+            // adding a second opaque card behind the lyrics.
+            roundedBackground("#16FFFFFF", "#24FFFFFF", 18f)
+        } else {
+            null
+        }
         lyricStatusLabel?.visibility = View.GONE
         currentLine?.gravity = Gravity.CENTER
         nextLine?.gravity = Gravity.CENTER
-        nextLine?.visibility = View.GONE
+        nextLine?.visibility = View.VISIBLE
 
         root?.apply {
             setPadding(dp(if (expanded || settingsExpanded) 16 else 12),
@@ -692,10 +738,12 @@ internal object LyricsOverlayController {
                 dp(if (expanded || settingsExpanded) 12 else 4))
             background = null
         }
-        glassHost?.appearance(settingsExpanded)
-        // The expanded controller is one composed surface. Keeping the lyric
-        // stage unboxed removes the heavy nested-card look while the toolbar
-        // below still gives the controls a clear tactile boundary.
+        glassHost?.appearance(when {
+            settingsExpanded -> LyricsOverlayGlassHost.Surface.SETTINGS
+            expanded -> LyricsOverlayGlassHost.Surface.CONTROLS
+            else -> LyricsOverlayGlassHost.Surface.LYRICS
+        })
+        // The full window owns the glass. The current and next lines share it.
         compactLyricsSurface?.background = null
 
         root?.let { view ->
@@ -805,9 +853,32 @@ internal object LyricsOverlayController {
             dp(1).toFloat(),
             Color.parseColor("#73000000"),
         )
-        settingsPreview?.text = currentLine?.text ?: "让音乐停留在桌面"
-        settingsPreview?.textSize = fontSize
-        settingsPreview?.setTextColor(textColor)
+        val appContext = context ?: return
+        val primary = fontStyle.typeface(appContext, true)
+        val secondary = fontStyle.typeface(appContext, false)
+        currentLine?.typeface = primary
+        nextLine?.typeface = secondary
+        settingsPreview?.apply {
+            if (text.isNullOrEmpty()) text = currentLine?.text ?: ""
+            textSize = fontSize
+            typeface = primary
+            setTextColor(textColor)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.DKGRAY)
+        }
+        settingsNextPreview?.apply {
+            if (text.isNullOrEmpty()) text = nextLine?.text ?: ""
+            textSize = (fontSize - 4f).coerceAtLeast(11f)
+            typeface = secondary
+            setTextColor((textColor and 0x00FFFFFF) or (185 shl 24))
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.DKGRAY)
+        }
+        fontButtons.forEach { (choice, button) ->
+            val selected = choice == fontStyle
+            button.isSelected = selected
+            button.background = if (selected)
+                roundedBackground("#2A0A84FF", "#900A84FF", 10f)
+            else roundedBackground("#20FFFFFF", "#52FFFFFF", 10f)
+        }
         fontSizeValue?.text = "${fontSize.roundToInt()}sp"
         lockButton?.background = if (locked) {
             roundedBackground("#330A84FF", "#550A84FF", 999f)
@@ -853,12 +924,18 @@ internal object LyricsOverlayController {
         colorButtons.forEach { (color, button) ->
             val selected = (color and 0x00FFFFFF) == (textColor and 0x00FFFFFF)
             button.text = if (selected) "✓" else ""
-            button.background = colorDotBackground(color, selected)
+            button.isSelected = selected
         }
 
         val layoutParams = params
         val overlay = root
         if (layoutParams != null && overlay != null) {
+            // Android 12+ blocks pass-through from an over-opaque untrusted
+            // overlay, even if the window's background pixels are transparent.
+            layoutParams.alpha = if (locked && Build.VERSION.SDK_INT >= 31) {
+                val input = appContext.getSystemService(android.hardware.input.InputManager::class.java)
+                (input?.maximumObscuringOpacityForTouch ?: 0.8f).coerceAtMost(0.8f)
+            } else 1f
             layoutParams.flags = if (locked) {
                 layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             } else {
@@ -877,6 +954,7 @@ internal object LyricsOverlayController {
             mapOf(
                 "action" to "settingsChanged",
                 "fontSize" to fontSize.toDouble(),
+                "fontStyle" to fontStyle.key,
                 "textColor" to String.format("#%08X", textColor.toLong() and 0xFFFFFFFFL),
                 "locked" to locked,
             ),
@@ -1024,17 +1102,11 @@ internal object LyricsOverlayController {
             text = label
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(IOS_BLUE)
             typeface = Typeface.DEFAULT_BOLD
-            background = roundedBackground("#1AFFFFFF", "#30FFFFFF", 999f)
+            background = null
             setOnClickListener { onClick() }
         }
-
-    private fun colorDotBackground(color: Int, selected: Boolean) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-        setStroke(dp(if (selected) 3 else 1), if (selected) Color.WHITE else Color.parseColor("#35FFFFFF"))
-    }
 
     private fun roundedBackground(fill: String, stroke: String, radius: Float) =
         GradientDrawable().apply {
@@ -1067,4 +1139,34 @@ internal object LyricsOverlayController {
 
     private const val LYRIC_EXIT_DURATION_MS = 120L
     private const val LYRIC_ENTER_DURATION_MS = 220L
+}
+
+/** Measure all four font previews before equalizing their heights. Songti's
+ * taller font metrics expand the row so the other cards can stretch with it. */
+private class OverlayFontChoiceRow(context: Context) : LinearLayout(context) {
+    init {
+        orientation = HORIZONTAL
+        isBaselineAligned = false
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val height = (measuredHeight - paddingTop - paddingBottom).coerceAtLeast(0)
+        val cardHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+        for (index in 0 until childCount) {
+            val card = getChildAt(index)
+            val cardWidth = MeasureSpec.makeMeasureSpec(card.measuredWidth, MeasureSpec.EXACTLY)
+            card.measure(cardWidth, cardHeight)
+        }
+    }
+}
+
+/** The touch cell may stretch with the panel, but the fill is always circular. */
+private class OverlayColorDot(context: Context, color: Int) : TextView(context) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, fill)
+        super.onDraw(canvas)
+    }
 }

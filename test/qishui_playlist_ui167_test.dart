@@ -1,3 +1,4 @@
+import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -167,6 +168,8 @@ class _PlaylistPlayer174 extends Fake implements MestingAudioHandler {
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async {
     if (togetherGuard?.call() != false) queued = List.of(tracks);
@@ -307,7 +310,8 @@ void main() {
         scale: scale,
       );
       expect(find.text('我喜欢的'), findsOneWidget);
-      expect(find.text('18 首歌曲 · 公开歌单'), findsOneWidget);
+      expect(find.text('18 首歌曲'), findsOneWidget);
+      expect(find.textContaining('公开歌单'), findsOneWidget);
       expect(
         tester
             .widget<BetaMusicBottomBar>(find.byType(BetaMusicBottomBar))

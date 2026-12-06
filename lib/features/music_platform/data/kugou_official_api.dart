@@ -31,6 +31,14 @@ enum KugouOfficialRoute {
     'gateway.kugou.com',
     '/everydayrec.service/v2/everyday_song_recommend',
   ),
+  listenRewardTask(
+    'gateway.kugou.com',
+    '/youth/v1/activity/get_listen_song_task',
+  ),
+  listenRewardClaim(
+    'gateway.kugou.com',
+    '/youth/v1/recharge/receive_vip_listen_song',
+  ),
   friendRank('gateway.kugou.com', '/songplay/v1/rank/friend_play_duration'),
   medals('gateway.kugou.com', '/medal/v2/user_center/my_medals'),
   medalConfigs('gateway.kugou.com', '/medal/v1/medal/configs'),
@@ -134,6 +142,8 @@ class KugouOfficialApi {
     final identity = await device();
     _check(owner);
     final requestTime = clock().millisecondsSinceEpoch;
+    final claim = route == KugouOfficialRoute.listenRewardClaim;
+    final conceptReward = claim || route == KugouOfficialRoute.listenRewardTask;
     final encoded = body == null
         ? ''
         : jsonEncode({
@@ -172,31 +182,41 @@ class KugouOfficialApi {
           entry.key: entry.value,
       ...identity,
       'srcappid': '2919',
-      'appid': '${owner.kugouAppId}',
-      'clientver': '${owner.kugouClientVersion}',
+      // The youth reward belongs to the retained Concept credential.
+      'appid': conceptReward ? '3116' : '${owner.kugouAppId}',
+      'clientver': conceptReward ? '11440' : '${owner.kugouClientVersion}',
       // 听歌报告显式按秒；新版等级/勋章H5通用签名补全使用毫秒。
-      'clienttime': '${report ? requestTime ~/ 1000 : requestTime}',
+      'clienttime':
+          '${report && !conceptReward ? requestTime ~/ 1000 : requestTime}',
       'userid': owner.userId,
       if (route.host == 'inventory2018.kugou.com' &&
           route != KugouOfficialRoute.annualOverview) ...{
         // 官版年度报告采用 year 模式，不能把普通token参数套到年度合同。
         'kugouid': owner.userId, 'clienttoken': owner.kugouOfficialToken,
       } else
-        'token': owner.kugouOfficialToken,
+        'token': conceptReward ? owner.token : owner.kugouOfficialToken,
     };
     parameters['signature'] = signature(parameters, encoded);
     final headers = {
       'Accept': 'application/json',
       'Cache-Control': 'no-cache',
-      'Referer': 'https://h5.kugou.com/',
-      'Origin': 'https://h5.kugou.com',
+      'Referer': conceptReward
+          ? 'https://activity.kugou.com/'
+          : 'https://h5.kugou.com/',
+      'Origin': conceptReward
+          ? 'https://activity.kugou.com'
+          : 'https://h5.kugou.com',
     };
     if (body != null) {
       headers['Content-Type'] = 'application/json;charset=utf-8';
     }
-    final operation = route == KugouOfficialRoute.statistics
-        ? MusicNetworkOperation.kugouReportRead
-        : MusicNetworkOperation.read;
+    final operation = switch (route) {
+      KugouOfficialRoute.listenRewardTask =>
+        MusicNetworkOperation.rewardQualification,
+      KugouOfficialRoute.listenRewardClaim => MusicNetworkOperation.rewardClaim,
+      KugouOfficialRoute.statistics => MusicNetworkOperation.kugouReportRead,
+      _ => MusicNetworkOperation.read,
+    };
     try {
       // One bounded transaction covers headers AND body, with real abort and
       // no retry of uncertain writes (likes, medal wearing/claims or cities).
@@ -210,7 +230,7 @@ class KugouOfficialApi {
         build: (abort) {
           final request =
               http.AbortableRequest(
-                  body == null ? 'GET' : 'POST',
+                  body != null || claim ? 'POST' : 'GET',
                   Uri.https(route.host, route.path, parameters),
                   abortTrigger: abort,
                 )
@@ -232,6 +252,7 @@ class KugouOfficialApi {
         throw const FormatException();
       }
       final payload = Map<String, dynamic>.from(decoded);
+      if (conceptReward) return payload; // The task has its own business codes.
       if ('${payload['status']}' != '1') {
         final code = '${payload['errcode'] ?? payload['error_code'] ?? ''}';
         // listen-report-next 1_0_510 treats 30000 as its empty report,

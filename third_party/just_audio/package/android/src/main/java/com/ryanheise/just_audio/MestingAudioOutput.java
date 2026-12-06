@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Per-owner access to Media3's actual track, without probing players or hidden APIs.
  * Native requests, confirmed routes and paused preferences remain distinct. */
 public final class MestingAudioOutput {
+    public interface ProcessorRouteObserver { void changed(int kind); }
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ConcurrentHashMap<String, Entry> OWNERS = new ConcurrentHashMap<>();
 
@@ -19,6 +20,7 @@ public final class MestingAudioOutput {
         ExoPlayer player;
         volatile AudioDeviceInfo preferred;
         volatile Runnable observer;
+        volatile ProcessorRouteObserver processorObserver;
         AudioRouting.OnRoutingChangedListener routeListener;
     }
 
@@ -27,7 +29,33 @@ public final class MestingAudioOutput {
     }
 
     private static void publish(Entry entry) {
-        MAIN.post(() -> { if (entry.observer != null) entry.observer.run(); });
+        MAIN.post(() -> {
+            ProcessorRouteObserver processor = entry.processorObserver;
+            if (processor != null) {
+                AudioDeviceInfo device = null;
+                AudioTrack current = entry.track;
+                try { if (current != null) device = current.getRoutedDevice(); }
+                catch (IllegalStateException ignored) { /* Track released during routing. */ }
+                processor.changed(processorRoute(device));
+            }
+            if (entry.observer != null) entry.observer.run();
+        });
+    }
+
+    /** 0 is unknown, 1 is the built-in speaker, 2 is a confirmed headphone.
+     * Available/paired devices and paused preferences do not establish a route. */
+    private static int processorRoute(AudioDeviceInfo device) {
+        if (device == null) return 0;
+        switch (device.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return 1;
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return 2;
+            default: return 0;
+        }
     }
 
     public static void observe(String owner, Runnable observer) { entry(owner).observer = observer; }
@@ -42,19 +70,24 @@ public final class MestingAudioOutput {
         entry(to).preferred = entry(from).preferred;
     }
 
-    public static void attachPlayer(String owner, ExoPlayer player) {
+    public static void attachPlayer(String owner, ExoPlayer player, ProcessorRouteObserver processor) {
         Entry value = entry(owner);
         synchronized (value) {
             value.player = player;
+            value.processorObserver = processor;
             player.setPreferredAudioDevice(value.preferred);
         }
+        publish(value);
     }
 
     public static void releasePlayer(String owner, ExoPlayer player, AudioTrack track) {
         Entry value = entry(owner);
         synchronized (value) {
             // A stale disposal cannot unbind a newer lazy native instance.
-            if (value.player == player) value.player = null;
+            if (value.player == player) {
+                value.player = null;
+                value.processorObserver = null;
+            }
         }
         releaseTrack(owner, track);
     }

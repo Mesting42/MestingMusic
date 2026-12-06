@@ -1,0 +1,78 @@
+{
+  "version": "1.2.4",
+  "channel": "stable",
+  "released_at": "2026-11-20",
+  "candidate_version": "1.2.4-dev.1",
+  "regression": {
+    "formal_full_tests": 739,
+    "verify_log_sha256": "cf0ef9750e8e84e5d1a7e9149bb61b0bb7d7b1a1242f7c1824fc997b1993a26e"
+  },
+  "implementation_identical_to_accepted_candidate_except_version_constant": true,
+  "android": {
+    "signed": true,
+    "alignment_16KiB_verified": true,
+    "test_APK_sha256": "6407bc00eaccfc285f81b496e6f705c043147fd2416f07286f7a04c2ba28ed0c",
+    "consecutive_supply_threshold_bytes": 17825792,
+    "c_direct_trials": [
+      {
+        "verified_peer_bytes": 62914560,
+        "elapsed_ms": 17553,
+        "full_sha_verified": true,
+        "native_releases": 2
+      },
+      {
+        "verified_peer_bytes": 99614720,
+        "elapsed_ms": 16724,
+        "full_sha_verified": true,
+        "native_releases": 2
+      },
+      {
+        "verified_peer_bytes": 6291456,
+        "elapsed_ms": 30001,
+        "full_sha_verified": true,
+        "native_releases": 2
+      },
+      {
+        "verified_peer_bytes": 126554957,
+        "elapsed_ms": 15061,
+        "full_sha_verified": true,
+        "native_releases": 2
+      },
+      {
+        "verified_peer_bytes": 103486285,
+        "elapsed_ms": 17043,
+        "full_sha_verified": true,
+        "native_releases": 2
+      },
+      {
+        "verified_peer_bytes": 104857600,
+        "elapsed_ms": 17068,
+        "full_sha_verified": true,
+        "native_releases": 2
+      }
+    ],
+    "d_direct_trial": {
+      "verified_peer_bytes": 57671680,
+      "elapsed_ms": 13002,
+      "full_sha_verified": true,
+      "native_releases": 2
+    },
+    "all_sources": {
+      "full_verified": true,
+      "verified_peer_bytes": 64020987,
+      "elapsed_ms": 13039,
+      "full_sha_verified": true,
+      "native_releases": 3
+    }
+  },
+  "node_upgrade_required": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "limitations": [
+    "The accepted real-device trials used one tablet on its home Wi-Fi.",
+    "The user accepted the completed cross-network C trials without a second receiver Wi-Fi.",
+    "Host app developers sign and publish their own APKs."
+  ]
+}

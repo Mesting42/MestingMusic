@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../music_platform_providers.dart';
 import '../../platform_backend_providers.dart';
 import '../netease_providers.dart';
+import '../netease_profile_cache.dart';
 import 'official_footprint.dart';
 import 'official_footprint_reader.dart';
 import 'official_footprint_repository.dart';
@@ -22,9 +23,21 @@ final officialFootprintReaderProvider = Provider<OfficialFootprintReader?>((
   final account = ref.watch(platformAccountProvider).value;
   if (!ref.watch(usesNeteaseProvider) || account == null) return null;
   final owner = account.ownerId, token = account.token;
+  final cache = ref.watch(neteaseProfileCacheProvider);
+  final stored = cache?.read(owner, NeteaseProfileField.duration);
+  final savedSeconds = stored?.value;
   final reader = OfficialFootprintReader(
     ref.watch(officialFootprintSourceProvider),
     now: ref.watch(officialFootprintClockProvider),
+    initialTotal: savedSeconds is int
+        ? FootprintReading(value: savedSeconds, readAt: stored?.readAt)
+        : const FootprintReading(),
+    onTotalRead: (value) => cache?.store(
+      owner,
+      NeteaseProfileField.duration,
+      value.value,
+      readAt: value.readAt,
+    ),
     current: () =>
         ref.mounted &&
         ref.read(usesNeteaseProvider) &&

@@ -18,6 +18,7 @@ class NeteaseNativeLog {
     required int sequence,
     Uint8List? uuid,
     Uint8List? secret,
+    bool completeFrame = false,
   }) {
     if (sequence < 0 || sequence > 0xffffffff) {
       throw ArgumentError('Native sequence outside uint32');
@@ -49,11 +50,11 @@ class NeteaseNativeLog {
     if (info.length > 16000 || plain.isEmpty || plain.length > 48000) {
       throw ArgumentError('Native event exceeds bounded single-file size');
     }
-    // A valid Zstandard stream with one raw block avoids new native/dependency
-    // requirements. Like the official flush block, it leaves the stream open.
+    // Desktop uploads contain a complete Zstandard frame. The existing Android
+    // logger uses the stream's open flush block. Both fit in one raw block.
     final zstd = BytesBuilder()
       ..add([0x28, 0xb5, 0x2f, 0xfd, 0, 0x58])
-      ..add(_le(plain.length << 3, 3))
+      ..add(_le((plain.length << 3) | (completeFrame ? 1 : 0), 3))
       ..add(plain);
     final compressed = zstd.takeBytes();
     final counter = ByteData.sublistView(id).getUint32(12, Endian.little) >> 2;

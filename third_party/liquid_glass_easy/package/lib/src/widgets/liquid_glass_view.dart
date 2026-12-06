@@ -1093,6 +1093,9 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   }
 
   Widget _buildLensLayout() {
+    // Standalone chrome uses the child slot exclusively. Its moving pill
+    // never needs the layout builder or stack for positioned lens entries.
+    if (widget.children.isEmpty) return const SizedBox.shrink();
     // Both paths gate solely on shader availability. Impeller samples
     // the live backdrop via BackdropFilter; Skia no longer waits for
     // the first capture either — when `_image` is still null the

@@ -496,6 +496,14 @@ vec2 applyLensMagnification(
     return lensCenterPx + (fragPx - lensCenterPx) / m;
 }
 
+// Rotate each Gaussian tap by the authored golden angle, 2.39996323 radians.
+// The caller computes the per-fragment starting direction once; the loop need
+// not evaluate sine and cosine again for every texture read.
+const highp mat2 glassBlurRotation = mat2(
+    -0.737368878, 0.675490294,
+    -0.675490294, -0.737368878
+);
+
 /* ===========================
    TINT
    =========================== */

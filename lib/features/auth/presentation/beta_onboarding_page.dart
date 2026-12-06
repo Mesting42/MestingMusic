@@ -1,59 +1,47 @@
-import '../../../shared/widgets/beta_selection_controls.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../shared/widgets/beta_glass_controls.dart';
-import '../../themes/theme_controller.dart';
-import '../../music_platform/music_platform_providers.dart';
-import 'mesting_music_companions.dart';
-import 'beta_player_style_previews.dart';
-import 'beta_guide_preview.dart';
-import '../../themes/music_typography.dart';
 
-/// Content is deliberately grounded in the Beta's current capabilities.
-/// Demonstrations never write to cloud accounts or start a second player.
-const betaGuidePages = <({String title, String body, List<String> tags})>[
+import '../../../shared/widgets/beta_glass_controls.dart';
+import '../../../shared/widgets/beta_selection_controls.dart';
+import '../../music_platform/music_platform_providers.dart';
+import '../../themes/music_typography.dart';
+import '../../themes/theme_controller.dart';
+import 'beta_guide_preview.dart';
+import 'beta_player_style_previews.dart';
+import 'mesting_music_companions.dart';
+
+typedef _GuidePage = ({String title, String body});
+
+// A page starts with its heading. Later headings also track horizontal travel.
+const _moduleStops = [0.0, .26, .61, 1.0];
+
+const betaGuidePages = <_GuidePage>[
   (
     title: '发现你的音乐',
+    body: '从首页查看每日推荐、新歌和榜单，在发现页试试私人 FM 或刷歌推荐。轻点搜索，可在歌曲、专辑、歌手、歌单和歌词之间切换。',
+  ),
+  (title: '播放与歌词', body: '轻点底部播放胶囊展开歌曲页，再点封面切换同步歌词。歌曲菜单可以查看评论、选择可用音质和更换播放器风格。'),
+  (
+    title: '待播与下载',
     body:
-        '首页提供每日推荐、猜你喜欢、新歌、榜单、新碟、主题与场景音乐，发现页可探索私人 FM 和刷歌推荐。搜索支持歌曲、专辑、歌手、歌单和歌词五类结果。',
-    tags: ['首页与发现', '五类搜索', '平台推荐'],
+        '单点一首歌即可播放，“播放全部”将整组加入队列。在待播列表拖动排序或左滑移除。在歌曲菜单可下载有权限的音质，已完成的文件可在设置中查找。',
   ),
   (
-    title: '播放与歌词',
-    body: '轻点底部播放胶囊展开播放器，点击封面查看同步歌词，再点上方封面返回。更多菜单提供歌曲评论、实际可用的音质与播放器风格。',
-    tags: ['完整播放器', '同步歌词', '双向切换'],
+    title: '三平台账号',
+    body: '酷狗音乐、网易云音乐和汽水音乐分别使用对应平台的账号。切换平台时，各自保留登录状态。收藏、歌单和会员功能按平台及账号权限显示。',
   ),
   (
-    title: '顺手的播放器操作',
-    body:
-        '从顶部灰条下拉收起播放器。底部可打开歌词、音频输出和待播列表；音频输出面板可调节系统媒体音量，并在同一卡片内选择本机或已连接耳机。新设备先在系统蓝牙设置中完成配对。',
-    tags: ['下拉收起', '系统音量', '输出设备'],
-  ),
-  (
-    title: '账号、收藏与签到',
-    body:
-        '登录酷狗后，可按平台权限使用收藏、个人歌单与评论，并在“我的 → 签到与会员”查看打卡和到期时间。奖励是否新增由平台确认，应用内播放目前不保证计入平台听歌时长。',
-    tags: ['酷狗账号', '收藏与歌单', '签到与会员'],
-  ),
-  (
-    title: '让音乐接着播放',
-    body:
-        '轻点歌曲只播放所选一首，“播放全部”才加入整组。在待播列表按住右侧手柄排序，左滑移除，随机与循环分别设置。手动待播优先，自动推荐有标注；上一首回到真实播放历史。',
-    tags: ['拖拽排序', '左滑移除', '手动优先'],
+    title: '和朋友一起听',
+    body: '在酷狗或网易云打开支持的一起听入口，邀请朋友同步播放。酷狗的歌手页和用户主页提供关注入口，在消息里可以查看私信和邀请。',
   ),
   (
     title: '调成你的样子',
     body:
-        '在“设置 → 装扮”选择浅色、深色或跟随系统，分别设置背景、进度条角色和启动页。启动页保留两张静态图与两段视频；小新进度角色还有七种可独立保存的天气。',
-    tags: ['外观模式', '启动页', '进度角色'],
+        '在“设置 → 装扮”更换主题、启动页和进度角色。“设置 → 玻璃效果”提供轻量、完整玻璃和动态性能三档。动态性能会随滑动与转场自动调整。',
   ),
-  (
-    title: '五种播放器风格',
-    body: '选一个喜欢的舞台，音乐照常继续。这里的选择会保存，也可随时从装扮或播放器更多菜单更换。',
-    tags: [],
-  ),
-  (title: '开始你的音乐之旅', body: '喜欢的音乐与熟悉的操作，都已准备好。以后也能在设置中的“使用指南”重新查看。', tags: []),
+  (title: '选择播放器风格', body: '点按任一预览即可保存为你的播放器风格。也可以在装扮或歌曲菜单里随时更换。'),
+  (title: '开始你的音乐之旅', body: '从首页找一首歌开始。想再看看这些操作，打开“设置 → 使用指南”。'),
 ];
 
 class BetaOnboardingPage extends ConsumerStatefulWidget {
@@ -62,125 +50,209 @@ class BetaOnboardingPage extends ConsumerStatefulWidget {
     this.replay = false,
     super.key,
   });
+
   final VoidCallback onFinish;
 
-  /// Reopening the guide is dismissible from every page; first-run onboarding
-  /// retains its existing skip-to-last flow and completion bookkeeping.
+  /// Settings replay can close immediately. First-run Skip takes users to
+  /// the final action, preserving the entry coordinator's completion rule.
   final bool replay;
+
   @override
   ConsumerState<BetaOnboardingPage> createState() => BetaOnboardingPageState();
 }
 
 class BetaOnboardingPageState extends ConsumerState<BetaOnboardingPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _pager = PageController();
-  int _index = 0;
-  int? _skipFrom;
+  late final _intro = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 640),
+  );
   late final _skip = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 340),
+    duration: const Duration(milliseconds: 360),
     value: 1,
   );
+  late final Listenable _modules = Listenable.merge([_intro, _skip]);
+  late final Listenable _headingMotion = Listenable.merge([_modules, _pager]);
+  int _index = 0;
+  int _presentedPage = 0;
+  int? _skipFrom;
+  bool _started = false;
+
+  int get _last => betaGuidePages.length - 1;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _intro.value = 1;
+    } else if (!_started) {
+      _intro.forward();
+    }
+    _started = true;
+  }
 
   Future<void> _skipToLast() async {
-    if (_index == 7 || _skipFrom != null) return;
-    final from = _index;
-    // Jump the actual pager once; only the outgoing/incoming pages animate.
-    // animateToPage(7) would sweep past six unrelated guide illustrations.
+    if (_index == _last || _skipFrom != null || !_pager.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pager.jumpToPage(_last);
+      _present(_last);
+      return;
+    }
     setState(() {
-      _skipFrom = from;
+      _skipFrom = _index;
       _skip.value = 0;
     });
-    _pager.jumpToPage(7);
+    // Show only the current and final pages, even when skipping from page one.
+    _pager.jumpToPage(_last);
+    _present(_last, headingAlreadyVisible: false);
     try {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _skip.value = 1;
-      } else {
-        await _skip.forward().orCancel;
-      }
+      await _skip.forward().orCancel;
     } on TickerCanceled {
       return;
     }
     if (mounted) setState(() => _skipFrom = null);
   }
 
-  /// The app-level entry dispatcher owns Android back while this overlay is up.
+  /// Android Back is also dispatched here by the app-level entry coordinator.
   void goBack() {
     if (_index > 0) _page(_index - 1);
   }
 
+  void _page(int index) {
+    if (!_pager.hasClients) return;
+    if (_skipFrom != null) {
+      _skip.stop();
+      setState(() => _skipFrom = null);
+    }
+    // Start from the current swipe or button animation, including reversals.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pager.jumpToPage(index);
+      _present(index);
+    } else {
+      _pager.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+  }
+
+  void _present(int page, {bool headingAlreadyVisible = true}) {
+    if (page == _presentedPage) return;
+    _presentedPage = page;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _intro.value = 1;
+    } else {
+      // The arriving heading has already faded in with the swipe. Start the
+      // illustration on the very next frame and continue into the summary.
+      _intro.forward(from: headingAlreadyVisible ? _moduleStops[1] : 0);
+    }
+  }
+
+  bool _pageSettled(ScrollEndNotification event) {
+    // The vertical scroll view belongs to each guide page. A partially dragged
+    // or cancelled horizontal gesture must not start another page's modules.
+    if (event.depth == 0 && event.metrics.axis == Axis.horizontal) {
+      _present(_pager.page?.round() ?? _index);
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _intro.dispose();
     _skip.dispose();
     _pager.dispose();
     super.dispose();
   }
 
-  void _page(int index) {
-    // PageController rejects a zero-duration scroll activity. Reduced motion
-    // uses a real jump, leaving the same page/state and accessible controls.
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pager.jumpToPage(index);
-      return;
-    }
-    _pager.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeInOutCubic,
+  Widget _content(int index, {bool departingSkip = false}) {
+    return _GuideContent(
+      key: ValueKey(index),
+      index: index,
+      module: (stage, child) => _GuideModule(
+        key: ValueKey('guide-module-$index-$stage'),
+        motion: stage == 0 && !departingSkip ? _headingMotion : _modules,
+        stage: stage,
+        progress: () {
+          if (departingSkip) return 1 - _skip.value;
+          if (index == _presentedPage) return _intro.value;
+          if (stage != 0 || _skipFrom != null || !_pager.hasClients) return 0;
+          // Bind only the heading to swipe position. A cancelled drag winds
+          // back naturally and never starts the offscreen content modules.
+          final distance = (index - (_pager.page ?? _index)).abs();
+          return ((.98 - distance) / .55).clamp(0.0, 1.0) * _moduleStops[1];
+        },
+        child: child,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onSurface;
+    final colors = Theme.of(context).colorScheme;
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          if (_index > 0) {
-            _page(_index - 1);
-          } else {
-            widget.onFinish();
-          }
+        if (didPop) return;
+        if (_index > 0) {
+          goBack();
+        } else {
+          widget.onFinish();
         }
       },
       child: Scaffold(
         key: const ValueKey('beta10-onboarding'),
+        backgroundColor: colors.surface,
         body: DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: Theme.of(context).brightness == Brightness.dark
-                  ? const [Color(0xFF22181D), Color(0xFF101114)]
-                  : const [Color(0xFFFFF0E9), Color(0xFFFFFDFB)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                  colors.primary.withValues(alpha: .12),
+                  colors.surface,
+                ),
+                colors.surface,
+                colors.surfaceContainerLow,
+              ],
+              stops: const [0, .52, 1],
             ),
           ),
           child: SafeArea(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
+                constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 14, 24, 8),
+                      padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
                       child: Row(
                         children: [
+                          Icon(
+                            CupertinoIcons.music_note,
+                            size: 19,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 8),
                           const Expanded(
                             child: Text(
                               'Mesting Music',
                               style: TextStyle(
-                                fontSize: MusicTypography.headingSize,
-                                fontWeight: MusicTypography.titleWeight,
-                                color: Color(0xFFDE5757),
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                           BetaGlassButton(
-                            height: 42,
+                            height: 44,
                             onPressed: widget.replay
                                 ? widget.onFinish
-                                : _index == betaGuidePages.length - 1
+                                : _index == _last
                                 ? null
                                 : _skipToLast,
                             child: Text(widget.replay ? '关闭' : '跳过'),
@@ -189,88 +261,76 @@ class BetaOnboardingPageState extends ConsumerState<BetaOnboardingPage>
                       ),
                     ),
                     Expanded(
-                      child: AnimatedBuilder(
-                        animation: _skip,
-                        builder: (context, child) {
-                          final p = Curves.easeInOutCubic.transform(
-                            _skip.value,
-                          );
-                          return Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Opacity(
-                                opacity: _skipFrom == null ? 1 : p,
-                                child: FractionalTranslation(
-                                  translation: Offset(
-                                    _skipFrom == null ? 0 : .12 * (1 - p),
-                                    0,
-                                  ),
-                                  child: child,
-                                ),
-                              ),
-                              if (_skipFrom != null)
-                                IgnorePointer(
-                                  child: Opacity(
-                                    opacity: 1 - p,
-                                    child: FractionalTranslation(
-                                      translation: Offset(-.12 * p, 0),
-                                      child: _GuideContent(index: _skipFrom!),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                        child: PageView.builder(
-                          controller: _pager,
-                          itemCount: betaGuidePages.length,
-                          onPageChanged: (value) =>
-                              setState(() => _index = value),
-                          itemBuilder: (_, index) => TickerMode(
-                            enabled: index == _index,
-                            child: _GuideContent(index: index),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
-                          for (var i = 0; i < 8; i++)
-                            Semantics(
-                              label: '第 ${i + 1} 页，共 8 页',
-                              selected: i == _index,
-                              child: GestureDetector(
-                                onTap: () => _page(i),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 8,
-                                  ),
-                                  child: AnimatedContainer(
-                                    key: ValueKey('guide-progress-$i'),
-                                    duration: const Duration(milliseconds: 240),
-                                    width: i == _index ? 26 : 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(9),
-                                      color: i == _index
-                                          ? Theme.of(
-                                              context,
-                                            ).colorScheme.primary
-                                          : ink.withValues(alpha: .22),
-                                    ),
-                                  ),
+                          NotificationListener<ScrollEndNotification>(
+                            onNotification: _pageSettled,
+                            child: PageView.builder(
+                              controller: _pager,
+                              itemCount: betaGuidePages.length,
+                              onPageChanged: (value) {
+                                if (value != _index) {
+                                  setState(() => _index = value);
+                                }
+                              },
+                              itemBuilder: (_, index) => TickerMode(
+                                enabled: index == _index,
+                                child: _content(index),
+                              ),
+                            ),
+                          ),
+                          if (_skipFrom case final from?)
+                            IgnorePointer(
+                              child: ExcludeSemantics(
+                                child: TickerMode(
+                                  enabled: false,
+                                  child: _content(from, departingSkip: true),
                                 ),
                               ),
                             ),
                         ],
                       ),
                     ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < betaGuidePages.length; i++)
+                          Semantics(
+                            label: '第 ${i + 1} 页，共 ${betaGuidePages.length} 页',
+                            selected: i == _index,
+                            button: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _page(i),
+                              child: SizedBox(
+                                width: 29,
+                                height: 44,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    key: ValueKey('guide-progress-$i'),
+                                    duration: reduced
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 200),
+                                    width: i == _index ? 21 : 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      color: i == _index
+                                          ? colors.primary
+                                          : colors.onSurface.withValues(
+                                              alpha: .22,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                      padding: const EdgeInsets.fromLTRB(24, 3, 24, 16),
                       child: Row(
                         children: [
                           if (_index > 0) ...[
@@ -278,19 +338,19 @@ class BetaOnboardingPageState extends ConsumerState<BetaOnboardingPage>
                               width: 52,
                               height: 52,
                               label: '上一页',
-                              onPressed: () => _page(_index - 1),
+                              onPressed: goBack,
                               child: const Icon(CupertinoIcons.chevron_back),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 10),
                           ],
                           Expanded(
                             child: BetaGlassButton(
-                              accent: true,
+                              blue: true,
                               key: const ValueKey('guide-next'),
-                              onPressed: () => _index == 7
-                                  ? widget.onFinish()
-                                  : _page(_index + 1),
-                              child: Text(_index == 7 ? '开始使用' : '下一步'),
+                              onPressed: _index == _last
+                                  ? widget.onFinish
+                                  : () => _page(_index + 1),
+                              child: Text(_index == _last ? '开始使用' : '下一步'),
                             ),
                           ),
                         ],
@@ -307,103 +367,122 @@ class BetaOnboardingPageState extends ConsumerState<BetaOnboardingPage>
   }
 }
 
+/// Adjacent intervals keep the modules distinct with no idle timing gap.
+class _GuideModule extends StatelessWidget {
+  const _GuideModule({
+    required this.motion,
+    required this.stage,
+    required this.progress,
+    required this.child,
+    super.key,
+  });
+
+  final Listenable motion;
+  final int stage;
+  final double Function() progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return AnimatedBuilder(
+      animation: motion,
+      child: RepaintBoundary(child: child),
+      builder: (_, child) {
+        final amount = Interval(
+          _moduleStops[stage],
+          _moduleStops[stage + 1],
+          curve: Curves.easeOutQuart,
+        ).transform(progress());
+        final travel = (1 - amount) * (10 + stage * 3);
+        return IgnorePointer(
+          ignoring: amount == 0,
+          child: Opacity(
+            opacity: amount,
+            child: Transform.translate(offset: Offset(0, travel), child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _GuideContent extends ConsumerWidget {
-  const _GuideContent({required this.index});
+  const _GuideContent({required this.index, required this.module, super.key});
+
   final int index;
+  final Widget Function(int stage, Widget child) module;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final page = betaGuidePages[index];
-    final platform = ref.watch(platformAccountProvider).value;
-    final body = index == 3 && platform == null
-        ? '游客可浏览公开内容、使用五类搜索并播放开放资源。登录酷狗后使用收藏、个人歌单与评论；签到和会员任务按平台结果展示。手机号验证码和多种扫码方式可在欢迎页选择。'
+    final guest =
+        index == 3 &&
+        ref.watch(
+          platformAccountProvider.select((account) => account.value == null),
+        );
+    final title = guest ? '游客与平台账号' : page.title;
+    final body = guest
+        ? '游客可浏览公开内容、搜索和播放开放资源。使用收藏、个人歌单和平台会员功能时，可以登录对应平台账号。'
         : page.body;
+    final preview = switch (index) {
+      6 => const BetaPlayerStylePreviews(),
+      7 => const MestingMusicCompanions(height: 176),
+      _ => BetaGuidePreview(index: index),
+    };
+
     return LayoutBuilder(
       builder: (context, bounds) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(28, 8, 28, 14),
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: (bounds.maxHeight - 22).clamp(0, double.infinity),
+            minHeight: (bounds.maxHeight - 24).clamp(0, double.infinity),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (index == 7)
-                const MestingMusicCompanions(height: 225)
-              else if (index == 6)
-                const SizedBox(
-                  width: double.infinity,
-                  child: BetaPlayerStylePreviews(),
-                )
-              else
-                GuideAnimatedScene(index: index),
-              const SizedBox(height: 26),
-              Text(
-                index == 3 && platform == null ? '账号与收藏' : page.title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: MusicTypography.titleSize,
-                  height: 1.2,
-                  fontWeight: MusicTypography.titleWeight,
+              module(
+                0,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 34,
+                      height: 1.15,
+                      fontWeight: MusicTypography.titleWeight,
+                      letterSpacing: -.6,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Text(
-                body,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: MusicTypography.subheadlineSize,
-                  height: 1.65,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: .8),
+              const SizedBox(height: 18),
+              module(1, preview),
+              const SizedBox(height: 18),
+              module(
+                2,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      body,
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: MusicTypography.bodySize,
+                        height: 1.58,
+                      ),
+                    ),
+                    if (index == 5) ...[
+                      const SizedBox(height: 12),
+                      const _ThemeChoices(),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(height: 24),
-              if (index == 5)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (final mode in [
-                      ('classic', '浅色'),
-                      ('classic-dark', '深色'),
-                      ('classic-system', '跟随系统'),
-                    ])
-                      BetaSelectionChip(
-                        label: Text(
-                          mode.$2,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        selected: ref.watch(musicThemeProvider).id == mode.$1,
-                        onSelected: (_) => ref
-                            .read(musicThemeProvider.notifier)
-                            .select(mode.$1),
-                      ),
-                  ],
-                )
-              else if (index == 6)
-                const SizedBox.shrink()
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (final tag in page.tags)
-                      Chip(
-                        label: Text(
-                          tag,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(fontSize: MusicTypography.captionSize),
-                        ),
-                        side: BorderSide.none,
-                        backgroundColor: const Color(
-                          0xFFDE5757,
-                        ).withValues(alpha: .12),
-                      ),
-                  ],
-                ),
             ],
           ),
         ),
@@ -412,10 +491,28 @@ class _GuideContent extends ConsumerWidget {
   }
 }
 
-/// Compatibility entry for guide previews, isolated from account/audio writes.
-class GuideAnimatedScene extends StatelessWidget {
-  const GuideAnimatedScene({required this.index, super.key});
-  final int index;
+class _ThemeChoices extends ConsumerWidget {
+  const _ThemeChoices();
+
   @override
-  Widget build(BuildContext context) => BetaGuidePreview(index: index);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(musicThemeProvider.select((theme) => theme.id));
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final mode in [
+          ('classic', '浅色'),
+          ('classic-dark', '深色'),
+          ('classic-system', '跟随系统'),
+        ])
+          BetaSelectionChip(
+            label: Text(mode.$2),
+            selected: selected == mode.$1,
+            onSelected: (_) =>
+                ref.read(musicThemeProvider.notifier).select(mode.$1),
+          ),
+      ],
+    );
+  }
 }

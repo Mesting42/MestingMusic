@@ -19,6 +19,7 @@ class PlatformCommentComposer extends StatelessWidget {
     this.reply,
     this.onCancelReply,
     this.hintText,
+    this.leading,
     this.sendLabel = '发送评论',
     this.actionIcon = CupertinoIcons.arrow_up,
     this.expandOnPress = true,
@@ -40,6 +41,7 @@ class PlatformCommentComposer extends StatelessWidget {
   /// Chat uses exactly the same optical surfaces as comments; only the copy
   /// changes. Keep the renderer and keyboard behaviour in this one component.
   final String? hintText;
+  final Widget? leading;
   final String sendLabel;
   final IconData actionIcon;
   final bool expandOnPress, singleLine, autofocus;
@@ -107,6 +109,7 @@ class PlatformCommentComposer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText:
                           hintText ?? (reply == null ? '写下你的评论…' : '回复评论…'),
+                      prefixIcon: leading,
                       counterText: '',
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(

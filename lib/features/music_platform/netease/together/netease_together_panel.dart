@@ -1,3 +1,4 @@
+import '../../../../shared/widgets/playback_rhythm_glyph.dart';
 import '../../../../shared/widgets/beta_content_insets.dart';
 import '../../../../shared/widgets/beta_page_motion.dart';
 import 'together_sync_diagnostics_page.dart';
@@ -18,6 +19,7 @@ import 'netease_together_player_header.dart';
 import 'netease_together_exit.dart';
 import '../../../../shared/widgets/liquid_glass_sheet.dart';
 import '../../../themes/music_application_theme.dart';
+import '../../../themes/beta_appearance.dart';
 import 'together_room_members.dart';
 import '../../../themes/music_typography.dart';
 
@@ -49,6 +51,215 @@ class NeteaseTogetherPanel extends ConsumerStatefulWidget {
   @override
   ConsumerState<NeteaseTogetherPanel> createState() =>
       _NeteaseTogetherPanelState();
+}
+
+class _TogetherRoomCard extends StatelessWidget {
+  const _TogetherRoomCard({required this.controller, required this.onCopy});
+
+  final NeteaseTogetherController controller;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final peer = controller.peers.firstOrNull;
+    final self =
+        controller.members
+            .where((person) => person.id == controller.self.id)
+            .firstOrNull ??
+        controller.self;
+    return PlatformPanel(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              const Text('正在一起听', style: MusicTypography.heading),
+              PlaybackRhythmGlyph(
+                color: scheme.onSurface,
+                enabled: controller.active && peer != null,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TogetherRoomMembers(self: self, peer: peer),
+          const SizedBox(height: 10),
+          Text(
+            peer == null ? '好友加入后开始同步' : '离开此页仍会继续同步',
+            textAlign: TextAlign.center,
+            style: MusicTypography.caption.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const Divider(height: 20),
+          Row(
+            children: [
+              Icon(
+                CupertinoIcons.location,
+                size: 21,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      controller.locationEnabled
+                          ? controller.distance.label
+                          : '双方距离',
+                      style: MusicTypography.headline,
+                    ),
+                    Text(
+                      controller.presenceNotice ??
+                          (controller.locationEnabled
+                              ? '当前房间已开启位置共享'
+                              : '双方开启位置后显示距离'),
+                      style: MusicTypography.caption.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: controller.locating
+                    ? null
+                    : controller.locationEnabled
+                    ? controller.disableLocation
+                    : () => requestTogetherLocation(context, controller),
+                child: Text(
+                  controller.locating
+                      ? '获取中…'
+                      : controller.locationEnabled
+                      ? '关闭共享'
+                      : '开启位置',
+                ),
+              ),
+            ],
+          ),
+          if (controller.locationEnabled)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: controller.locating
+                    ? null
+                    : controller.enableLocation,
+                icon: const Icon(CupertinoIcons.refresh, size: 16),
+                label: const Text('刷新当前位置'),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (controller.canInvitePeer) ...[
+                Expanded(
+                  child: _TogetherRoomAction(
+                    icon: CupertinoIcons.link,
+                    title: '复制邀请链接',
+                    onPressed: controller.busy ? null : onCopy,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: _TogetherRoomAction(
+                  icon: CupertinoIcons.list_bullet,
+                  title: '共享当前待播列表',
+                  compactTitle: '共享待播列表',
+                  onPressed: controller.busy
+                      ? null
+                      : controller.shareCurrentQueue,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const ValueKey('together-panel-exit'),
+              style: TextButton.styleFrom(
+                foregroundColor: BetaAppearance.systemRed(scheme.brightness),
+              ),
+              onPressed: controller.busy
+                  ? null
+                  : () => confirmNeteaseTogetherExit(context, controller),
+              child: controller.ending
+                  ? const BetaActivityIndicator()
+                  : const Text('退出一起听'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Measure with the actual font and accessibility scale before choosing the
+/// shorter share label. The accessible name still describes the full action.
+class _TogetherRoomAction extends StatelessWidget {
+  const _TogetherRoomAction({
+    required this.icon,
+    required this.title,
+    required this.onPressed,
+    this.compactTitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? compactTitle;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => BetaGlassButton(
+    onPressed: onPressed,
+    label: title,
+    height: 46 + MediaQuery.textScalerOf(context).scale(14),
+    horizontalPadding: 7,
+    fontSize: MusicTypography.footnoteSize,
+    borderRadius: 16,
+    castShadow: false,
+    child: ExcludeSemantics(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          var label = title;
+          if (compactTitle != null) {
+            final painter = TextPainter(
+              text: TextSpan(
+                text: title,
+                style: DefaultTextStyle.of(context).style,
+              ),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 1,
+            )..layout(maxWidth: constraints.maxWidth);
+            if (painter.didExceedMaxLines) label = compactTitle!;
+            painter.dispose();
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: onPressed == null
+                    ? null
+                    : BetaAppearance.accent(Theme.of(context).brightness),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, softWrap: false),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
 }
 
 class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
@@ -131,6 +342,7 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
                 ),
               ),
             ),
+            const SizedBox(width: 14),
             BetaGlassAction(
               label: '刷新一起听',
               icon: CupertinoIcons.refresh,
@@ -149,109 +361,16 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
                 EditorialTrackRow(track: track, contextTracks: [track]),
               if (controller.active) ...[
                 const SizedBox(height: 16),
-                PlatformPanel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '正在一起听',
-                        style: TextStyle(
-                          fontSize: MusicTypography.headingSize,
-                          fontWeight: MusicTypography.titleWeight,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TogetherRoomMembers(
-                        self:
-                            controller.members
-                                .where((p) => p.id == controller.self.id)
-                                .firstOrNull ??
-                            controller.self,
-                        peer: controller.peers.firstOrNull,
-                      ),
-                      if (controller.peers.isEmpty) ...[
-                        const SizedBox(height: 10),
-                        const Text('等待朋友加入…'),
-                      ],
-                      const SizedBox(height: 10),
-                      const Text('离开此页面后仍会继续同步，退出一起听后停止同步。'),
-                      const SizedBox(height: 14),
-                      BetaGlassButton(
-                        key: const ValueKey('together-panel-exit'),
-                        loading: controller.ending,
-                        onPressed: controller.busy
-                            ? null
-                            : () => confirmNeteaseTogetherExit(
-                                context,
-                                controller,
-                              ),
-                        child: const Text('退出一起听'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    controller.locationEnabled
-                        ? controller.distance.label
-                        : '双方距离',
-                  ),
-                  subtitle: Text(
-                    controller.presenceNotice ??
-                        (controller.locationEnabled
-                            ? '当前房间已开启位置共享'
-                            : '双方开启位置后显示距离'),
-                  ),
-                  trailing: TextButton(
-                    onPressed: controller.locating
-                        ? null
-                        : controller.locationEnabled
-                        ? controller.disableLocation
-                        : () => requestTogetherLocation(context, controller),
-                    child: Text(
-                      controller.locating
-                          ? '获取中…'
-                          : controller.locationEnabled
-                          ? '关闭共享'
-                          : '开启位置',
-                    ),
-                  ),
-                ),
-                if (controller.locationEnabled)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: controller.locating
-                          ? null
-                          : controller.enableLocation,
-                      icon: const Icon(CupertinoIcons.refresh, size: 18),
-                      label: const Text('刷新当前位置'),
-                    ),
-                  ),
-                if (controller.canInvitePeer)
-                  BetaGlassButton(
-                    onPressed: controller.busy
-                        ? null
-                        : () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: controller.invitationLink),
-                            );
-                            if (mounted) {
-                              setState(
-                                () => _localNotice = '邀请链接已复制，可发送给网易云官版好友',
-                              );
-                            }
-                          },
-                    child: const Text('复制邀请链接'),
-                  ),
-                if (controller.canInvitePeer) const SizedBox(height: 12),
-                BetaGlassButton(
-                  onPressed: controller.busy
-                      ? null
-                      : controller.shareCurrentQueue,
-                  child: const Text('共享当前待播列表'),
+                _TogetherRoomCard(
+                  controller: controller,
+                  onCopy: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: controller.invitationLink),
+                    );
+                    if (mounted) {
+                      setState(() => _localNotice = '邀请链接已复制，可发送给网易云官版好友');
+                    }
+                  },
                 ),
               ],
               if (_invitation != null && !controller.active) ...[

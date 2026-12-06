@@ -14,7 +14,6 @@ import 'package:mesting_music/features/music_platform/qishui/qishui_providers.da
 import 'package:mesting_music/features/music_platform/qishui/qishui_repository.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_search_catalog.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_search_page.dart';
-import 'package:mesting_music/shared/widgets/beta_bottom_search.dart';
 import 'qishui_protocol_test.dart' show sodaSession, fixtureJson;
 import 'qishui_search173_test.dart' show searchTrack173, searchResponse173;
 import 'qishui_ui_test.dart' show FixtureAccount;
@@ -53,11 +52,6 @@ void main() {
         ),
       ],
     );
-    final bottomHost = BetaBottomSearchHost(
-      location: '/search',
-      openMusicSearch: () {},
-    );
-    addTearDown(bottomHost.dispose);
     addTearDown(container.dispose);
     addTearDown(api.dispose);
     addTearDown(client.close);
@@ -73,7 +67,7 @@ void main() {
               data: MediaQuery.of(
                 context,
               ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: BetaBottomSearchScope(host: bottomHost, child: child!),
+              child: child!,
             ),
             home: const QishuiSearchPage(),
           ),
@@ -85,10 +79,7 @@ void main() {
   }
 
   Future<void> submit(WidgetTester tester, String query) async {
-    await tester.enterText(
-      find.byKey(const ValueKey('qishui-catalog-search-field')),
-      query,
-    );
+    await tester.enterText(find.byType(EditableText).hitTestable(), query);
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await settle(tester);
   }
@@ -182,7 +173,7 @@ void main() {
       };
     });
     await submit(tester, '歌手');
-    await tester.tap(find.text('歌手').last);
+    await tester.tap(find.byKey(const ValueKey('qishui-search-kind-artists')));
     await settle(tester);
     expect(find.text('搜索歌手'), findsOneWidget);
     await tester.tap(find.text('搜索歌手'));
@@ -308,7 +299,9 @@ void main() {
           size: const Size(320, 700),
         );
         await submit(tester, '歌手');
-        await tester.tap(find.text('歌手').last);
+        await tester.tap(
+          find.byKey(const ValueKey('qishui-search-kind-artists')),
+        );
         await settle(tester);
         expect(find.text('一位名字很长的测试歌手'), findsOneWidget);
         expect(find.text('0 首歌曲'), findsOneWidget);

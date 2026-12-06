@@ -1,3 +1,5 @@
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import 'library_collection_masthead.dart';
@@ -8,7 +10,6 @@ import '../../../shared/widgets/music_list_footer.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../../../shared/widgets/music_refresh_indicator.dart';
 import '../../../shared/widgets/music_skeleton.dart';
-import '../../../shared/widgets/artwork_loading_motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -156,6 +157,7 @@ class PlatformRecommendedSection extends ConsumerWidget {
         RetainedPlatformSnapshot(
           cacheKey:
               'home-recommend-${newSongs ? 'new' : kind?.name ?? 'daily'}',
+          sweepOnLoad: true,
           value: value,
           artwork: (tracks) => tracks.map((track) => track.coverAsset),
           loading: () => MusicSkeletonLoading(
@@ -240,7 +242,7 @@ class _PlatformRecommendationDetailState
   int _mergedExtraCount = -1, _mergedGeneration = -1;
   bool _loading = false, _more = true;
   String? _error;
-  String? _baseSignature;
+  (String?, String?, PlatformFmStation?)? _baseSignature;
   int _generation = 0;
   Set<String> _baseIds = {};
   List<Track>? _initialBase;
@@ -291,11 +293,29 @@ class _PlatformRecommendationDetailState
     }
   }
 
-  void _resetFirstScreen() {
-    _initialBase = null;
+  void _resetBatches([List<Track>? base]) {
+    _generation++;
+    _loading = false;
+    _extra.clear();
+    _more = true;
+    _error = null;
+    _initialBase = base;
     _firstScreenReady = false;
     _preparingFirstScreen = false;
     _initialError = null;
+  }
+
+  void _stageFirstScreen(List<Track> base, double viewportHeight) {
+    if (_preparingFirstScreen) return;
+    _preparingFirstScreen = true;
+    // Keep the existing bounded prefetch budget for the first viewport.
+    final minimum = ((viewportHeight - 180) / 70).ceil().clamp(1, 40);
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _generation) {
+        unawaited(_prepareFirstScreen(base, minimum));
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -342,193 +362,212 @@ class _PlatformRecommendationDetailState
         ? platformNewSongsProvider
         : platformDailyProvider;
     final value = ref.watch(provider);
-    final signature =
-        '${ref.watch(platformAccountProvider).value?.userId}:${ref.watch(platformFmStationProvider).name}';
+    final isFm = widget.kind == PlatformRecommendationKind.fm;
+    final account = ref.watch(platformAccountProvider).value;
+    final signature = (
+      account?.ownerId,
+      account?.token,
+      isFm ? ref.watch(platformFmStationProvider) : null,
+    );
     if (_baseSignature != signature) {
       _baseSignature = signature;
-      _generation++;
-      _loading = false;
-      _extra.clear();
-      _more = true;
-      _resetFirstScreen();
+      _resetBatches();
     }
+    void retry() {
+      setState(() => _resetBatches());
+      ref.invalidate(provider);
+    }
+
     return PlatformPageFrame(
       title: widget.title,
       headerInScroll: true,
       child: PlatformRankingScrollShell(
         title: widget.title,
-        child: value.when(
-          // Keep the mounted list and its scroll offset during a refresh. The
-          // refresh owner paints the top indicator; continuation/artwork waits
-          // remain at the trailing frontier of this same viewport.
-          skipLoadingOnRefresh: true,
-          loading: () => MusicSkeletonLoading(
-            label: widget.newSongs ? '新歌速递' : widget.title,
-            onRetry: () => ref.invalidate(provider),
-            child: const _RecommendationLoading(),
-          ),
-          error: (_, _) => EditorialEmpty(
-            '推荐暂时无法读取',
-            onRetry: () => ref.invalidate(provider),
-          ),
-          data: (base) {
-            if (widget.kind == PlatformRecommendationKind.fm &&
-                !identical(base, _initialBase)) {
-              _generation++;
-              _extra.clear();
-              _loading = false;
-              _more = true;
-              _resetFirstScreen();
-              _initialBase = base;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final fmBase = isFm && !value.isLoading
+                ? value.asData?.value
+                : null;
+            if (fmBase != null && !identical(fmBase, _initialBase)) {
+              _resetBatches(fmBase);
             }
-            if (widget.kind == PlatformRecommendationKind.fm &&
-                !_firstScreenReady) {
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  if (_initialError != null) {
-                    return EditorialEmpty(
-                      _initialError!,
-                      onRetry: () {
-                        setState(() {
-                          _generation++;
-                          _resetFirstScreen();
-                        });
-                        ref.invalidate(provider);
-                      },
-                    );
-                  }
-                  if (!_preparingFirstScreen) {
-                    _preparingFirstScreen = true;
-                    // Rows are at least 70dp (52dp artwork + 18dp padding).
-                    // Reserve the same 180dp as the list for floating controls.
-                    // At larger text sizes fewer rows fit, so this is conservative.
-                    final minimum = ((constraints.maxHeight - 180) / 70)
-                        .ceil()
-                        .clamp(1, 40);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && identical(_initialBase, base)) {
-                        unawaited(_prepareFirstScreen(base, minimum));
-                      }
-                    });
-                  }
-                  return const _RecommendationLoading();
-                },
-              );
+            final preparing =
+                isFm &&
+                !_firstScreenReady &&
+                _initialError == null &&
+                (value.isLoading || fmBase != null);
+            if (preparing && fmBase != null) {
+              _stageFirstScreen(fmBase, constraints.maxHeight);
             }
-            // Revealing thirty more rows must not re-index a fixed response of
-            // thousands of songs. Only a changed source snapshot/FM batch does.
-            if (!identical(base, _mergedBase) ||
-                _extra.length != _mergedExtraCount ||
-                _mergedGeneration != _generation) {
-              _mergedBase = base;
-              _mergedExtraCount = _extra.length;
-              _mergedGeneration = _generation;
-              _mergedSnapshot = <String, Track>{
-                for (final t in [...base, ..._extra]) t.id: t,
-              }.values.toList();
-              _baseIds = base.map((track) => track.id).toSet();
-            }
-            final tracks = _mergedSnapshot;
-            final visibleCount = widget.kind == null
-                ? _fixedVisible.clamp(0, tracks.length)
-                : tracks.length;
-            return MusicRefreshIndicator(
-              onRefresh: () async {
-                setState(() {
-                  _generation++;
-                  _loading = false;
-                  _extra.clear();
-                  _more = true;
-                  _resetFirstScreen();
-                });
-                ref.invalidate(provider);
-                await ref.read(provider.future);
-              },
-              child: AutomaticSongPaging(
-                songListId:
-                    'recommendations:${widget.kind?.name ?? 'daily'}:${widget.newSongs}',
-                fillInitialViewport:
-                    widget.kind != PlatformRecommendationKind.fm,
-                enabled: widget.kind == null
-                    ? visibleCount < tracks.length
-                    : _more && !_loading && _error == null,
-                onLoadMore: widget.kind == null
-                    ? () async {
-                        if (mounted) setState(() => _fixedVisible += 30);
-                      }
-                    : _load,
-                child: ListView.builder(
-                  cacheExtent: MediaQuery.sizeOf(context).height,
-                  padding: EdgeInsets.only(
-                    bottom: BetaContentInsets.musicBottomOf(context, 180),
-                  ),
-                  itemCount: visibleCount + 3,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return LibraryCollectionMasthead(
-                        title: widget.title,
-                        cover: tracks.firstOrNull?.coverAsset ?? '',
-                        total: tracks.length,
-                        countLabel: widget.kind == null
-                            ? null
-                            : '已加载 ${tracks.length} 首歌曲',
-                      );
-                    }
-                    if (index == 1) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: CollectionPlayAllButton(
-                            key: const ValueKey('recommendation-play-all'),
-                            // A radio/discovery feed has no finite "all". Start
-                            // its existing continuation session without turning
-                            // the preview into a manually queued playlist.
-                            label: widget.kind == null ? '播放全部' : '播放推荐',
-                            total: widget.kind == null ? tracks.length : null,
-                            onPressed: tracks.isEmpty
-                                ? null
-                                : widget.kind != null
-                                ? () => _play(
-                                    context,
-                                    ref,
-                                    tracks,
-                                    0,
-                                    widget.kind,
-                                  )
-                                : () => playBetaSelection(
-                                    context,
-                                    ref,
-                                    tracks.first,
-                                    playAll: tracks,
-                                  ),
+            // The same mounted placeholder spans the initial request and FM's
+            // extra batches, then fades into the complete first viewport.
+            final loading =
+                preparing ||
+                (value.isLoading && (!value.hasValue || value.isReloading));
+            return PlaylistLoading(
+              loading: loading,
+              cover: true,
+              playbackSecondaryCount: widget.kind == null ? 1 : 0,
+              loadingLabel: widget.title,
+              onRetry: retry,
+              child: loading
+                  ? const SizedBox.shrink()
+                  : value.when(
+                      // Keep the mounted list and its scroll offset during a refresh. The
+                      // refresh owner paints the top indicator; continuation/artwork waits
+                      // remain at the trailing frontier of this same viewport.
+                      skipLoadingOnRefresh: true,
+                      loading: () => const SizedBox.shrink(),
+                      error: (_, _) =>
+                          EditorialEmpty('推荐暂时无法读取', onRetry: retry),
+                      data: (base) {
+                        if (_initialError case final String error) {
+                          return EditorialEmpty(error, onRetry: retry);
+                        }
+                        // Revealing thirty more rows must not re-index a fixed response of
+                        // thousands of songs. Only a changed source snapshot/FM batch does.
+                        if (!identical(base, _mergedBase) ||
+                            _extra.length != _mergedExtraCount ||
+                            _mergedGeneration != _generation) {
+                          _mergedBase = base;
+                          _mergedExtraCount = _extra.length;
+                          _mergedGeneration = _generation;
+                          _mergedSnapshot = <String, Track>{
+                            for (final t in [...base, ..._extra]) t.id: t,
+                          }.values.toList();
+                          _baseIds = base.map((track) => track.id).toSet();
+                        }
+                        final tracks = _mergedSnapshot;
+                        final visibleCount = widget.kind == null
+                            ? _fixedVisible.clamp(0, tracks.length)
+                            : tracks.length;
+                        return MusicRefreshIndicator(
+                          onRefresh: () async {
+                            retry();
+                            await ref.read(provider.future);
+                          },
+                          child: AutomaticSongPaging(
+                            songListId:
+                                'recommendations:${widget.kind?.name ?? 'daily'}:${widget.newSongs}',
+                            fillInitialViewport:
+                                widget.kind != PlatformRecommendationKind.fm,
+                            enabled: widget.kind == null
+                                ? visibleCount < tracks.length
+                                : _more && !_loading && _error == null,
+                            onLoadMore: widget.kind == null
+                                ? () async {
+                                    if (mounted) {
+                                      setState(() => _fixedVisible += 30);
+                                    }
+                                  }
+                                : _load,
+                            child: ListView.builder(
+                              cacheExtent: MediaQuery.sizeOf(context).height,
+                              padding: EdgeInsets.only(
+                                bottom: BetaContentInsets.musicBottomOf(
+                                  context,
+                                  180,
+                                ),
+                              ),
+                              itemCount: visibleCount + 3,
+                              itemBuilder: (context, index) {
+                                if (index == 0) {
+                                  return LibraryCollectionMasthead(
+                                    title: widget.title,
+                                    cover: tracks.firstOrNull?.coverAsset ?? '',
+                                    total: tracks.length,
+                                    showCount: false,
+                                    search: CollectionTrackSearch(
+                                      tracks: tracks,
+                                      onSelected: (track) => playBetaSelection(
+                                        context,
+                                        ref,
+                                        track,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                if (index == 1) {
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      22,
+                                      8,
+                                      22,
+                                      12,
+                                    ),
+                                    child: PlaylistSongToolbar(
+                                      playLeading: widget.kind == null,
+                                      playKey: const ValueKey(
+                                        'recommendation-play-all',
+                                      ),
+                                      total: widget.kind == null
+                                          ? tracks.length
+                                          : null,
+                                      loadedCount: widget.kind == null
+                                          ? null
+                                          : tracks.length,
+                                      // A streaming feed keeps its refill session.
+                                      label: widget.kind == null
+                                          ? '播放全部'
+                                          : '播放推荐',
+                                      onPlayWithOrder:
+                                          tracks.isEmpty || widget.kind != null
+                                          ? null
+                                          : (order) => playBetaCollection(
+                                              context,
+                                              ref,
+                                              tracks,
+                                              order,
+                                            ),
+                                      onPlay:
+                                          tracks.isEmpty || widget.kind == null
+                                          ? null
+                                          : () => _play(
+                                              context,
+                                              ref,
+                                              tracks,
+                                              0,
+                                              widget.kind,
+                                            ),
+                                    ),
+                                  );
+                                }
+                                index -= 2;
+                                if (index < visibleCount) {
+                                  return EditorialTrackRow(
+                                    track: tracks[index],
+                                    contextTracks: tracks,
+                                    onPlay: () => _play(
+                                      context,
+                                      ref,
+                                      tracks,
+                                      index,
+                                      widget.kind,
+                                    ),
+                                  );
+                                }
+                                if (_loading) {
+                                  return const _RecommendationLoading();
+                                }
+                                if (_error != null) {
+                                  return TextButton(
+                                    onPressed: _load,
+                                    child: Text(_error!),
+                                  );
+                                }
+                                if (tracks.isEmpty) {
+                                  return const EditorialEmpty('平台暂未返回歌曲');
+                                }
+                                return (widget.kind != null && _more) ||
+                                        visibleCount < tracks.length
+                                    ? const SizedBox(height: 12)
+                                    : const MusicListEnd();
+                              },
+                            ),
                           ),
-                        ),
-                      );
-                    }
-                    index -= 2;
-                    if (index < visibleCount) {
-                      return EditorialTrackRow(
-                        track: tracks[index],
-                        contextTracks: tracks,
-                        onPlay: () =>
-                            _play(context, ref, tracks, index, widget.kind),
-                      );
-                    }
-                    if (_loading) {
-                      return const _RecommendationLoading();
-                    }
-                    if (_error != null) {
-                      return TextButton(onPressed: _load, child: Text(_error!));
-                    }
-                    if (tracks.isEmpty) return const EditorialEmpty('平台暂未返回歌曲');
-                    return (widget.kind != null && _more) ||
-                            visibleCount < tracks.length
-                        ? const SizedBox(height: 12)
-                        : const MusicListEnd();
-                  },
-                ),
-              ),
+                        );
+                      },
+                    ),
             );
           },
         ),
@@ -542,5 +581,5 @@ class _RecommendationLoading extends StatelessWidget {
   const _RecommendationLoading();
   @override
   Widget build(BuildContext context) =>
-      const ArtworkLoadingScope(child: MusicSkeletonRows(count: 5));
+      const PlaylistLoading(loading: true, child: SizedBox.shrink());
 }

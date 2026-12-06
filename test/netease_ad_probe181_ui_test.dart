@@ -20,6 +20,7 @@ import 'package:mesting_music/features/music_platform/netease/netease_rewards.da
 import 'package:mesting_music/features/music_platform/netease/netease_rewards_provider.dart';
 import 'package:mesting_music/features/music_platform/presentation/netease_reward_calendar.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_providers.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'netease_ad_probe181_test.dart' show adProbe181Report;
@@ -60,6 +61,9 @@ class _Rewards implements NeteaseRewardService {
   }
 
   @override
+  Future<Uri?> readOfficialFreeListenEntry() async => null;
+
+  @override
   Future<NeteaseRewardResult> claimAd({bool Function()? stillCurrent}) =>
       signIn();
 }
@@ -71,6 +75,13 @@ void main() {
   }
 
   setUpAll(() async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Mesting Music',
+      packageName: 'com.mesting.music',
+      version: '1.1.56',
+      buildNumber: '177',
+      buildSignature: '',
+    );
     await LiquidGlassWidgets.initialize();
     if (_capture) {
       await load147IconFonts();
@@ -201,7 +212,10 @@ void main() {
         await tester.ensureVisible(copy);
         await tester.tap(copy);
         await tester.pumpAndSettle();
-        expect((jsonDecode(clipboard) as Map)['rewardSubmitted'], isFalse);
+        final copied = jsonDecode(clipboard) as Map;
+        expect(copied['rewardSubmitted'], isFalse);
+        expect(copied['appVersion'], '1.1.56');
+        expect(copied['appVersionCode'], 177);
         expect(clipboard, isNot(contains('private-')));
         expect(find.text('已复制并核对，可粘贴发送。'), findsOneWidget);
         expect(tester.takeException(), isNull);

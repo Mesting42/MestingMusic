@@ -9,6 +9,9 @@ import 'package:path_provider/path_provider.dart';
 /// Release builds compile the logging/export branch away by default.
 class LocalMusicDiagnostics {
   static const enabled = bool.fromEnvironment('MESTING_LOCAL_DIAGNOSTICS');
+  static const _timingExport = bool.fromEnvironment(
+    'MESTING_LOCAL_FRAME_TIMING_EXPORT',
+  );
   static final _emitted = <String, int>{};
 
   static void record(String event, Map<String, Object?> fields) {
@@ -34,7 +37,9 @@ class LocalMusicDiagnostics {
   /// Copies timing-only data to this app's external files folder so ADB can
   /// collect it without account access, root, clipboard reads, or force-stop.
   static Future<void> exportTiming(Map<String, Object> report) async {
-    if (!enabled || !Platform.isAndroid) return;
+    // A local comparison build can export the opted-in manual capture without
+    // turning on unrelated diagnostic logging during a cadence measurement.
+    if ((!enabled && !_timingExport) || !Platform.isAndroid) return;
     try {
       final root = await getExternalStorageDirectory();
       if (root == null) return;

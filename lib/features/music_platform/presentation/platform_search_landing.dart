@@ -1,3 +1,6 @@
+import '../../../shared/widgets/playlist_play_count_badge.dart';
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import 'platform_collection_play.dart';
 import 'platform_public_playlist_header.dart';
 import 'library_collection_masthead.dart';
@@ -11,8 +14,10 @@ import '../../../shared/widgets/route_settled_content.dart';
 import 'dart:convert';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/automatic_song_paging.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/music_activity_indicator.dart';
+import '../../../shared/widgets/music_skeleton.dart';
 import '../../../core/cache/cached_browse_loader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/models/track.dart';
@@ -101,9 +106,6 @@ class _PlatformSearchLandingState extends ConsumerState<PlatformSearchLanding> {
 
   @override
   Widget build(BuildContext context) {
-    final history = ref.watch(
-      musicSearchControllerProvider.select((s) => s.recentSearches),
-    );
     final boards = ref.watch(platformHotSearchProvider);
     return ListView(
       padding: BetaContentInsets.musicPaddingOf(
@@ -111,31 +113,7 @@ class _PlatformSearchLandingState extends ConsumerState<PlatformSearchLanding> {
         EdgeInsets.fromLTRB(22, 20, 22, 190),
       ),
       children: [
-        if (history.isNotEmpty) ...[
-          Row(
-            children: [
-              Text('搜索历史', style: Theme.of(context).textTheme.titleMedium),
-              const Spacer(),
-              TextButton(
-                onPressed: () => ref
-                    .read(musicSearchControllerProvider.notifier)
-                    .clearRecentSearches(),
-                child: const Text('清空'),
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final word in history)
-                ActionChip(
-                  label: Text(word),
-                  onPressed: () => widget.onSearch(word),
-                ),
-            ],
-          ),
-          const SizedBox(height: 22),
-        ],
+        MusicSearchHistory(onSearch: widget.onSearch),
         Row(
           children: [
             Text('热门搜索', style: Theme.of(context).textTheme.titleLarge),
@@ -157,7 +135,15 @@ class _PlatformSearchLandingState extends ConsumerState<PlatformSearchLanding> {
         ),
         boards.when(
           skipError: true,
-          loading: () => const PlatformFeedbackState(loading: true),
+          loading: () => MusicSkeletonLoading(
+            label: '热门搜索',
+            onRetry: () => ref.invalidate(platformHotSearchProvider),
+            child: const MusicSkeletonRows(
+              count: 4,
+              artwork: false,
+              rowHeight: 46,
+            ),
+          ),
           error: (_, _) => EditorialEmpty(
             '热搜暂时无法加载',
             onRetry: () => ref.invalidate(platformHotSearchProvider),
@@ -184,8 +170,48 @@ class _PlatformSearchLandingState extends ConsumerState<PlatformSearchLanding> {
                 _ExploreSection(kind: kind),
             ],
           ),
-          placeholder: const SizedBox(height: 182),
+          placeholder: const MusicSkeletonCovers(width: 132, height: 190),
         ),
+      ],
+    );
+  }
+}
+
+/// History actions share the same typography and account-scoped store.
+class MusicSearchHistory extends ConsumerWidget {
+  const MusicSearchHistory({required this.onSearch, super.key});
+  final ValueChanged<String> onSearch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(
+      musicSearchControllerProvider.select((s) => s.recentSearches),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (history.isNotEmpty) ...[
+          Row(
+            children: [
+              Text('搜索历史', style: Theme.of(context).textTheme.titleMedium),
+              const Spacer(),
+              TextButton(
+                onPressed: () => ref
+                    .read(musicSearchControllerProvider.notifier)
+                    .clearRecentSearches(),
+                child: const Text('清空'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final word in history)
+                ActionChip(label: Text(word), onPressed: () => onSearch(word)),
+            ],
+          ),
+          const SizedBox(height: 22),
+        ],
       ],
     );
   }
@@ -198,7 +224,11 @@ class _ExploreSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(platformExploreProvider(kind))
       .when(
-        loading: () => const SizedBox.shrink(),
+        loading: () => MusicSkeletonLoading(
+          label: kind.label,
+          onRetry: () => ref.invalidate(platformExploreProvider(kind)),
+          child: const MusicSkeletonCovers(width: 132, height: 190),
+        ),
         error: (error, _) => Padding(
           padding: const EdgeInsets.only(bottom: 18),
           child: Row(
@@ -277,10 +307,21 @@ class _ExploreSection extends ConsumerWidget {
                                       borderRadius: BorderRadius.circular(14),
                                       child: Stack(
                                         children: [
-                                          ArtworkImage(
-                                            uri: item.cover,
-                                            width: 132,
-                                            height: 132,
+                                          PlaylistPlayCountOverlay(
+                                            count:
+                                                item.kind ==
+                                                        PlatformExploreKind
+                                                            .playlist ||
+                                                    item.kind ==
+                                                        PlatformExploreKind
+                                                            .theme
+                                                ? item.playCount
+                                                : null,
+                                            child: ArtworkImage(
+                                              uri: item.cover,
+                                              width: 132,
+                                              height: 132,
+                                            ),
                                           ),
                                           if ({
                                             PlatformExploreKind.rank,
@@ -343,7 +384,7 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
 
   /// Scene/tag/album song pages use the same complete-collection boundary as
   /// public playlists. A late read cannot replace another page/account's queue.
-  Future<void> _playAll() async {
+  Future<void> _playAll(PlaybackOrder order) async {
     if (_playingAll || _busy || _tracks.isEmpty) return;
     final lease = PlatformCoverPlayLease(ref, context, () => mounted);
     setState(() => _playingAll = true);
@@ -354,7 +395,13 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
         () => lease.current,
       );
       if (mounted && lease.current && all.isNotEmpty) {
-        await playBetaSelection(context, ref, all.first, playAll: all);
+        await playBetaCollection(
+          context,
+          ref,
+          all,
+          order,
+          stillCurrent: () => lease.current,
+        );
       }
     } catch (error) {
       if (mounted && lease.current) showPlatformFailure(context, error);
@@ -495,7 +542,13 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
         _resolvedItem?.sceneContent == PlatformSceneContent.collections;
     final collectionHeader = !collectionScene;
     final content = AutomaticSongPaging(
-      songListId: 'explore:${widget.item.kind.name}:${widget.item.id}',
+      // Playlist IDs are scoped by SongListOwnerScope. Use a new namespace
+      // so old route-wide records cannot be inherited from another screen.
+      songListId: widget.item.kind == PlatformExploreKind.playlist
+          ? 'public-playlist:${widget.item.id}'
+          : 'explore:${widget.item.kind.name}:${widget.item.id}',
+      requireBookmarkMembership:
+          widget.item.kind == PlatformExploreKind.playlist && !_more,
       enabled: _more && !_busy && _error == null,
       onLoadMore: _load,
       child: ListView.builder(
@@ -530,17 +583,45 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
                         ? widget.item.cover
                         : _tracks.firstOrNull?.coverAsset ?? '',
                     total: _total ?? _tracks.length,
-                    countLabel: _total == null && _more
-                        ? '已加载 ${_tracks.length} 首歌曲'
-                        : null,
+                    showCount: false,
+                    search: CollectionTrackSearch(
+                      tracks: _tracks,
+                      loadAll: () => completePublicCollection(
+                        ref,
+                        _resolvedItem ?? widget.item,
+                        () =>
+                            mounted &&
+                            ref.read(platformAccountProvider).value?.ownerId ==
+                                _owner &&
+                            ref.read(platformAccountProvider).value?.token ==
+                                _token,
+                      ),
+                      onSelected: (track) => playBetaSelection(
+                        context,
+                        ref,
+                        track,
+                        stillCurrent: () =>
+                            mounted &&
+                            ref.read(platformAccountProvider).value?.ownerId ==
+                                _owner &&
+                            ref.read(platformAccountProvider).value?.token ==
+                                _token,
+                      ),
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
-                    child: CollectionPlayAllButton(
-                      key: const ValueKey('explore-play-all'),
-                      total: _total,
+                    child: PlaylistSongToolbar(
+                      playLeading: true,
+                      playKey: const ValueKey('explore-play-all'),
+                      total: _total ?? (!_more ? _tracks.length : null),
+                      loadedCount: _more && _total == null
+                          ? _tracks.length
+                          : null,
                       loading: _playingAll,
-                      onPressed: _busy || _tracks.isEmpty ? null : _playAll,
+                      onPlayWithOrder: _busy || _tracks.isEmpty
+                          ? null
+                          : _playAll,
                     ),
                   ),
                 ],
@@ -613,10 +694,14 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
               ),
               leading: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: ArtworkImage(
-                  uri: collection.cover,
-                  width: 58,
-                  height: 58,
+                child: PlaylistPlayCountOverlay(
+                  count: collection.playCount,
+                  compact: true,
+                  child: ArtworkImage(
+                    uri: collection.cover,
+                    width: 58,
+                    height: 58,
+                  ),
                 ),
               ),
               title: Text(
@@ -660,8 +745,32 @@ class _ExploreSongsPageState extends ConsumerState<PlatformExploreSongsPage> {
     return PlatformPageFrame(
       title: widget.item.title,
       headerInScroll: collectionHeader,
+      childOwnsSongList: true,
       child: collectionHeader
-          ? PlatformRankingScrollShell(title: widget.item.title, child: content)
+          ? PlatformRankingScrollShell(
+              title: widget.item.title,
+              child: PlaylistLoading(
+                // The initial request starts in a microtask. Keep the search
+                // field unmounted until the first collection result is ready.
+                loading: !_loaded && _error == null,
+                cover: true,
+                playbackSecondaryCount:
+                    widget.item.kind == PlatformExploreKind.playlist ||
+                        (widget.item.kind == PlatformExploreKind.rank &&
+                            ref.watch(usesNeteaseProvider))
+                    ? 2
+                    : 1,
+                mastheadMetadataLines:
+                    widget.item.kind == PlatformExploreKind.rank ||
+                        widget.item.kind == PlatformExploreKind.playlist
+                    ? 1
+                    : 0,
+                mastheadActionCapsule:
+                    widget.item.kind == PlatformExploreKind.rank ||
+                    widget.item.kind == PlatformExploreKind.playlist,
+                child: content,
+              ),
+            )
           : content,
     );
   }

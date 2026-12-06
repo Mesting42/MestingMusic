@@ -71,12 +71,19 @@ public final class RingDownloadPlugin implements FlutterPlugin,
     } else if ("closeRtcReceiveBuffer".equals(call.method)) {
       Object owner=call.argument("owner");
       result.success(receiveBuffer!=null && owner instanceof String && receiveBuffer.close((String)owner));
-    } else if ("tuneRtcReceiveBuffer".equals(call.method)) {
+    } else if ("tuneRtcReceiveBuffer".equals(call.method) || "readRtcReceiveBuffer".equals(call.method) ||
+        "tuneLargeRtcReceiveBuffer".equals(call.method)) {
       Object owner=call.argument("owner"),bindings=call.argument("bindings"),expires=call.argument("expiresAt");
       if(receiveBuffer==null || !(owner instanceof String) || !(bindings instanceof java.util.List) ||
           !(expires instanceof Long || expires instanceof Integer)) {
         result.success(java.util.Collections.singletonMap("code","invalid"));
-      } else result.success(receiveBuffer.tune((String)owner,(java.util.List<?>)bindings,((Number)expires).longValue()));
+      } else {
+        RingRtcReceiveBuffer.Operation operation = RingRtcReceiveBuffer.Operation.TUNE;
+        if ("readRtcReceiveBuffer".equals(call.method)) operation = RingRtcReceiveBuffer.Operation.READ;
+        if ("tuneLargeRtcReceiveBuffer".equals(call.method)) operation = RingRtcReceiveBuffer.Operation.TUNE_LARGE;
+        result.success(receiveBuffer.observe((String)owner,(java.util.List<?>)bindings,
+            ((Number)expires).longValue(),operation));
+      }
     }
     else result.notImplemented();
   }

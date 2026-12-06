@@ -2,7 +2,8 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$VersionName = '1.0.65',
     [ValidateRange(64, 2147483647)][int]$VersionCode = 86,
     [string]$FlutterSdkRoot = $env:MESTING_BETA_FLUTTER_ROOT,
-    [switch]$TogetherSyncDiagnostics
+    [switch]$TogetherSyncDiagnostics,
+    [switch]$LocalFrameTimingExport
 )
 $ErrorActionPreference = 'Stop'
 # The notes travel inside the APK for older clients to inspect via bounded
@@ -18,5 +19,5 @@ if ($musicReleaseNotes.version -ne $VersionName -or $musicReleaseNotes.versionCo
 # as com.mesting.music by explicit user choice. It cannot replace .beta or
 # automatically migrate that application's private data.
 & (Join-Path $PSScriptRoot 'build_android_md3_beta_apk.ps1') `
-    -VersionName $VersionName -VersionCode $VersionCode -Mode release `
-    -FlutterSdkRoot $FlutterSdkRoot -TogetherSyncDiagnostics:$TogetherSyncDiagnostics
+    -VersionName $VersionName -VersionCode $VersionCode -Mode release -TargetPlatform 'android-arm64' `
+    -FlutterSdkRoot $FlutterSdkRoot -TogetherSyncDiagnostics:$TogetherSyncDiagnostics -LocalFrameTimingExport:$LocalFrameTimingExport

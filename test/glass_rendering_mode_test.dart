@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +21,108 @@ void main() {
     await LiquidGlassWidgets.initialize();
     await initializeUiFixCapture();
   });
+
+  testWidgets('performance tab bar keeps a lightweight translucent backing', (
+    tester,
+  ) async {
+    final text = TextEditingController();
+    final focus = FocusNode();
+    addTearDown(text.dispose);
+    addTearDown(focus.dispose);
+    Widget bar(GlassRenderingMode mode) => MaterialApp(
+      home: Scaffold(
+        bottomNavigationBar: GlassRenderingModeScope(
+          mode: mode,
+          child: BetaMusicBottomBar(
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            searchConfig: GlassSearchBarConfig(
+              controller: text,
+              focusNode: focus,
+              onSearchToggle: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<GlassTabBar> material(GlassRenderingMode mode) async {
+      await tester.pumpWidget(bar(mode));
+      await tester.pump();
+      return tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    }
+
+    final lightweight = await material(GlassRenderingMode.performance);
+    expect(lightweight.quality, GlassQuality.standard);
+    expect(lightweight.settings!.blur, 0);
+    expect(lightweight.settings!.glassColor.a, closeTo(.82, .001));
+    final premium = await material(GlassRenderingMode.fullGlass);
+    expect(premium.settings!.glassColor.a, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'adaptive search pill keeps its ${brightness.name} tint in motion',
+      (tester) async {
+        final interaction = ValueNotifier(false);
+        addTearDown(interaction.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: GlassRenderingModeScope(
+              mode: GlassRenderingMode.adaptive,
+              child: GlassRendererScope(
+                performance: false,
+                interaction: interaction,
+                child: Scaffold(
+                  bottomNavigationBar: BetaMusicBottomBar(
+                    selectedIndex: 0,
+                    onTabSelected: (_) {},
+                    searchConfig: GlassSearchBarConfig(onSearchToggle: (_) {}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final pill = find.byKey(const ValueKey('pill-collapsed'));
+        final lens = find.descendant(
+          of: pill,
+          matching: find.byType(easy.LiquidGlassLens),
+        );
+        final motionSurface = find.descendant(
+          of: pill,
+          matching: find.byType(PerformanceGlassSurface),
+        );
+        final idleStyle = tester.widget<easy.LiquidGlassLens>(lens).style;
+        expect(idleStyle.color.a, 0);
+        expect(idleStyle.blur, greaterThan(0));
+
+        interaction.value = true;
+        await tester.pump();
+        expect(lens, findsNothing);
+        final movingTint = tester
+            .widget<PerformanceGlassSurface>(motionSurface)
+            .color;
+        final expectedTint = brightness == Brightness.light
+            ? const Color(0xFFF2F2F7)
+            : const Color(0xFF1C1C1E);
+        expect(movingTint.withValues(alpha: 1), expectedTint);
+        expect(movingTint.a, closeTo(.82, .001));
+
+        interaction.value = false;
+        await tester.pump();
+        expect(motionSurface, findsNothing);
+        final settledStyle = tester.widget<easy.LiquidGlassLens>(lens).style;
+        expect(settledStyle.color, idleStyle.color);
+        expect(settledStyle.blur, idleStyle.blur);
+        expect(settledStyle.refractionIndex, idleStyle.refractionIndex);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   test(
     'default, invalid preference and rapid saved selections restore',

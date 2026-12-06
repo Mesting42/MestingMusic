@@ -5,8 +5,6 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/network/music_http_client.dart';
-import '../../core/security/retained_credential_vault.dart';
-import '../../core/security/retained_secure_storage.dart';
 import '../music_platform/data/embedded_music_server.dart';
 import '../music_platform/data/kugou_account_store.dart';
 import '../music_platform/data/music_platform_api.dart';
@@ -15,6 +13,7 @@ import '../music_platform/netease/netease_api.dart';
 import '../music_platform/netease/netease_session.dart';
 import '../music_platform/netease/netease_music_repository.dart';
 import '../music_platform/netease/messages/netease_messages_repository.dart';
+import 'kugou_notice_history.dart';
 import 'notification_models.dart';
 import 'notification_target.dart';
 
@@ -41,14 +40,10 @@ Future<NoticeAccount?> readNoticeAccount(MusicPlatform platform) async {
     return session == null ? null : NoticeAccount(session);
   }
   if (platform != MusicPlatform.netease) return null;
-  final raw = await RetainedCredentialVault(
-    retainedSecureStorage,
-  ).readFresh(SecureNeteaseSessionStore.key);
-  if (raw == null) return null;
-  final session = NeteaseSession.fromJson(
-    jsonDecode(raw) as Map<String, dynamic>,
-  );
-  return NoticeAccount(session.identity, netease: session);
+  final session = await const SecureNeteaseSessionStore().readRetained();
+  return session == null
+      ? null
+      : NoticeAccount(session.identity, netease: session);
 }
 
 class NoticeSource {
@@ -192,7 +187,7 @@ class NoticeSources implements NoticeSourceBundle {
           device,
           machine,
           clock(),
-        );
+        )..remove('token');
         final body = jsonEncode({'s': cursor});
         query['signature'] = kugouNoticeSignature(
           account.identity,
@@ -203,7 +198,7 @@ class NoticeSources implements NoticeSourceBundle {
             .post(
               // The legacy host's current HTTPS certificate does not match it.
               // Use the official gateway host-routing path with normal TLS checks.
-              Uri.https('msg.mobile.kugou.com', '/v3/sync/poll', query),
+              Uri.https('gateway.kugou.com', '/msg.mobile/v3/sync/poll', query),
               headers: {
                 'Content-Type': 'application/json;charset=utf-8',
                 'Accept': 'application/json',
@@ -220,6 +215,11 @@ class NoticeSources implements NoticeSourceBundle {
           ownerId: account.identity.userId,
         );
       }),
+      NoticeSource(
+        'together-invitations',
+        (_) => readKugouInvitationFeed(account),
+        kind: MusicNoticeKind.interaction,
+      ),
       NoticeSource('artist', (_) async {
         final response = await api.get(
           '/artist/follow/newsongs',
@@ -366,15 +366,28 @@ NoticeFeed parseKugouNoticePoll(
   MusicPlatform platform, {
   String ownerId = '',
 }) {
-  if (response['status'] != 1 ||
-      response['list'] is! List ||
-      response['s'] is! String) {
+  if ('${response['status']}' != '1' || response['list'] is! List) {
     throw const FormatException('Message response not confirmed');
   }
-  return NoticeFeed('messages', [
-    for (final row in noticeRows(response['list']))
-      ?_kugouEvent(row, platform, ownerId),
-  ], cursor: response['s'] as String);
+  final rows = noticeRows(response['list']);
+  return NoticeFeed(
+    'messages',
+    [for (final row in rows) ?_kugouEvent(row, platform, ownerId)],
+    cursor: kugouMessageCursor(response['s']),
+    kugouRows: rows,
+  );
+}
+
+/// Offline fetch uses the message-history envelope without a poll cursor.
+NoticeFeed parseKugouNoticeFetch(
+  Map<String, dynamic> response,
+  String ownerId,
+) {
+  return parseKugouNoticePoll(
+    {...response, 's': ''},
+    MusicPlatform.kugou,
+    ownerId: ownerId,
+  );
 }
 
 MusicNotice? _kugouEvent(
@@ -383,12 +396,24 @@ MusicNotice? _kugouEvent(
   String ownerId,
 ) {
   if ([6, 7].contains(row['type'])) return null;
-  if (row['platform'] != null &&
+  final messageTag = NoticeTarget.canonicalKugouMessageTag(
+    row['tag'],
+    ownerId,
+    sender: row['uid'],
+  );
+  final private = NoticeTarget.kugouPeerFromTag(messageTag, ownerId).isNotEmpty;
+  if (!private &&
+      row['platform'] != null &&
       row['platform'] != '' &&
       row['platform'] != 'android') {
     return null;
   }
   final md = '${row['md'] ?? ''}';
+  if (row['tag'] == '___CHAT:FANS___') {
+    final peer = NoticeTarget.identifier(row['uid']);
+    final tag = NoticeTarget.kugouConversationTag(ownerId, peer);
+    if (tag.isNotEmpty && peer != ownerId) row = {...row, 'tag': tag};
+  }
   // The official inbox uses the same poll for chat, social interactions and
   // system cards. Older code kept only md=listen, which silently discarded
   // upgrade reminders, official reports and historical social notices.
@@ -396,6 +421,7 @@ MusicNotice? _kugouEvent(
   final knownMessage =
       md.isEmpty ||
       md == 'listen' ||
+      tagUpper.startsWith('CHAT:') ||
       tagUpper == 'GENTINGSYS' ||
       tagUpper.startsWith('___CHAT:') ||
       tagUpper.startsWith('___SYS:');
@@ -419,6 +445,13 @@ MusicNotice? _kugouEvent(
     _ => MusicNoticeKind.interaction,
   };
   final content = noticeMap(message['content']);
+  // The server also echoes the owner's sends into sync/poll. They belong in
+  // conversation history, but must never alert the owner as incoming mail.
+  if (kind == MusicNoticeKind.privateMessage &&
+      ownerId.isNotEmpty &&
+      NoticeTarget.identifier(row['uid']) == ownerId) {
+    return null;
+  }
   final title = noticeText(
     row['title'] ??
         message['title'] ??
@@ -453,12 +486,109 @@ Future<Map<String, dynamic>> readKugouNoticeDevice() async {
 
 /// Public schema boundaries only: typed resource fields can route a notice;
 /// text, marketing links and arbitrary jump URLs cannot drive navigation.
+Future<NoticeFeed> readKugouInvitationFeed(NoticeAccount account) async {
+  const tag = 'gentingsys';
+  final payload = await readKugouNoticeHistoryPayload(
+    account,
+    const NoticeTarget(kind: NoticeTargetKind.conversation, tag: tag),
+  );
+  return parseKugouInvitationFeed(payload, account.identity.userId);
+}
+
+/// Foreground invitations arrive on the ordinary message channel. The separate
+/// tag-history endpoint is a recovery source and may lag behind a live push.
+/// Keep this reader independent of Android notification permission/settings.
+Future<NoticeFeed> readKugouForegroundMessages(
+  NoticeAccount account,
+  String cursor,
+) async {
+  final sources = NoticeSources(account, machine: 'Android');
+  try {
+    return await sources
+        .build()
+        .firstWhere((source) => source.key == 'messages')
+        .load(cursor);
+  } finally {
+    sources.close();
+  }
+}
+
+/// Only the official 3011 system message can become a pair-room invitation.
+/// Prefer the actual message's type over transport-envelope metadata, just as
+/// the history codec does for private messages.
+NoticeTarget? kugouInvitationTarget(Map<String, dynamic> row) {
+  final message = noticeMap(row['message']);
+  if ('${row['tag']}'.toLowerCase() != 'gentingsys' ||
+      '${message['msgtype'] ?? row['msgtype']}' != '3011' ||
+      '${message['live_mode']}' != '1') {
+    return null;
+  }
+  final target = NoticeTarget.fromJson({
+    'kind': 'togetherInvitation',
+    'id': message['invitor'],
+    'name': message['invitor_name'],
+    'roomId': message['roomid'],
+    'eventId': message['eid'],
+    'category': 'interaction',
+  });
+  return target.kind == NoticeTargetKind.togetherInvitation ? target : null;
+}
+
+NoticeFeed parseKugouInvitationFeed(
+  Map<String, dynamic> payload,
+  String ownerId,
+) {
+  const tag = 'gentingsys';
+  final events = <String, MusicNotice>{};
+  final accepted = <Map<String, dynamic>>[];
+  for (final row in noticeRows(payload['list'])) {
+    final message = noticeMap(row['message']);
+    // A dedicated tag-history response may omit its repeated tag. Live and
+    // cached rows retain their explicit tag and are never relabelled here.
+    final target = kugouInvitationTarget({...row, 'tag': row['tag'] ?? tag});
+    if (target == null || target.id == ownerId) {
+      continue;
+    }
+    accepted.add({...row, 'tag': tag, 'message': message});
+    // The same message can arrive through pull, poll and history. A later
+    // invitation to the same still-open room has a new message ID and must be
+    // eligible to alert again after an earlier invitation was dismissed.
+    final messageId = NoticeTarget.identifier(row['msgid']);
+    final id =
+        'together:${target.roomId}:${target.eventId}'
+        '${messageId.isEmpty ? '' : ':$messageId'}';
+    events.putIfAbsent(
+      id,
+      () => MusicNotice(
+        id: id,
+        platform: MusicPlatform.kugou,
+        kind: MusicNoticeKind.interaction,
+        title: '${target.name.isEmpty ? '好友' : target.name}邀请你一起听',
+        body: noticeText(message['songname']).isEmpty
+            ? '打开邀请查看房间'
+            : noticeText(message['songname']),
+        time: _milliseconds(row['addtime'] ?? message['timestamp']),
+        target: target,
+      ),
+    );
+  }
+  final ordered = events.values.toList()
+    ..sort((a, b) => b.time.compareTo(a.time));
+  return NoticeFeed('together-invitations', ordered, kugouRows: accepted);
+}
+
 NoticeTarget kugouNoticeTarget(
   Map<String, dynamic> row,
   Map<String, dynamic> message,
   MusicNoticeKind kind, {
   String ownerId = '',
 }) {
+  // Official FollowListen invitations are 3011 on gentingsys with live_mode=1.
+  // Persist only the typed room identity. Reading/opening this notice does not
+  // accept an invitation: the user still explicitly taps Join after status is
+  // checked against the server's current creator and event id.
+  final invitation = kugouInvitationTarget({...row, 'message': message});
+  if (invitation != null) return invitation;
   if (kind == MusicNoticeKind.privateMessage) {
     final tag = NoticeTarget.messageTag(row['tag']);
     var peer = NoticeTarget.identifier(row['uid']);

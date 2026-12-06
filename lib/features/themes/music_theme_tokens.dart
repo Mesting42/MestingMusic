@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 @immutable
 class MusicThemeTokens extends ThemeExtension<MusicThemeTokens> {
   const MusicThemeTokens({
+    required this.darkWeight,
     required this.glass,
     required this.glassStrong,
     required this.glassSubtle,
@@ -17,6 +18,7 @@ class MusicThemeTokens extends ThemeExtension<MusicThemeTokens> {
   factory MusicThemeTokens.forBrightness(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     return MusicThemeTokens(
+      darkWeight: dark ? 1 : 0,
       glass: dark ? const Color(0xD9141720) : const Color(0xD9FFFFFF),
       glassStrong: dark ? const Color(0xF212151C) : const Color(0xF2FFFFFF),
       glassSubtle: dark ? const Color(0xB3151821) : const Color(0xB8FFFFFF),
@@ -28,6 +30,13 @@ class MusicThemeTokens extends ThemeExtension<MusicThemeTokens> {
       shadow: dark ? const Color(0x66000000) : const Color(0x24232A3D),
     );
   }
+
+  /// ThemeData.lerp drives appearance-dependent surfaces that would
+  /// otherwise swap their colors abruptly when Brightness changes enum value.
+  final double darkWeight;
+
+  Color appearanceColor(Color light, Color dark) =>
+      Color.lerp(light, dark, darkWeight)!;
 
   final Color glass;
   final Color glassStrong;
@@ -52,6 +61,7 @@ class MusicThemeTokens extends ThemeExtension<MusicThemeTokens> {
     Color? shadow,
   }) {
     return MusicThemeTokens(
+      darkWeight: darkWeight,
       glass: glass ?? this.glass,
       glassStrong: glassStrong ?? this.glassStrong,
       glassSubtle: glassSubtle ?? this.glassSubtle,
@@ -68,6 +78,7 @@ class MusicThemeTokens extends ThemeExtension<MusicThemeTokens> {
   MusicThemeTokens lerp(covariant MusicThemeTokens? other, double t) {
     if (other == null) return this;
     return MusicThemeTokens(
+      darkWeight: darkWeight + (other.darkWeight - darkWeight) * t,
       glass: Color.lerp(glass, other.glass, t)!,
       glassStrong: Color.lerp(glassStrong, other.glassStrong, t)!,
       glassSubtle: Color.lerp(glassSubtle, other.glassSubtle, t)!,

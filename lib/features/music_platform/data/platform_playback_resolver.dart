@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/network/kugou_playback_diagnostics.dart';
 import '../../../shared/models/track.dart';
 import '../domain/platform_session.dart';
 import 'music_platform_api.dart';
@@ -27,8 +28,11 @@ class PlatformPlaybackResolver {
   }
 
   static String mediaUrl(Map<String, dynamic> data) {
-    final raw = data['url'] ?? data['play_url'];
-    for (final candidate in raw is List ? raw : [raw]) {
+    final urls = [
+      for (final raw in [data['url'], data['play_url']])
+        if (raw is List) ...raw else raw,
+    ];
+    for (final candidate in urls) {
       if (candidate is! String) continue;
       final uri = Uri.tryParse(candidate.trim());
       if (uri != null &&
@@ -89,9 +93,13 @@ class PlatformPlaybackResolver {
       );
     }
     var registered = false;
+    var guestLoginRequired = false;
     final query = <String, String>{
       'hash': track.id.substring('kugou_'.length).toLowerCase(),
       'quality': quality.code,
+      // Room and catalogue recordings must use the same album audio identity.
+      if ((int.tryParse(track.platformSongId) ?? 0) > 0)
+        'album_audio_id': track.platformSongId,
     };
 
     Future<Map<String, dynamic>> request(
@@ -120,21 +128,60 @@ class PlatformPlaybackResolver {
       bool preview = false,
     }) async {
       var payload = await request(path, preview: preview);
-      final data = audioData(payload);
-      final error =
-          '${data['errcode'] ?? data['error_code'] ?? payload['errcode'] ?? payload['error_code'] ?? ''}';
+      String codeOf(Map<String, dynamic> value) {
+        final data = audioData(value);
+        return '${data['errcode'] ?? data['error_code'] ?? data['err_code'] ?? value['errcode'] ?? value['error_code'] ?? value['err_code'] ?? ''}';
+      }
+
+      final error = codeOf(payload);
       if (error == '20028' && !registered) {
         registered = true;
         await _register();
         payload = await request(path, preview: preview);
       }
-      return audioData(payload);
+      if (identity == null && {'20017', '20018'}.contains(codeOf(payload))) {
+        guestLoginRequired = true;
+      }
+      final data = audioData(payload);
+      if (kugouPlaybackDiagnosticsEnabled) {
+        final failure = data['fail_process'];
+        traceKugouPlayback(
+          'reply track=${track.id.hashCode} path=$path tier=${query['quality']} '
+          'vip=${identity?.vipToken.isNotEmpty == true} '
+          'standardVip=${identity?.kugouStandardVipToken.isNotEmpty == true} '
+          'albumIdSent=${query.containsKey('album_audio_id')} '
+          'hasAudio=${mediaUrl(data).isNotEmpty} durationMs=${PlatformTrackDuration.fromFields(data)?.inMilliseconds} '
+          'explicitTrial=$preview upstreamTrial=${data['freeTrialInfo'] is Map || '${data['is_free_part'] ?? data['isFreePart']}' == '1' || data['isFreePart'] == true} '
+          'requiresPurchase=${failure is List && failure.contains('buy')} '
+          'permitted=${data['priv_status']?.toString() == '1'}',
+        );
+      }
+      return data;
+    }
+
+    bool isTrial(Map<String, dynamic> data) {
+      final fail = data['fail_process'];
+      final length = PlatformTrackDuration.fromFields(data);
+      final size =
+          int.tryParse('${data['fileSize'] ?? data['file_size'] ?? 0}') ?? 0;
+      return (fail is List && fail.contains('buy')) ||
+          data['freeTrialInfo'] is Map ||
+          '${data['is_free_part'] ?? data['isFreePart']}' == '1' ||
+          data['isFreePart'] == true ||
+          (length != null &&
+              (identity == null
+                  ? length + const Duration(seconds: 5) < track.duration
+                  : track.duration >= const Duration(seconds: 45) &&
+                        length + const Duration(seconds: 12) < track.duration &&
+                        length.inMilliseconds * 5 <
+                            track.duration.inMilliseconds * 4)) ||
+          (size > 0 && size < 200 * 1024);
     }
 
     Track resolved(Map<String, dynamic> data, {bool preview = false}) {
-      final fail = data['fail_process'];
+      final isPreview = preview || isTrial(data);
       if (requireRequestedQuality) {
-        if (preview || (fail is List && fail.contains('buy'))) {
+        if (isPreview) {
           throw const MusicPlatformException('需要会员／相应权限');
         }
         // Some native adapters stamp the requested tier into `quality` when
@@ -148,19 +195,21 @@ class PlatformPlaybackResolver {
           throw const MusicPlatformException('平台暂未提供所选音质，已保留原音源');
         }
       }
-      final size =
-          int.tryParse('${data['fileSize'] ?? data['file_size'] ?? 0}') ?? 0;
-      final isPreview =
-          preview ||
-          (fail is List && fail.contains('buy')) ||
-          (size > 0 && size < 200 * 1024);
+      final length = PlatformTrackDuration.fromFields(data);
+      if (kugouPlaybackDiagnosticsEnabled) {
+        traceKugouPlayback(
+          'chosen track=${track.id.hashCode} tier=${deliveredQuality(data)?.code} '
+          'catalogMs=${track.duration.inMilliseconds} reportedMs=${length?.inMilliseconds} '
+          'preview=$isPreview',
+        );
+      }
       final reportedHash = '${data['hash'] ?? data['FileHash'] ?? ''}';
       final mediaHash = RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(reportedHash)
           ? reportedHash.toLowerCase()
           : query['hash']!;
       return track.copyWith(
         // A permitted preview's short stream length is not the song's total.
-        duration: isPreview ? null : PlatformTrackDuration.fromFields(data),
+        duration: isPreview ? null : length,
         audioAsset: mediaUrl(data),
         audioAlternatives: publicAudioAlternatives(
           (data['url'] ?? data['play_url']) is List
@@ -184,7 +233,7 @@ class PlatformPlaybackResolver {
             ? track.platformSongId
             : PlatformSongIdentity.fromPayload(data),
         isPreview: isPreview,
-        availabilityMessage: preview ? '平台提供的试听片段' : '',
+        availabilityMessage: isPreview ? '酷狗试听片段' : '',
       );
     }
 
@@ -198,6 +247,7 @@ class PlatformPlaybackResolver {
         if (hash != null) query['hash'] = hash.toLowerCase();
       }
       final vip = identity?.vipToken.isNotEmpty == true;
+      Track? permittedTrial;
       for (final tier
           in requireRequestedQuality ? [quality] : quality.fallbackChain) {
         query['quality'] = tier.code;
@@ -207,6 +257,7 @@ class PlatformPlaybackResolver {
           if (mediaUrl(data).isNotEmpty &&
               '${data['priv_status']}' == '1' &&
               (fail is! List || fail.isEmpty) &&
+              !isTrial(data) &&
               (!requireRequestedQuality ||
                   PlatformAudioQuality.fromCode(data['quality']) == quality)) {
             return resolved(data);
@@ -224,27 +275,44 @@ class PlatformPlaybackResolver {
             throw const MusicPlatformException('平台暂未提供所选音质，已保留原音源');
           }
         }
-        // The platform can return a trial URL for an unavailable paid tier.
-        // First try the next permitted tier; do not silently label a trial as
-        // the selected full-quality stream.
-        if (mediaUrl(data).isNotEmpty &&
-            (tier == PlatformAudioQuality.standard ||
-                fail is! List ||
-                !fail.contains('buy'))) {
-          return resolved(data);
+        if (mediaUrl(data).isEmpty) continue;
+        if (!isTrial(data)) return resolved(data);
+        if (!requireRequestedQuality) {
+          permittedTrial ??= resolved(data, preview: true);
         }
       }
+      // A shorter official response must not hide full audio at a lower tier.
+      if (permittedTrial != null) return permittedTrial;
       if (!vip && !requireRequestedQuality) {
+        // Trial availability belongs to the ordinary encoding, independent
+        // of a preferred tier set by a previous authenticated account.
+        if (identity == null) {
+          query['quality'] = PlatformAudioQuality.standard.code;
+        }
         final preview = await load('/song/url', preview: true);
         if (mediaUrl(preview).isNotEmpty) {
           return resolved(preview, preview: true);
         }
       }
+      if (guestLoginRequired) {
+        throw const MusicPlatformException('请登录酷狗后播放', code: '20017');
+      }
+      if (identity == null && registered) {
+        // A device rejection says nothing about this guest's song rights.
+        // Keep it retriable and separate from the login prompt.
+        return track.copyWith(
+          audioAsset: '',
+          audioAlternatives: const [],
+          isPreview: false,
+          availabilityMessage: '酷狗设备暂未取得可用播放地址，请重试',
+        );
+      }
       return track.copyWith(
         audioAsset: '',
+        audioAlternatives: const [],
         isPreview: false,
         availabilityMessage: identity == null
-            ? '平台未提供游客播放或试听地址，请登录酷狗后重试'
+            ? '酷狗暂未提供游客播放或试听地址'
             : '平台暂未提供可用播放地址，请核对账号权限或稍后重试',
       );
     } on http.RequestAbortedException {

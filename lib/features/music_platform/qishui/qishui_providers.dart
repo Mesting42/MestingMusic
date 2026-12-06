@@ -7,6 +7,7 @@ import '../domain/platform_session.dart';
 import '../../auth/beta_account_choice.dart';
 import 'qishui_api.dart';
 import 'qishui_repository.dart';
+import '../guest_platform.dart';
 import 'qishui_session.dart';
 import 'qishui_models.dart';
 import 'qishui_request_signer.dart';
@@ -46,6 +47,7 @@ final usesQishuiProvider = Provider<bool>(
 final qishuiNavigationProvider = Provider<bool>(
   (ref) =>
       ref.watch(usesQishuiProvider) ||
+      ref.watch(activeGuestPlatformProvider) == MusicPlatform.qishui ||
       ref.watch(betaAccountChoiceProvider) == BetaAccountChoice.qishui,
 );
 final qishuiRepositoryProvider = Provider<QishuiRepository>((ref) {

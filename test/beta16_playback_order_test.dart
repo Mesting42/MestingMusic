@@ -130,6 +130,47 @@ void main() {
     },
   );
 
+  test(
+    'Play All replaces single repeat only for a committed collection',
+    () async {
+      final (player, handler) = await prepare();
+      await handler.setPlaybackMode(PlaybackMode.single);
+      await handler.playSingleTrack(song('D'));
+      expect(handler.playbackMode, PlaybackMode.single);
+
+      final playlist = [song('E'), song('F')];
+      await handler.replaceQueue(
+        playlist,
+        resetSingleRepeat: true,
+        togetherGuard: () => false,
+      );
+      expect(handler.playbackMode, PlaybackMode.single);
+      expect(player.loop, LoopMode.one);
+      await handler.replaceQueue(
+        playlist,
+        resetSingleRepeat: true,
+        autoplay: false,
+      );
+      expect(handler.playbackMode, PlaybackMode.list);
+      expect(handler.mediaItem.value?.id, 'E');
+      expect(player.loop, LoopMode.off);
+
+      for (final mode in [
+        PlaybackMode.sequential,
+        PlaybackMode.list,
+        PlaybackMode.random,
+      ]) {
+        await handler.setPlaybackMode(mode);
+        await handler.replaceQueue(
+          playlist,
+          resetSingleRepeat: true,
+          autoplay: false,
+        );
+        expect(handler.playbackMode, mode);
+      }
+    },
+  );
+
   test('saved old preferences migrate and all four app modes restore', () {
     expect(PlaybackOrder.parse('list').legacy, PlaybackMode.list);
     expect(PlaybackOrder.parse('single').legacy, PlaybackMode.single);
@@ -141,6 +182,80 @@ void main() {
       expect(saved.label, mode.label);
     }
   });
+
+  test(
+    'playlist shuffle repeats complete passes before replenishing the queue',
+    () async {
+      final (_, handler) = await prepare();
+      final tracks = ['A', 'B', 'C'].map(song).toList();
+      const order = PlaybackOrder(shuffle: true, repeat: PlaybackRepeat.all);
+      await handler.replaceQueue(tracks, initialIndex: 1, playbackOrder: order);
+      expect(handler.playbackOrder, order);
+      expect(handler.mediaItem.value?.id, 'B');
+      await handler.skipToNext();
+      await handler.skipToNext();
+      expect(handler.upcomingQueue, isEmpty);
+      await handler.skipToNext();
+      expect(handler.persistedQueue.map((track) => track.id).toSet(), {
+        'A',
+        'B',
+        'C',
+      });
+      expect(handler.playbackOrder, order);
+    },
+  );
+
+  test(
+    'playlist with no repeat stops even when radio continuation is available',
+    () async {
+      final (player, handler) = await prepare();
+      handler.configureRadioTrackLoader(
+        (_) async => [song('推荐曲目')],
+        continueAfterExplicitQueue: true,
+      );
+      await handler.replaceQueue([
+        song('A'),
+      ], playbackOrder: const PlaybackOrder());
+      player.active = true;
+      player.completions.add(ProcessingState.completed);
+      await flush();
+      expect(player.active, false);
+      expect(handler.mediaItem.value?.id, 'A');
+    },
+  );
+
+  test(
+    'playlist shuffle and single repeat coexist after queue restoration',
+    () async {
+      final (player, handler) = await prepare();
+      final tracks = ['A', 'B', 'C'].map(song).toList();
+      const order = PlaybackOrder(shuffle: true, repeat: PlaybackRepeat.one);
+      await handler.replaceQueue(
+        tracks,
+        initialIndex: 2,
+        playbackOrder: order,
+        autoplay: false,
+      );
+      expect(handler.mediaItem.value?.id, 'C');
+      expect(handler.playbackOrder, order);
+      expect(player.loop, LoopMode.one);
+      await handler.restoreSession(
+        tracks: handler.persistedQueue,
+        playlistCycle: handler.playlistCycleSnapshot,
+        currentIndex: 0,
+        position: Duration.zero,
+        mode: order.legacy,
+        order: order,
+      );
+      expect(handler.playbackOrder, order);
+      expect(handler.playlistCycleSnapshot.map((track) => track.id), [
+        'A',
+        'B',
+        'C',
+      ]);
+      expect(player.loop, LoopMode.one);
+    },
+  );
 
   test('old sessions migrate and all independent combinations round-trip', () {
     expect(PlaybackOrder.parse('single').repeat, PlaybackRepeat.one);

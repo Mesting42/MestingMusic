@@ -7,12 +7,15 @@ import '../../../app/router/app_router.dart';
 import '../../../core/audio/mesting_audio_handler.dart';
 import '../../../core/audio/playback_providers.dart';
 import '../../../core/platform/lyrics_overlay_bridge.dart';
+import '../../../core/platform/lyric_presentation.dart';
 import '../../auth/account_capabilities.dart';
 import '../../music_platform/presentation/platform_feedback.dart';
 import '../../../core/platform/distribution_channel.dart';
 import '../../library/presentation/library_access.dart';
 import '../../library/library_providers.dart';
 import '../lyric_timing.dart';
+import '../status_bar_lyrics.dart';
+import '../status_text_lyrics.dart';
 
 class LyricsOverlayCoordinator extends ConsumerStatefulWidget {
   const LyricsOverlayCoordinator({required this.child, super.key});
@@ -32,11 +35,25 @@ class _LyricsOverlayCoordinatorState
   bool _overlaySyncInFlight = false;
   bool _overlaySyncPending = false;
   StreamSubscription<dynamic>? _notificationActionSubscription;
+  static const _statusBar = StatusBarLyricsBridge();
+  static const _statusText = StatusTextLyricsBridge();
+  bool _restoringDesktop = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (supportsStatusBarLyrics) {
+      ref.listenManual(
+        statusBarLyricProvider,
+        (_, lyric) => unawaited(_statusBar.publish(lyric)),
+      );
+      ref.listenManual(
+        statusTextLyricProvider,
+        (_, lyric) => unawaited(_statusText.publish(lyric)),
+      );
+      unawaited(_restoreExternalLyrics());
+    }
     _notificationActionSubscription = ref
         .read(audioHandlerProvider)
         .customEvent
@@ -47,6 +64,10 @@ class _LyricsOverlayCoordinatorState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(lyricsOverlayProvider.notifier).refreshPermissions();
+      if (supportsStatusBarLyrics) {
+        // Android may have granted or revoked notification access in Settings.
+        unawaited(_restoreExternalLyrics());
+      }
     }
   }
 
@@ -54,7 +75,53 @@ class _LyricsOverlayCoordinatorState
   void dispose() {
     _notificationActionSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    if (supportsStatusBarLyrics) {
+      unawaited(_statusBar.publish(null));
+      unawaited(_statusText.publish(null));
+    }
     super.dispose();
+  }
+
+  Future<void> _restoreExternalLyrics() async {
+    await ref.read(lyricPresentationProvider.notifier).synchronize();
+    if (!mounted) return;
+    await _statusBar.publish(ref.read(statusBarLyricProvider), refresh: true);
+    if (!mounted) return;
+    await _statusText.publish(ref.read(statusTextLyricProvider));
+    if (mounted) await _restoreDesktopLyrics();
+  }
+
+  Future<void> _restoreDesktopLyrics() async {
+    if (!supportsStatusBarLyrics ||
+        _restoringDesktop ||
+        ref.read(lyricPresentationProvider) != LyricPresentation.desktop ||
+        !shouldAnimateVinyl(ref.read(playbackStateProvider).value) ||
+        ref.read(lyricsOverlayProvider).visible) {
+      return;
+    }
+    _restoringDesktop = true;
+    try {
+      if (!await ref.read(lyricsOverlayBridgeProvider).canDrawOverlays() ||
+          !mounted) {
+        return;
+      }
+      final snapshot = await _lyricsSnapshot();
+      if (!mounted ||
+          ref.read(lyricPresentationProvider) != LyricPresentation.desktop ||
+          ref.read(lyricsOverlayProvider).visible) {
+        return;
+      }
+      await ref
+          .read(lyricsOverlayProvider.notifier)
+          .show(
+            current: snapshot.current,
+            next: snapshot.next,
+            playing: snapshot.playing,
+            favorite: snapshot.favorite,
+          );
+    } finally {
+      _restoringDesktop = false;
+    }
   }
 
   Future<void> _handleNotificationAction(dynamic event) async {
@@ -246,16 +313,17 @@ class _LyricsOverlayCoordinatorState
       currentMediaItemProvider,
       (_, _) => unawaited(_syncOverlayLyrics()),
     );
-    ref.listen(
-      playbackStateProvider,
-      (_, _) => unawaited(_syncOverlayLyrics()),
-    );
+    ref.listen(playbackStateProvider, (_, _) {
+      unawaited(_syncOverlayLyrics());
+      unawaited(_restoreDesktopLyrics());
+    });
     ref.listen(
       favoriteTrackIdsProvider,
       (_, _) => unawaited(_syncOverlayLyrics()),
     );
     ref.listen(lyricsOverlayProvider, (previous, next) {
       if (next.visible) unawaited(_syncOverlayLyrics());
+      if (!next.visible) _lastSignature = '';
     });
     return widget.child;
   }

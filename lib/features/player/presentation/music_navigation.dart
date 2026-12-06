@@ -1,3 +1,4 @@
+import '../../../shared/widgets/collection_track_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -108,6 +109,7 @@ class MusicBottomNavigation extends ConsumerWidget {
         onTabSelected: (index) =>
             _goToMusicTab(context, selected, index, betaMusicRoutes[index]),
         searchConfig: GlassSearchBarConfig(
+          searchIcon: const Icon(musicSearchIcon),
           hintText: '搜索歌曲、歌手',
           onSearchToggle: (active) {
             if (active) context.push('/music/search');

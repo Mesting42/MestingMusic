@@ -102,11 +102,16 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             if (!inbox) {
-              expect(find.byType(CupertinoSwitch), findsWidgets);
-              await tester.tap(find.byType(CupertinoSwitch).first);
+              // MusicSwitch preserves CupertinoSwitch's public contract while
+              // its Beta state renders the Easy control.
+              final switches = find.byWidgetPredicate(
+                (widget) => widget is CupertinoSwitch,
+              );
+              expect(switches, findsWidgets);
+              await tester.tap(switches.first);
               await tester.pumpAndSettle();
               expect(bridge.settings['enabled'], false);
-              await tester.tap(find.byType(CupertinoSwitch).first);
+              await tester.tap(switches.first);
               await tester.pumpAndSettle();
               expect(bridge.settings['enabled'], true);
             } else {

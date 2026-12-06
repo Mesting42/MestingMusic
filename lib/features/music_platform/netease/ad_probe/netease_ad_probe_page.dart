@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../../core/network/music_diagnostic_clipboard.dart';
 import '../../../../shared/widgets/beta_content_insets.dart';
@@ -26,6 +27,7 @@ class NeteaseAdProbePage extends ConsumerStatefulWidget {
 class _NeteaseAdProbePageState extends ConsumerState<NeteaseAdProbePage> {
   NeteaseAdProbeReport? _report;
   NeteaseAdProbeService? _reportService;
+  PackageInfo? _buildInfo;
   Completer<void>? _cancel;
   late final _exporter = widget.exporter ?? NeteaseAdProbeExport();
   late final AppLifecycleListener _lifecycle;
@@ -37,6 +39,24 @@ class _NeteaseAdProbePageState extends ConsumerState<NeteaseAdProbePage> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onPause: _stop);
+    unawaited(_readBuildInfo());
+  }
+
+  Future<void> _readBuildInfo() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) _buildInfo = info;
+    } on Object {
+      // Package metadata is optional. Configuration reads still work on hosts
+      // where the platform cannot report it.
+    }
+  }
+
+  NeteaseAdProbeReport _withBuild(NeteaseAdProbeReport report) {
+    final info = _buildInfo;
+    return info == null
+        ? report
+        : report.withBuild(info.version, info.buildNumber);
   }
 
   void _abort() {
@@ -100,7 +120,7 @@ class _NeteaseAdProbePageState extends ConsumerState<NeteaseAdProbePage> {
   Future<void> _copy() async {
     if (_exporting || _reading || !_reportCurrent) return;
     final service = _reportService!;
-    final snapshot = _report!.compactJson;
+    final snapshot = _withBuild(_report!).compactJson;
     setState(() => _exporting = true);
     final copied = await MusicDiagnosticClipboard.copy(snapshot);
     if (!mounted) return;
@@ -117,7 +137,7 @@ class _NeteaseAdProbePageState extends ConsumerState<NeteaseAdProbePage> {
 
   Future<void> _export() async {
     if (_exporting || _reading || !_reportCurrent) return;
-    final report = _report!, service = _reportService!;
+    final report = _withBuild(_report!), service = _reportService!;
     setState(() => _exporting = true);
     try {
       await _exporter.share(report, isCurrent: () => _current(service));

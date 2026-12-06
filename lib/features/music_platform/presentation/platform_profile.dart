@@ -61,11 +61,14 @@ class PlatformAccountTile extends ConsumerWidget {
 }
 
 class PlatformProfile extends ConsumerWidget {
-  const PlatformProfile({super.key});
+  const PlatformProfile({this.openSettings = false, super.key});
+
+  final bool openSettings;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
       DistributionChannel.isBeta
-      ? const BetaPersonalProfile()
+      ? BetaPersonalProfile(openSettings: openSettings)
       : PlatformStyle(
           child: EditorialScroll(
             scene: BikiniScene.profile,

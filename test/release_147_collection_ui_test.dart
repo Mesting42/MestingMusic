@@ -10,6 +10,7 @@ import 'package:mesting_music/core/database/app_database.dart';
 import 'package:mesting_music/features/library/data/favorite_track_window.dart';
 import 'package:mesting_music/features/library/data/library_repository.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
+import 'package:mesting_music/features/experience/presentation/favorite_tracks_search.dart';
 import 'package:mesting_music/features/experience/presentation/music_library_page.dart';
 import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart';
 import 'package:mesting_music/shared/models/track.dart';
@@ -84,6 +85,53 @@ void main() {
             .load();
       }
     }
+  });
+  testWidgets('favorites keeps one top search editor when the keyboard opens', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final repository = _Library(db);
+    final fixture = await PersonalProfileFixture.create(
+      browsingLibrary: repository,
+    );
+    addTearDown(() async {
+      await fixture.dispose();
+      await db.close();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: fixture.container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: FavoriteTracksSearch(
+              tracks: repository.tracks.take(2).toList(),
+              header: const SizedBox.shrink(),
+              onRefresh: () async {},
+              onCreatePlaylist: () {},
+              coverHeader: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    expect(field, findsOneWidget);
+    final originalEditor = tester.element(field);
+    final headerTop = tester.getTopLeft(field).dy;
+    await tester.tap(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    expect(field, findsOneWidget);
+    expect(tester.element(field), same(originalEditor));
+    expect(tester.getTopLeft(field).dy, headerTop);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    await tester.enterText(field, '测试歌曲 1');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<TextField>(field).controller!.text, '测试歌曲 1');
+    await tester.pumpWidget(const SizedBox.shrink());
   });
   for (final dark in [false, true]) {
     testWidgets(

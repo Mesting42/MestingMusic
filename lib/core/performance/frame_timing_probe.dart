@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'dart:async';
 import '../diagnostics/local_music_diagnostics.dart';
-import 'dart:ui' show FramePhase;
+import 'dart:ui' show FramePhase, PlatformDispatcher;
 import 'package:liquid_glass_widgets/glass_render_diagnostics.dart';
 
 const bool frameTimingProbeEnabled = bool.fromEnvironment(
@@ -70,6 +70,11 @@ class FrameTimingProbe {
     if (!recording.value || _transitions.length >= 250) return;
     _transitions.add({
       'event': label,
+      // The scheduler's target-vsync timestamp can differ from the engine's
+      // vsyncStart by one refresh. Frame identity joins the actual UI frame
+      // to its drained raster timing without guessing that clock offset.
+      'frameNumber': PlatformDispatcher.instance.frameData.frameNumber,
+      'schedulerPhase': SchedulerBinding.instance.schedulerPhase.name,
       'elapsedMs': _elapsed.elapsedMilliseconds,
       'elapsedUs': _elapsed.elapsedMicroseconds,
       // A gesture may occur between frames. Keep its preceding and following
@@ -141,6 +146,7 @@ class FrameTimingProbe {
     'samples': [
       for (final timing in _session)
         {
+          'frameNumber': timing.frameNumber,
           'vsyncUs': timing.timestampInMicroseconds(FramePhase.vsyncStart),
           'buildUs': timing.buildDuration.inMicroseconds,
           'rasterUs': timing.rasterDuration.inMicroseconds,

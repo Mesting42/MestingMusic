@@ -38,13 +38,17 @@ class OfficialFootprintReader extends ChangeNotifier {
     this.source, {
     required this.current,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+    FootprintReading<int> initialTotal = const FootprintReading(),
+    this.onTotalRead,
+  }) : now = now ?? DateTime.now,
+       total = initialTotal;
   final OfficialFootprintSource source;
   final bool Function() current;
   final DateTime Function() now;
   FootprintReading<int> today = const FootprintReading();
   FootprintReading<int> month = const FootprintReading();
-  FootprintReading<int> total = const FootprintReading();
+  FootprintReading<int> total;
+  final void Function(FootprintReading<int>)? onTotalRead;
   FootprintReading<OfficialListenPeriod> history = const FootprintReading();
   String _day = '';
   int _generation = 0, _historyGeneration = 0;
@@ -124,6 +128,7 @@ class OfficialFootprintReader extends ChangeNotifier {
         final value = await source.totalSeconds();
         if (valid()) {
           total = FootprintReading(value: value, readAt: now(), key: day);
+          onTotalRead?.call(total);
         }
       } catch (_) {
         if (valid()) total = old.failure();

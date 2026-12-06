@@ -51,4 +51,64 @@ class PlatformSongIdentity {
     }
     return '';
   }
+
+  /// Match only the exact recording, including known encodings of its audio.
+  static bool matchesKugouRecording(
+    Map<String, dynamic> row,
+    String hash,
+    String recording,
+  ) {
+    final id = albumRecording(row);
+    if (recording.isNotEmpty && recording == id) return true;
+    return hash.isNotEmpty && _hashes(row).contains(hash.toLowerCase());
+  }
+
+  static Iterable<String> _hashes(Map row, [int depth = 0]) sync* {
+    for (final key in const [
+      'FileHash',
+      'HQFileHash',
+      'SQFileHash',
+      'ResFileHash',
+      'SuperFileHash',
+      'hash',
+      'filehash',
+      'audio_hash',
+      'hash_128',
+      'Hash128',
+      'sd_hash',
+      'ogg_128_hash',
+      'ogg_320_hash',
+      'hash_multitrack',
+    ]) {
+      final value = row[key];
+      if (value is String && value.isNotEmpty) yield value.trim().toLowerCase();
+    }
+    if (depth < 3) {
+      for (final key in const [
+        'base',
+        'audio_info',
+        'song_info',
+        'trans_param',
+      ]) {
+        final child = row[key];
+        if (child is Map) yield* _hashes(child, depth + 1);
+      }
+    }
+  }
+
+  static bool hasKugouHash(Map<String, dynamic> row) => _hashes(row).isNotEmpty;
+
+  /// Grouped search alternates carry their own recording identity and metadata.
+  static Iterable<Map<String, dynamic>> kugouSearchRecordings(
+    List<dynamic> rows, [
+    int depth = 0,
+  ]) sync* {
+    for (final raw in rows) {
+      if (raw is! Map<String, dynamic>) continue;
+      yield raw;
+      if (depth < 3 && raw['Grp'] is List) {
+        yield* kugouSearchRecordings(raw['Grp'] as List, depth + 1);
+      }
+    }
+  }
 }

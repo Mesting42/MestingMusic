@@ -25,6 +25,8 @@ import 'package:mesting_music/features/settings/presentation/settings_page.dart'
 import 'package:mesting_music/features/music_platform/presentation/platform_login_options_page.dart';
 import 'package:mesting_music/features/experience/presentation/beta_bottom_bar.dart';
 import 'package:mesting_music/features/experience/presentation/beta_music_shell.dart';
+import 'package:mesting_music/features/experience/presentation/player_more_menu.dart';
+import 'package:mesting_music/features/experience/presentation/player_queue_panel.dart';
 import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/library/data/library_repository.dart';
 import 'package:mesting_music/features/lyrics/domain/lyrics_document.dart';
@@ -624,11 +626,8 @@ void main() {
     'lyrics coordinates chrome and restores the application theme on exit',
     (tester) async {
       final (c, router) = await mount(tester, 'lyrics');
-      expect(
-        Theme.of(tester.element(find.byType(BetaMusicBottomBar))).brightness,
-        Brightness.dark,
-      );
-      final button = find.byKey(ValueKey('song-actions-${song168.id}'));
+      expect(find.byType(BetaMusicBottomBar), findsNothing);
+      final button = find.byType(PlayerMoreMenu).hitTestable().first;
       expect(Theme.of(tester.element(button)).brightness, Brightness.dark);
       c.read(qishuiMusicLyricsProvider.notifier).showCover();
       await settle168(tester);
@@ -655,9 +654,9 @@ void main() {
         final lyrics = popup == 'song-menu' || popup == 'queue';
         await mount(tester, lyrics ? 'lyrics' : 'playlist', dark: dark);
         if (popup == 'song-menu') {
-          await tester.tap(find.byKey(ValueKey('song-actions-${song168.id}')));
+          await tester.tap(find.byType(PlayerMoreMenu).hitTestable().first);
         } else if (popup == 'queue') {
-          await tester.tap(find.bySemanticsLabel('待播列表').first);
+          await tester.tap(find.bySemanticsLabel('播放队列').first);
         } else {
           final context = tester.element(find.byType(QishuiPlaylistPage));
           if (popup == 'privacy') {
@@ -669,9 +668,12 @@ void main() {
           }
         }
         await settle168(tester);
-        final overlay = popup == 'rename' || popup == 'remove'
-            ? find.byType(AlertDialog)
-            : find.byType(BottomSheet);
+        final overlay = switch (popup) {
+          'rename' || 'remove' => find.byType(AlertDialog),
+          'song-menu' => find.text('全屏歌词'),
+          'queue' => find.byType(PlayerQueuePanel),
+          _ => find.byType(BottomSheet),
+        };
         expect(overlay, findsOneWidget);
         expect(
           Theme.of(tester.element(overlay)).brightness,

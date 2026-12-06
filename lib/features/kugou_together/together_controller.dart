@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -59,12 +60,30 @@ class MestingTogetherPlayback implements TogetherPlayback {
   Track? get current => handler.trackForId(handler.mediaItem.value?.id ?? '');
   @override
   List<Track> get queue => handler.persistedQueue;
+
+  // The persisted queue intentionally starts at the current recording.
+  // Room creation also needs the earlier portion of the live player queue.
+  List<Track> get roomSeedQueue => handler.queue.value
+      .map((item) => handler.trackForId(item.id))
+      .whereType<Track>()
+      .toList(growable: false);
   @override
   Duration get position => handler.currentPosition;
   @override
   bool get playing => handler.playbackState.value.playing;
   @override
   Stream<String> get commands => handler.userCommandStream;
+
+  bool hasBoundSong(TogetherSong song) {
+    final loaded = handler.loadedPlayback;
+    final track = loaded.track;
+    final recording = track == null ? null : TogetherSong.fromTrack(track);
+    return recording != null &&
+        song.matches(recording.hash, recording.mixId) &&
+        (loaded.state.processingState == AudioProcessingState.ready ||
+            loaded.state.processingState == AudioProcessingState.buffering);
+  }
+
   @override
   Future<void> load(
     TogetherSong song, {
@@ -78,8 +97,17 @@ class MestingTogetherPlayback implements TogetherPlayback {
       initialPosition: position,
       autoplay: autoplay,
       togetherGuard: guard,
+      roomUpdate: true,
     );
   }
+
+  /// The pair controller supplies a full queue rotated to the current song.
+  /// Updating just its metadata avoids rebinding an already playing recording.
+  Future<void> updateQueue(List<TogetherSong> songs) =>
+      handler.updateSynchronizedQueue(
+        songs.map((song) => song.track).toList(growable: false),
+        current: guard ?? () => true,
+      );
 
   @override
   Future<void> setPlaying(bool value) => value

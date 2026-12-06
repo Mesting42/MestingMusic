@@ -11,18 +11,24 @@ class NeteaseFreeListenInspection {
   final MusicRewardDiagnostic diagnostic;
 }
 
-/// The free-listening button opens the actionUrl supplied by the same account's
-/// FREE_LISTEN progress response. We interpret the known native route locally;
-/// the URL is never opened, fetched or forwarded to another host.
+/// The free-listening button receives an actionUrl from the same account's
+/// FREE_LISTEN progress response. We interpret the known native route locally
+/// and only allow the two official routes through the native bridge.
 ///
 /// The route and conversions follow the inspected 9.6.15 motivationAd/show
 /// handler and its Activity Bundle. An entry is context, not proof that an ad
 /// was watched. Never construct an entry by guessing a source or ad position.
 class NeteaseFreeListenEntry {
-  NeteaseFreeListenEntry._(Map<String, Object?> parameters)
-    : parameters = Map.unmodifiable(parameters);
+  NeteaseFreeListenEntry._(
+    Map<String, Object?> parameters,
+    this.route,
+    Map<String, String> externalQuery,
+  ) : parameters = Map.unmodifiable(parameters),
+      _externalQuery = Map.unmodifiable(externalQuery);
 
   final Map<String, Object?> parameters;
+  final MusicRewardEntryRoute route;
+  final Map<String, String> _externalQuery;
 
   bool get requestsQualification => parameters['isNeedGetRights'] == true;
   int get source => parameters['source'] as int;
@@ -36,6 +42,33 @@ class NeteaseFreeListenEntry {
     for (final entry in parameters.entries)
       if (entry.value != null) entry.key: entry.value,
   });
+
+  /// Rebuild only the two official external routes accepted by the Android
+  /// bridge. The URI carries the server-issued task fields and never includes
+  /// Mesting credentials or an arbitrary host.
+  Uri? get officialActionUri {
+    final host = switch (route) {
+      MusicRewardEntryRoute.officialNm => 'nm',
+      MusicRewardEntryRoute.officialNe => 'ne',
+      _ => null,
+    };
+    final position = parameters['adPosition'] as int;
+    final resource = parameters['resourceId'] as String?;
+    if (host == null ||
+        position <= 0 ||
+        resource == null ||
+        resource.trim().isEmpty ||
+        resource.length > 256 ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(resource)) {
+      return null;
+    }
+    return Uri(
+      scheme: 'orpheus',
+      host: host,
+      path: '/motivationAd/show',
+      queryParameters: _externalQuery,
+    );
+  }
 
   static int? _integer(String? text) {
     if (text == null || !RegExp(r'^[+-]?[0-9]+$').hasMatch(text)) return null;
@@ -177,23 +210,30 @@ class NeteaseFreeListenEntry {
       // The native route mirrors bizReportInfo in ext and at Bundle top level.
       ext['bizReportInfo'] = report;
       bool flag(String key) => query[key]?.toLowerCase() == 'true';
+      final externalQuery = <String, String>{
+        for (final key in fields) key: ?query[key],
+      };
       return result(
         MusicRewardReason.accepted,
-        NeteaseFreeListenEntry._({
-          'adPosition': position,
-          'resourceId': resource,
-          'ext': jsonEncode(_nativeJsonValue(ext)),
-          'isNeedGetRights': flag('isNeedGetRights'),
-          'isShowEndToast': flag('isShowEndToast'),
-          'showRightsEndDialog': flag('showRightsEndDialog'),
-          // Zero is the inspected route's default. It does not establish a valid
-          // reward source; a later gain still needs a real positive issued source.
-          'source': _integer(query['source']) ?? 0,
-          'isNeedResume': flag('isNeedResume'),
-          'isNeedMute': flag('isNeedMute'),
-          'backupUrl': query['backupUrl'],
-          'bizReportInfo': report,
-        }),
+        NeteaseFreeListenEntry._(
+          {
+            'adPosition': position,
+            'resourceId': resource,
+            'ext': jsonEncode(_nativeJsonValue(ext)),
+            'isNeedGetRights': flag('isNeedGetRights'),
+            'isShowEndToast': flag('isShowEndToast'),
+            'showRightsEndDialog': flag('showRightsEndDialog'),
+            // Zero is the inspected route's default. It does not establish a valid
+            // reward source; a later gain still needs a real positive issued source.
+            'source': _integer(query['source']) ?? 0,
+            'isNeedResume': flag('isNeedResume'),
+            'isNeedMute': flag('isNeedMute'),
+            'backupUrl': query['backupUrl'],
+            'bizReportInfo': report,
+          },
+          route,
+          externalQuery,
+        ),
       );
     } on FormatException {
       // Query decoding can fail even after Uri.tryParse accepts the URL. Never

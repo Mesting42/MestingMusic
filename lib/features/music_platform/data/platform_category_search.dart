@@ -1,9 +1,11 @@
 import '../../../shared/models/track.dart';
+import '../../../shared/models/playlist_play_count.dart';
 import 'embedded_kugou_music_source.dart';
 import 'music_platform_api.dart';
 import 'platform_artwork.dart';
 import 'platform_catalog.dart';
 import '../domain/platform_search_user.dart';
+import 'kugou_social_repository.dart';
 
 enum PlatformSearchKind {
   songs('歌曲', '/search'),
@@ -26,22 +28,31 @@ class PlatformSearchHit {
     this.cover = '',
     this.globalId = '',
     this.count,
+    this.playCount,
     this.track,
     this.lyric = '',
     this.user,
+    this.kugouUser,
   });
   final PlatformSearchKind kind;
   final String id, title, subtitle, cover, globalId, lyric;
-  final int? count;
+  final int? count, playCount;
   final Track? track;
   final PlatformSearchUser? user;
+  final KugouContact? kugouUser;
 }
 
 class PlatformCategoryPage {
-  const PlatformCategoryPage(this.items, this.total, this.hasMore);
+  const PlatformCategoryPage(
+    this.items,
+    this.total,
+    this.hasMore, {
+    this.nextPage,
+  });
   final List<PlatformSearchHit> items;
   final int? total;
   final bool hasMore;
+  final int? nextPage;
 }
 
 /// Typed adaptation of the five upstream search contracts. Lyric *content*
@@ -174,6 +185,7 @@ class PlatformCategorySearchRepository {
             title: get(['specialname', 'special_name', 'name', 'title']),
             cover: PlatformArtwork.fromPayload(row),
             count: int.tryParse(get(['songcount', 'song_count', 'count'])),
+            playCount: playlistPlayCount(row),
           ),
         );
       }

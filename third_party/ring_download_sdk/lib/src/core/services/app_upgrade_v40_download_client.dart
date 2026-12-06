@@ -10,8 +10,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_upgrade_models.dart';
+import '../../p8p/lab_trace.dart';
 import '../../p8p/sources.dart';
 import 'app_upgrade_v40_p2p_client.dart';
+import 'app_upgrade_https_bootstrap_progress.dart';
 import 'app_upgrade_p2p_diagnostics.dart';
 import 'app_upgrade_p2p_identity.dart';
 import 'app_upgrade_service_events.dart';
@@ -27,6 +29,7 @@ class AppUpgradeV40DownloadClient {
     AppUpgradeServiceEvents? serviceEvents,
     this.httpsHeadStart = false,
     this.allowExternalHttps = false,
+    this.fileExtension = 'apk',
   }) : _dio = dio,
        serviceEvents = serviceEvents ?? AppUpgradeServiceEvents(),
        _p2pClient =
@@ -37,7 +40,11 @@ class AppUpgradeV40DownloadClient {
              preferredPeerBatchPieces: 4,
            ),
        _supportDirectoryLoader =
-           supportDirectoryLoader ?? getApplicationSupportDirectory;
+           supportDirectoryLoader ?? getApplicationSupportDirectory {
+    if (fileExtension != 'apk' && fileExtension != 'exe') {
+      throw ArgumentError.value(fileExtension, 'fileExtension');
+    }
+  }
 
   static const _taskPrefix = 'app_upgrade.v40.task.';
   static const _maxAttempts = 3;
@@ -50,6 +57,7 @@ class AppUpgradeV40DownloadClient {
   final Dio _dio;
   final bool httpsHeadStart;
   final bool allowExternalHttps;
+  final String fileExtension;
   int _lastHttpsBodyBytes = 0, _lastBootstrapBodyBytes = 0;
   int get lastHttpsBodyBytes => _lastHttpsBodyBytes;
   int get lastBootstrapBodyBytes => _lastBootstrapBodyBytes;
@@ -215,6 +223,7 @@ class AppUpgradeV40DownloadClient {
     bool metadataRefreshed = false,
   }) async {
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+    final labPeerBodyOnly = p8pLabOptions(_p2pClient)?.peerBodyOnly == true;
     if (httpsHeadStart) {
       final publish = onProgress;
       var displayed = 0;
@@ -249,7 +258,7 @@ class AppUpgradeV40DownloadClient {
     final partFile = File(
       path.join(
         downloadDirectory.path,
-        '$fileStem-${digest.substring(0, 12)}.apk.part',
+        '$fileStem-${digest.substring(0, 12)}.$fileExtension.part',
       ),
     );
     final targetFile = File(
@@ -287,13 +296,17 @@ class AppUpgradeV40DownloadClient {
     File? bootstrapFile;
     CancelToken? bootstrapCancel;
     Future<bool>? bootstrapFlight;
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress;
     var bootstrapInitialBytes = 0;
     var bootstrapComplete = false, handoffRequested = false;
+    var httpsRejected = false;
+    String? bootstrapChecksumFailureSource;
     final p2pCancel = CancelToken();
     unawaited(
       cancelToken.whenCancel.then((_) => p2pCancel.cancel('user_cancelled')),
     );
-    if (httpsHeadStart &&
+    if (!labPeerBodyOnly &&
+        httpsHeadStart &&
         isV40DownloadUrl(currentUrl, expectedSlug: currentInfo.downloadSlug)) {
       bootstrapFile = File('${partFile.path}.https-bootstrap');
       await _deleteIfExists(bootstrapFile);
@@ -316,6 +329,7 @@ class AppUpgradeV40DownloadClient {
       }
       bootstrapCancel = CancelToken();
       final bootstrapToken = bootstrapCancel;
+      final progress = bootstrapProgress = AppUpgradeHttpsBootstrapProgress();
       unawaited(
         cancelToken.whenCancel.then(
           (_) => bootstrapToken.cancel('user_cancelled'),
@@ -330,6 +344,11 @@ class AppUpgradeV40DownloadClient {
             deviceId: deviceId,
             cancelToken: bootstrapToken,
             onProgress: onProgress,
+            progress: progress,
+            onChecksumFailure: (source) {
+              httpsRejected = true;
+              bootstrapChecksumFailureSource = source;
+            },
             shouldHandoff: () => handoffRequested,
           ).then((complete) {
             bootstrapComplete = complete;
@@ -361,7 +380,6 @@ class AppUpgradeV40DownloadClient {
       }
     }
 
-    var httpsRejected = false;
     var p2pFileVerified = false;
     var httpsFileVerified = false;
     final contentionClock = Stopwatch()..start();
@@ -467,6 +485,7 @@ class AppUpgradeV40DownloadClient {
         bootstrapReceivedBytes: httpsHeadStart
             ? () => _lastBootstrapBodyBytes
             : null,
+        bootstrapProgress: bootstrapProgress,
         bootstrapPiece: bootstrapFlight == null
             ? null
             : (index) async {
@@ -493,8 +512,8 @@ class AppUpgradeV40DownloadClient {
         bootstrapRejected: () => httpsRejected = true,
         bootstrapInitialBytes: bootstrapInitialBytes,
         bootstrapHandoff: bootstrapFlight == null ? null : stopBootstrap,
-        p8pRangePiece: readP8PRange,
-        p8pProgressRangePiece: readP8PRange,
+        p8pRangePiece: labPeerBodyOnly ? null : readP8PRange,
+        p8pProgressRangePiece: labPeerBodyOnly ? null : readP8PRange,
         onFileVerified: () => p2pFileVerified = true,
       );
     } on DioException {
@@ -531,7 +550,13 @@ class AppUpgradeV40DownloadClient {
       if (_p2pClient.lastDownloadUsedP2P) await _markP2PContribution(taskKey);
     }
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-    if (!metadataRefreshed && _p2pClient.lastDownloadMetadataMismatch) {
+    if (labPeerBodyOnly &&
+        (!p2pFileVerified || !_p2pClient.lastDownloadUsedP2P)) {
+      throw const HttpException('lab_peer_body_incomplete');
+    }
+    if (!labPeerBodyOnly &&
+        !metadataRefreshed &&
+        _p2pClient.lastDownloadMetadataMismatch) {
       // The coordinator callback reauthorizes the business release, then reads
       // fresh public health. A changing APK cannot be inferred from manifest
       // alone, and a failed refresh never adopts unverified manifest metadata.
@@ -603,12 +628,40 @@ class AppUpgradeV40DownloadClient {
       }
       await _clearTask(taskKey, partFile);
     }
+    if (labPeerBodyOnly) throw const HttpException('lab_peer_body_incomplete');
 
     Object? lastError;
     String? releasedTransferOrigin;
     var contentionRecoveryUsed = false;
+    List<String> cleanChecksumSources(String failedSource) {
+      final failedOrigin = Uri.parse(failedSource).origin;
+      final configuredSources = _sourceCandidates(
+        currentUrl == redirectedHttpsSource ? url : currentUrl,
+        currentBackupUrl,
+        currentInfo.downloadSlug,
+      );
+      final firstSource = configuredSources.reversed.firstWhere(
+        (source) => Uri.parse(source).origin != failedOrigin,
+        orElse: () => failedSource,
+      );
+      return [firstSource, if (firstSource != failedSource) failedSource];
+    }
+
+    final failedBootstrapSource = bootstrapChecksumFailureSource;
+    var checksumRetrySources = failedBootstrapSource == null
+        ? null
+        : cleanChecksumSources(failedBootstrapSource);
+    var checksumRecoveryUsed = checksumRetrySources != null;
+    if (checksumRecoveryUsed) {
+      // The failed full bootstrap may include a copied resume prefix. Restart
+      // the whole file so the alternate cannot inherit bytes from that prefix.
+      await _clearTask(taskKey, partFile);
+      _p2pClient.recordDownloadDiagnostic('https', 'checksum_retry');
+    }
+    var maxAttempts = _maxAttempts;
+    var checksumRedirectHops = 0;
     attemptLoop:
-    for (var attempt = 1; attempt <= _maxAttempts; attempt++) {
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;
       final preferences = await SharedPreferences.getInstance();
       final task = _readTask(preferences.getString(taskKey));
@@ -620,12 +673,15 @@ class AppUpgradeV40DownloadClient {
       final sessionId = task?.sessionId ?? '';
       final candidates = redirectedHttpsSource != null
           ? [redirectedHttpsSource]
-          : _sourceCandidates(
-              currentUrl,
-              currentBackupUrl,
-              currentInfo.downloadSlug,
-            );
+          : checksumRetrySources ??
+                _sourceCandidates(
+                  currentUrl,
+                  currentBackupUrl,
+                  currentInfo.downloadSlug,
+                );
       var requestSucceeded = false;
+      var followedChecksumRedirect = false;
+      String? completedSource;
 
       for (final candidate in candidates) {
         final external = !isV40DownloadUrl(
@@ -700,6 +756,11 @@ class AppUpgradeV40DownloadClient {
                   expectedSlug: currentInfo.downloadSlug,
                 )) {
               currentUrl = redirected;
+              if (redirectedHttpsSource != null ||
+                  checksumRetrySources != null) {
+                redirectedHttpsSource = redirected;
+              }
+              followedChecksumRedirect = checksumRetrySources != null;
               requestSucceeded = true;
               break;
             }
@@ -714,6 +775,7 @@ class AppUpgradeV40DownloadClient {
               // final size/SHA checks still use the backend's selected release.
               redirectedHttpsSource = target.toString();
               currentUrl = redirectedHttpsSource;
+              followedChecksumRedirect = checksumRetrySources != null;
               requestSucceeded = true;
               break;
             }
@@ -760,7 +822,7 @@ class AppUpgradeV40DownloadClient {
                 requestedOffset > 0 &&
                 releasedTransferOrigin == origin &&
                 retryAfter <= 5 &&
-                attempt < _maxAttempts) {
+                attempt < maxAttempts) {
               contentionRecoveryUsed = true;
               requestCancel.cancel('contention_response_finished');
               await Future.any<void>([
@@ -811,6 +873,8 @@ class AppUpgradeV40DownloadClient {
               currentBackupUrl = refreshed.downloadBackupUrl.trim().isEmpty
                   ? null
                   : _absoluteUrl(refreshed.downloadBackupUrl);
+              if (checksumRetrySources != null) redirectedHttpsSource = null;
+              checksumRetrySources = null;
               await _clearTask(taskKey, partFile);
               requestSucceeded = true;
               break;
@@ -837,6 +901,7 @@ class AppUpgradeV40DownloadClient {
               requestedOffset: requestedOffset,
               onProgress: onProgress,
             );
+            completedSource = candidate;
             requestSucceeded = true;
             break;
           } on Object catch (error) {
@@ -858,6 +923,15 @@ class AppUpgradeV40DownloadClient {
         }
       }
 
+      if (followedChecksumRedirect) {
+        // A validated redirect earns no body or integrity result. Keep the
+        // same repair attempt while bounding redirects independently.
+        if (++checksumRedirectHops > 5) {
+          throw const HttpException('excessive integrity recovery redirects');
+        }
+        attempt--;
+        continue;
+      }
       if (requestSucceeded) {
         if (!partFile.existsSync()) {
           continue;
@@ -868,7 +942,7 @@ class AppUpgradeV40DownloadClient {
           lastError = HttpException(
             'incomplete v40 package: $actualBytes/${currentInfo.fileSize}',
           );
-          if (attempt < _maxAttempts) {
+          if (attempt < maxAttempts) {
             await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
             continue;
           }
@@ -900,10 +974,22 @@ class AppUpgradeV40DownloadClient {
           );
         }
         await _clearTask(taskKey, partFile);
-        throw const HttpException('v40 package checksum mismatch');
+        if (checksumRecoveryUsed) {
+          throw const AppUpgradeV40IntegrityException();
+        }
+        checksumRecoveryUsed = true;
+        // Start from byte zero with a new session. Prefer another configured
+        // origin, falling back to the prior route on transport failures only.
+        checksumRetrySources = cleanChecksumSources(
+          completedSource ?? currentUrl,
+        );
+        redirectedHttpsSource = null;
+        if (attempt == maxAttempts) maxAttempts++;
+        _p2pClient.recordDownloadDiagnostic('https', 'checksum_retry');
+        continue;
       }
 
-      if (attempt < _maxAttempts) {
+      if (attempt < maxAttempts) {
         await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
       }
     }
@@ -922,10 +1008,22 @@ class AppUpgradeV40DownloadClient {
     required String deviceId,
     required CancelToken cancelToken,
     required void Function(int, int) onProgress,
+    required AppUpgradeHttpsBootstrapProgress progress,
+    required void Function(String? source) onChecksumFailure,
     required bool Function() shouldHandoff,
   }) async {
     final offset = file.existsSync() ? await file.length() : 0;
-    if (offset == info.fileSize) return await _matchesSha256(file, info.sha256);
+    Future<bool> verifyComplete({String? source}) async {
+      if (await file.length() != info.fileSize) {
+        if (shouldHandoff()) progress.yieldAtBoundary();
+        return false;
+      }
+      final verified = await _matchesSha256(file, info.sha256);
+      if (!verified) onChecksumFailure(source);
+      return verified;
+    }
+
+    if (offset == info.fileSize) return verifyComplete();
     var currentUrl = url;
     var serviceHeaders = true;
     try {
@@ -1004,14 +1102,20 @@ class AppUpgradeV40DownloadClient {
           onProgress: onProgress,
           progressFlushBytes: 64 * 1024,
           onBodyBytes: (count) => _lastBootstrapBodyBytes += count,
+          onWrittenBytes: (count) => progress.received(
+            count,
+            sameRoute: serviceHeaders && currentUrl == url,
+          ),
           bodyCancelToken: cancelToken,
           shouldHandoff: shouldHandoff,
         );
-        return await file.length() == info.fileSize &&
-            await _matchesSha256(file, info.sha256);
+        return await verifyComplete(source: currentUrl);
       }
       return false;
     } catch (error) {
+      if (cancelToken.cancelError?.error == 'handoff_boundary') {
+        progress.yieldAtBoundary();
+      }
       if (!cancelToken.isCancelled) {
         _p2pClient.recordDownloadDiagnostic(
           'https',
@@ -1258,7 +1362,7 @@ class AppUpgradeV40DownloadClient {
           path.join(
             directory.path,
             'app-upgrades',
-            '${_safeFileStem(info.releaseId)}-${digest.substring(0, 12)}.apk.part',
+            '${_safeFileStem(info.releaseId)}-${digest.substring(0, 12)}.$fileExtension.part',
           ),
         );
         persistedBytes = (await partFile.exists() ? await partFile.length() : 0)
@@ -1376,6 +1480,7 @@ class AppUpgradeV40DownloadClient {
     required void Function(int received, int total) onProgress,
     int progressFlushBytes = 1024 * 1024,
     void Function(int count)? onBodyBytes,
+    void Function(int count)? onWrittenBytes,
     CancelToken? bodyCancelToken,
     bool Function()? shouldHandoff,
   }) async {
@@ -1497,6 +1602,7 @@ class AppUpgradeV40DownloadClient {
           await handle.writeFrom(chunk, cursor, cursor + count);
           cursor += count;
           bytesWritten += count;
+          onWrittenBytes?.call(count);
           bytesSinceFlush += count;
           final received = writeOffset + bytesWritten;
           if (bytesSinceFlush >= progressFlushBytes) {
@@ -1559,7 +1665,7 @@ class AppUpgradeV40DownloadClient {
         final oldPart = File(
           path.join(
             partFile.parent.path,
-            '${_safeFileStem(releaseId)}-${existing.sha256.substring(0, 12)}.apk.part',
+            '${_safeFileStem(releaseId)}-${existing.sha256.substring(0, 12)}.$fileExtension.part',
           ),
         );
         if (oldPart.path != partFile.path) await _deleteIfExists(oldPart);
@@ -1745,6 +1851,11 @@ class AppUpgradeV40RateLimitException implements Exception {
   @override
   String toString() =>
       'v40 download rate limited; retry after $retryAfterSeconds seconds';
+}
+
+class AppUpgradeV40IntegrityException extends HttpException {
+  const AppUpgradeV40IntegrityException()
+    : super('v40 package checksum mismatch');
 }
 
 class AppUpgradeV40ContentRange {

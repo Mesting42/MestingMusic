@@ -1,4 +1,5 @@
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
 import 'package:flutter/cupertino.dart';
 import 'package:mesting_music/core/platform/distribution_channel.dart';
 import 'dart:io';
@@ -9,6 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'package:mesting_music/features/queue/presentation/playback_mode_button.dart';
+import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
+import 'package:mesting_music/shared/widgets/beta_control_scope.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
 
 const capture = bool.fromEnvironment('CAPTURE_QUEUE_MODE');
 const output = String.fromEnvironment('QUEUE_MODE_CAPTURE_PATH');
@@ -31,6 +35,88 @@ void main() {
         ))
         .load();
   });
+  for (final glass in [
+    GlassRenderingMode.fullGlass,
+    GlassRenderingMode.performance,
+  ]) {
+    testWidgets(
+      'immersive queue morph returns to the painted pill in ${glass.id}',
+      (tester) async {
+        PlaybackMode? selection;
+        await tester.pumpWidget(
+          GlassRenderingModeScope(
+            mode: glass,
+            child: MaterialApp(
+              theme: ThemeData.dark(),
+              home: Scaffold(
+                body: Center(
+                  child: BetaControlScope(
+                    apple: true,
+                    child: PlaybackModeButton(
+                      mode: PlaybackMode.sequential,
+                      onSelected: (value) => selection = value,
+                      compact: true,
+                      immersive: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final pill = find.byKey(const ValueKey('queue-player-mode-pill'));
+        final button = tester.getRect(
+          find.byKey(const ValueKey('queue-playback-mode')),
+        );
+        final surface = tester.getRect(pill);
+        final decoration = tester.widget<Container>(pill).decoration;
+        final extendedTapPoint = Offset(button.center.dx, button.top + 1);
+        expect(button.height, greaterThanOrEqualTo(48));
+        expect(surface.contains(extendedTapPoint), isFalse);
+
+        final morph = find.byType(easy.LiquidGlassMorph);
+        final lens = find.descendant(
+          of: morph,
+          matching: find.byType(easy.LiquidGlassLens),
+        );
+        final dismissPoint = const Offset(30, 30);
+        await tester.tapAt(extendedTapPoint);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<BetaLiquidMenu>(find.byType(BetaLiquidMenu))
+              .layout
+              .anchor,
+          surface,
+        );
+        expect(
+          tester.widget<easy.LiquidGlassMorph>(morph).collapsedDecoration,
+          decoration,
+        );
+        expect(tester.widget<easy.LiquidGlassLens>(lens).opacity, 1);
+
+        await tester.tapAt(dismissPoint);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final closingOpacity = tester
+            .widget<easy.LiquidGlassLens>(lens)
+            .opacity;
+        expect(closingOpacity, inExclusiveRange(0, 1));
+        await tester.tapAt(extendedTapPoint);
+        await tester.pumpAndSettle();
+        expect(tester.widget<easy.LiquidGlassLens>(lens).opacity, 1);
+
+        await tester.tap(find.byKey(const ValueKey('queue-mode-random')));
+        await tester.pumpAndSettle();
+        expect(selection, PlaybackMode.random);
+        expect(morph, findsNothing);
+        expect(tester.getRect(pill), surface);
+        expect(tester.widget<Container>(pill).decoration, decoration);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final dark in [false, true]) {
     testWidgets(
       'single four-mode menu fits narrow large-text queue dark=$dark',

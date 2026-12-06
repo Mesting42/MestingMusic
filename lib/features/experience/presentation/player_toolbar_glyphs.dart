@@ -18,12 +18,13 @@ class PlayerToolbarGlyph extends StatelessWidget {
     this.local = false,
     this.order = const PlaybackOrder(),
     this.foreground,
+    this.glyphCutout,
     super.key,
   });
   final PlayerToolbarTool tool;
   final bool active, headphones, local;
   final PlaybackOrder order;
-  final Color? foreground;
+  final Color? foreground, glyphCutout;
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: CustomPaint(
@@ -37,6 +38,7 @@ class PlayerToolbarGlyph extends StatelessWidget {
         hasBikiniTheme(context) &&
             Theme.of(context).brightness == Brightness.light,
         foreground,
+        glyphCutout,
       ),
     ),
   );
@@ -51,15 +53,17 @@ class _ToolbarPainter extends CustomPainter {
     this.order,
     this.sand,
     this.foreground,
+    this.glyphCutout,
   );
   final PlayerToolbarTool tool;
   final bool active, headphones, local;
   final PlaybackOrder order;
   final bool sand;
-  final Color? foreground;
+  final Color? foreground, glyphCutout;
   Color get ink =>
       foreground ?? (sand ? const Color(0xFF382E1C) : const Color(0xFFB5C7D7));
-  Color get cutout => sand ? const Color(0xFFFFF4D9) : const Color(0xFF233C50);
+  Color get cutout =>
+      glyphCutout ?? (sand ? const Color(0xFFFFF4D9) : const Color(0xFF233C50));
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -207,5 +211,7 @@ class _ToolbarPainter extends CustomPainter {
       active != old.active ||
       headphones != old.headphones ||
       local != old.local ||
-      order != old.order;
+      order != old.order ||
+      foreground != old.foreground ||
+      glyphCutout != old.glyphCutout;
 }

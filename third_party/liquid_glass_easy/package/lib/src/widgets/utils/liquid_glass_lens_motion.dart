@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:ui' show Offset;
 
 /// The acceleration→deformation physics of a moving
@@ -89,8 +90,11 @@ class LiquidGlassLensMotion {
   /// Live tuning; takes effect from the next [track].
   LiquidGlassLensMotionSpec spec;
 
-  /// `(position, timestamp seconds)` samples inside the window.
-  final List<(Offset, double)> _history = [];
+  ({Offset position, double time})? _lastSample;
+  ({double start, double midpoint, double x, double y})? _lastVelocity;
+  final _accelerations = ListQueue<({double start, double x, double y})>();
+  double _totalX = 0;
+  double _totalY = 0;
 
   bool _tracking = false;
   double _deviation = 0;
@@ -104,7 +108,7 @@ class LiquidGlassLensMotion {
   /// Clears the history and samples from here on. Call when the effect
   /// goes live.
   void start() {
-    _history.clear();
+    _clearWindow();
     _deviation = 0;
     _tracking = true;
   }
@@ -113,7 +117,7 @@ class LiquidGlassLensMotion {
   /// instant reset, masked by whatever animation runs over it.
   void stop() {
     _tracking = false;
-    _history.clear();
+    _clearWindow();
     _deviation = 0;
   }
 
@@ -123,10 +127,11 @@ class LiquidGlassLensMotion {
   /// and the [dt] since the previous frame. Returns the new deviation.
   double track(Offset position, {required double now, required double dt}) {
     if (!_tracking) return _deviation;
-    _history.add((position, now));
-    final cutoff = now - spec.sampleWindow;
-    _history.removeWhere((s) => s.$2 < cutoff);
-    final raw = (_averageAcceleration() * spec.sensitivity)
+    _sample(position, now);
+    final average = _accelerations.isEmpty
+        ? 0.0
+        : (_totalX - _totalY) / _accelerations.length;
+    final raw = (average * spec.sensitivity)
         .clamp(-spec.maxDeformation, spec.maxDeformation);
     final ease =
         spec.responseTime <= 0 ? 1.0 : (dt / spec.responseTime).clamp(0.0, 1.0);
@@ -134,33 +139,55 @@ class LiquidGlassLensMotion {
     return _deviation;
   }
 
-  /// Velocities between consecutive position samples, accelerations
-  /// between consecutive
-  /// velocities, averaged per axis, then combined as `avgX − avgY`.
-  double _averageAcceleration() {
-    final h = _history;
-    if (h.length < 3) return 0;
+  void _clearWindow() {
+    _lastSample = null;
+    _lastVelocity = null;
+    _accelerations.clear();
+    _totalX = _totalY = 0;
+  }
 
-    final velocities = <(Offset, double)>[]; // (velocity, mid-timestamp)
-    for (var i = 1; i < h.length; i++) {
-      final dt = h[i].$2 - h[i - 1].$2;
-      if (dt <= 0) continue;
-      velocities.add((
-        (h[i].$1 - h[i - 1].$1) / dt,
-        (h[i].$2 + h[i - 1].$2) / 2,
-      ));
+  /// An acceleration stays in the window for as long as both of its velocity
+  /// intervals can still be built from the retained position samples.
+  void _sample(Offset position, double now) {
+    final cutoff = now - spec.sampleWindow;
+    final previous = _lastSample;
+    if (previous != null && now < previous.time) {
+      // A restarted ticker has a new epoch. Its first point has no velocity.
+      _clearWindow();
+      _lastSample = now < cutoff ? null : (position: position, time: now);
+      return;
     }
-    if (velocities.length < 2) return 0;
+    while (_accelerations.isNotEmpty && _accelerations.first.start < cutoff) {
+      final expired = _accelerations.removeFirst();
+      _totalX -= expired.x;
+      _totalY -= expired.y;
+    }
+    if (_accelerations.isEmpty) _totalX = _totalY = 0;
+    if (_lastVelocity case final velocity? when velocity.start < cutoff) {
+      _lastVelocity = null;
+    }
 
-    var total = Offset.zero;
-    var count = 0;
-    for (var i = 1; i < velocities.length; i++) {
-      final dt = velocities[i].$2 - velocities[i - 1].$2;
-      if (dt <= 0) continue;
-      total += (velocities[i].$1 - velocities[i - 1].$1) / dt;
-      count++;
+    _lastSample = now < cutoff ? null : (position: position, time: now);
+    if (previous == null || previous.time < cutoff || now == previous.time) {
+      return;
     }
-    if (count == 0) return 0;
-    return (total.dx - total.dy) / count;
+    final elapsed = now - previous.time;
+    final next = (
+      start: previous.time,
+      midpoint: (now + previous.time) / 2,
+      x: (position.dx - previous.position.dx) / elapsed,
+      y: (position.dy - previous.position.dy) / elapsed,
+    );
+    if (_lastVelocity case final last?) {
+      final interval = next.midpoint - last.midpoint;
+      if (interval > 0) {
+        final x = (next.x - last.x) / interval;
+        final y = (next.y - last.y) / interval;
+        _accelerations.addLast((start: last.start, x: x, y: y));
+        _totalX += x;
+        _totalY += y;
+      }
+    }
+    _lastVelocity = next;
   }
 }

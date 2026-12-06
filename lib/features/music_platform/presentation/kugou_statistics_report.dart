@@ -139,14 +139,7 @@ class _OfficialReportFrame extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        IconButton(
-                          tooltip: '返回',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const Icon(
-                            CupertinoIcons.chevron_back,
-                            size: 21,
-                          ),
-                        ),
+                        const BetaGlassBackButton(),
                         Expanded(
                           child: Text(
                             title,
@@ -675,6 +668,7 @@ class _PeriodReportSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = KugouStatisticsAppearance.of(context);
+    final weekly = statistics.period == KugouListenPeriod.week;
     final songRows = statistics.rows('rank_song');
     final singerRows = statistics.rows('rank_singer');
     final loopRows = statistics.rows('rank_song_loop');
@@ -687,7 +681,7 @@ class _PeriodReportSections extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ReportHero(statistics: statistics, songs: songRows),
-        if (!skin.isMagazine && songRows.isNotEmpty)
+        if (!weekly && !skin.isMagazine && songRows.isNotEmpty)
           _ReportCoverWall(
             songs: songRows,
             count: count,
@@ -714,10 +708,15 @@ class _PeriodReportSections extends StatelessWidget {
           _ReportFavoriteModules(statistics: statistics),
         ],
         if (songRows.isNotEmpty)
-          _ReportSongRank(title: '歌曲收听榜', songs: songRows),
+          if (weekly)
+            _WeeklySongRank(songs: songRows)
+          else
+            _ReportSongRank(title: '歌曲收听榜', songs: songRows),
         if (loopRows.isNotEmpty && !statistics.annual)
           _ReportSongRank(title: '单曲循环榜', songs: loopRows),
-        if (singerRows.isNotEmpty) ...[
+        if (weekly && singerRows.isNotEmpty)
+          _WeeklySingerRank(singers: singerRows),
+        if (!weekly && singerRows.isNotEmpty) ...[
           const _SectionTitle('歌手收听榜'),
           _ReportSurface(
             child: Column(
@@ -725,7 +724,11 @@ class _PeriodReportSections extends StatelessWidget {
             ),
           ),
         ],
-        if (!statistics.annual && memorySongs is List && memorySongs.isNotEmpty)
+        if (weekly)
+          _WeeklyMemories(statistics: statistics)
+        else if (!statistics.annual &&
+            memorySongs is List &&
+            memorySongs.isNotEmpty)
           _ReportSpecialMemory(statistics: statistics),
       ],
     );

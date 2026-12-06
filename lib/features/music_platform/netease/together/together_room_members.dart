@@ -1,12 +1,12 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../messages/netease_messages_page.dart';
 import '../messages/netease_messages_repository.dart';
 import '../../../themes/music_typography.dart';
 
-/// One compact relationship row, using the capsule's overlapping circular
-/// portraits. Text remains independent so long nicknames and large fonts wrap
-/// without squeezing either avatar or losing a member's accessible identity.
+/// The empty seat uses the same space as a joined friend's avatar and name.
+/// Room updates can fill that seat without changing the card's visual order.
 class TogetherRoomMembers extends StatelessWidget {
   const TogetherRoomMembers({required this.self, this.peer, super.key});
   final NeteasePerson self;
@@ -14,40 +14,50 @@ class TogetherRoomMembers extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 52.0;
     final friend = peer;
-    final names = friend == null ? self.name : '${self.name} · ${friend.name}';
+    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       key: const ValueKey('together-room-members'),
-      label: friend == null ? '$names，等待朋友加入' : '$names，正在一起听',
+      label: friend == null
+          ? '${self.name}，等待朋友加入'
+          : '${self.name}，${friend.name}，正在一起听',
       child: ExcludeSemantics(
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: friend == null ? size : size * 1.45,
-              height: size,
-              child: Stack(
-                children: [
-                  Positioned(left: 0, child: _portrait(context, self, 'self')),
-                  if (friend != null)
-                    Positioned(
-                      right: 0,
-                      child: _portrait(context, friend, 'peer'),
-                    ),
-                ],
+            Expanded(
+              child: _seat(
+                self.name,
+                _portrait(context, self, 'self'),
+                scheme.onSurface,
               ),
             ),
-            const SizedBox(width: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(
+                width: 1,
+                height: 36,
+                child: ColoredBox(color: scheme.outlineVariant),
+              ),
+            ),
             Expanded(
-              child: Text(
-                names,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: MusicTypography.calloutSize,
-                  height: 1.45,
-                  fontWeight: MusicTypography.bodyWeight,
-                ),
+              child: _seat(
+                friend?.name ?? '等待朋友加入',
+                friend != null
+                    ? _portrait(context, friend, 'peer')
+                    : Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: scheme.outline),
+                        ),
+                        child: Icon(
+                          CupertinoIcons.person,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                friend == null ? scheme.onSurfaceVariant : scheme.onSurface,
               ),
             ),
           ],
@@ -55,6 +65,23 @@ class TogetherRoomMembers extends StatelessWidget {
       ),
     );
   }
+
+  Widget _seat(String name, Widget portrait, Color color) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 5),
+    child: Column(
+      children: [
+        portrait,
+        const SizedBox(height: 5),
+        Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: MusicTypography.footnote.copyWith(color: color),
+        ),
+      ],
+    ),
+  );
 
   Widget _portrait(BuildContext context, NeteasePerson person, String role) =>
       Container(

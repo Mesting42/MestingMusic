@@ -1,3 +1,5 @@
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../music_platform/presentation/library_collection_masthead.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import '../../../shared/widgets/song_list_tools.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -12,7 +14,8 @@ import '../../../shared/models/track.dart';
 import '../../../shared/utils/duration_format.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/glass_card.dart';
-import '../../../shared/widgets/mesting_loading_indicator.dart';
+import '../../../shared/widgets/playlist_loading.dart';
+import '../../../shared/widgets/collection_play_all_button.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/playing_equalizer.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
@@ -22,7 +25,6 @@ import '../../themes/theme_controller.dart';
 import '../../themes/music_theme_tokens.dart';
 import '../data/curated_playlists.dart';
 import '../discover_providers.dart';
-import '../domain/curated_playlist.dart';
 import '../../themes/music_typography.dart';
 
 class CuratedPlaylistPage extends ConsumerWidget {
@@ -32,7 +34,6 @@ class CuratedPlaylistPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = context.musicThemeTokens;
     final playlist = curatedPlaylistForId(playlistId);
     if (playlist == null) {
       return _withBackFallback(
@@ -58,104 +59,92 @@ class CuratedPlaylistPage extends ConsumerWidget {
             EdgeInsets.fromLTRB(18, 10, 18, 112),
           ),
           children: [
-            Row(
-              children: [
-                IconButton(
-                  tooltip: '返回发现歌单',
-                  onPressed: () => _returnFromPlaylist(context),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                ),
-                const Spacer(),
-                Text(
-                  loaded?.isUnavailable == true
-                      ? '在线曲库暂不可用'
-                      : loaded?.isLocal == true
-                      ? '本地音乐 · 离线模式'
-                      : '策划歌单 · Audius',
-                  style: TextStyle(
-                    color: tokens.textSecondary,
-                    fontWeight: MusicTypography.titleWeight,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _PlaylistHero(
-              playlist: playlist,
-              tracks: loaded?.tracks,
-              isLocal: loaded?.isLocal ?? false,
-              unavailable: loaded?.isUnavailable ?? false,
+            LibraryCollectionMasthead(
+              title: playlist.name,
+              hidePlaylistPlatformLabel: true,
+              cover: themedPlaylistCover(
+                preset: ref.watch(effectiveMusicThemeProvider),
+                index: curatedPlaylists.indexOf(playlist),
+                fallback: playlist.coverAsset,
+              ),
+              total: loaded?.tracks.length ?? 0,
+              onBack: () => _returnFromPlaylist(context),
+              search: CollectionTrackSearch(
+                tracks: loaded?.tracks ?? const [],
+                onSelected: (track) => ref
+                    .read(audioHandlerProvider)
+                    .playSingleTrack(
+                      track,
+                      playbackContext: loaded?.tracks ?? const [],
+                    ),
+              ),
             ),
             const SizedBox(height: 22),
-            tracks.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 64),
-                child: Center(
-                  child: MestingLoadingIndicator(
-                    key: ValueKey('curated-playlist-loading-animation'),
-                    semanticLabel: '正在加载在线歌单',
-                  ),
+            PlaylistLoading(
+              loading: tracks.isLoading && !tracks.hasValue,
+              toolbar: true,
+              toolbarPadding: const EdgeInsets.only(bottom: 10),
+              child: tracks.when(
+                loading: () => const SizedBox.shrink(),
+                error: (error, stack) => _LoadError(
+                  onRetry: () =>
+                      ref.invalidate(curatedPlaylistTracksProvider(playlistId)),
                 ),
-              ),
-              error: (error, stack) => _LoadError(
-                onRetry: () =>
-                    ref.invalidate(curatedPlaylistTracksProvider(playlistId)),
-              ),
-              data: (result) {
-                if (result.tracks.isEmpty) {
-                  return _LoadError(
-                    message: '这张歌单暂时没有可播放歌曲',
-                    onRetry: () => ref.invalidate(
-                      curatedPlaylistTracksProvider(playlistId),
-                    ),
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (result.isLocal || result.isUnavailable)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: _OfflineNotice(
-                          message:
-                              result.warnings.firstOrNull ??
-                              '当前处于离线模式，仅显示本地已有音乐',
-                          onRetry: () => ref.invalidate(
-                            curatedPlaylistTracksProvider(playlistId),
+                data: (result) {
+                  if (result.tracks.isEmpty) {
+                    return _LoadError(
+                      message: '这张歌单暂时没有可播放歌曲',
+                      onRetry: () => ref.invalidate(
+                        curatedPlaylistTracksProvider(playlistId),
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (result.isLocal || result.isUnavailable)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: _OfflineNotice(
+                            message:
+                                result.warnings.firstOrNull ??
+                                '当前处于离线模式，仅显示本地已有音乐',
+                            onRetry: () => ref.invalidate(
+                              curatedPlaylistTracksProvider(playlistId),
+                            ),
                           ),
                         ),
-                      ),
-                    for (final warning
-                        in result.isLocal || result.isUnavailable
-                            ? const <String>[]
-                            : result.warnings)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          warning,
-                          style: const TextStyle(color: Color(0xFF4B63D0)),
-                        ),
-                      ),
-                    Row(
-                      children: [
-                        Expanded(
+                      for (final warning
+                          in result.isLocal || result.isUnavailable
+                              ? const <String>[]
+                              : result.warnings)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
                           child: Text(
-                            result.isUnavailable
-                                ? '暂无歌曲'
-                                : result.isLocal
-                                ? '本地歌曲'
-                                : '在线歌曲',
-                            style: Theme.of(context).textTheme.titleLarge,
+                            warning,
+                            style: const TextStyle(color: Color(0xFF4B63D0)),
                           ),
                         ),
-                        Text('${result.tracks.length} 首'),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _CuratedTrackList(tracks: result.tracks),
-                  ],
-                );
-              },
+                      PlaylistSongToolbar(
+                        playLeading: true,
+                        total: result.tracks.length,
+                        playKey: const ValueKey('curated-playlist-play-all'),
+                        onPlayWithOrder: (order) => ref
+                            .read(audioHandlerProvider)
+                            .replaceQueue(
+                              result.tracks,
+                              initialIndex: order.startIndex(
+                                result.tracks.length,
+                              ),
+                              playbackOrder: order,
+                            ),
+                      ),
+                      const SizedBox(height: 10),
+                      _CuratedTrackList(tracks: result.tracks),
+                    ],
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -182,131 +171,6 @@ class CuratedPlaylistPage extends ConsumerWidget {
     } else {
       context.go('/music/discover');
     }
-  }
-}
-
-class _PlaylistHero extends ConsumerWidget {
-  const _PlaylistHero({
-    required this.playlist,
-    required this.tracks,
-    required this.isLocal,
-    required this.unavailable,
-  });
-
-  final CuratedPlaylist playlist;
-  final List<Track>? tracks;
-  final bool isLocal;
-  final bool unavailable;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = context.musicThemeTokens;
-    final themePreset = ref.watch(effectiveMusicThemeProvider);
-    final playlistIndex = curatedPlaylists.indexOf(playlist);
-    final themedCover = themedPlaylistCover(
-      preset: themePreset,
-      index: playlistIndex,
-      fallback: playlist.coverAsset,
-    );
-    return GlassCard(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 560;
-          final coverSize = compact ? constraints.maxWidth : 170.0;
-          final coverImage = ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: ArtworkImage(
-              uri: themedCover,
-              width: double.infinity,
-              height: double.infinity,
-              decodeWidth: coverSize,
-              decodeHeight: coverSize,
-              fit: BoxFit.cover,
-            ),
-          );
-          final cover = compact
-              ? AspectRatio(
-                  key: const ValueKey('curated-playlist-cover-ratio'),
-                  aspectRatio: 1,
-                  child: coverImage,
-                )
-              : SizedBox.square(
-                  key: const ValueKey('curated-playlist-cover-ratio'),
-                  dimension: 170,
-                  child: coverImage,
-                );
-          final details = Padding(
-            padding: EdgeInsets.only(
-              left: compact ? 0 : 20,
-              top: compact ? 16 : 0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  playlist.name,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  unavailable
-                      ? '连接在线曲库后即可查看完整歌单'
-                      : isLocal
-                      ? '网络不可用，当前显示 App 内置音乐'
-                      : '${playlist.languageLabel} · 在线完整音乐 · 实时加载',
-                  style: TextStyle(color: tokens.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                BetaActionButton.icon(
-                  red: true,
-                  key: const ValueKey('curated-playlist-play-all'),
-                  onPressed: tracks == null || tracks!.isEmpty
-                      ? null
-                      : () => ref
-                            .read(audioHandlerProvider)
-                            .replaceQueue(tracks!),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: DistributionChannel.isBeta
-                        ? BetaAppearance.playbackAction(
-                            Theme.of(context).brightness,
-                          )
-                        : MestingPalette.heart,
-                    foregroundColor: DistributionChannel.isBeta
-                        ? Theme.of(context).colorScheme.onPrimary
-                        : Colors.white,
-                    disabledBackgroundColor:
-                        (DistributionChannel.isBeta
-                                ? BetaAppearance.playbackAction(
-                                    Theme.of(context).brightness,
-                                  )
-                                : MestingPalette.heart)
-                            .withValues(alpha: .42),
-                    disabledForegroundColor: Colors.white.withValues(
-                      alpha: .72,
-                    ),
-                  ),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('播放全部'),
-                ),
-              ],
-            ),
-          );
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [cover, details],
-            );
-          }
-          return Row(
-            children: [
-              cover,
-              Expanded(child: details),
-            ],
-          );
-        },
-      ),
-    );
   }
 }
 

@@ -33,7 +33,10 @@ import '../data/music_platform_api.dart';
 import '../music_platform_providers.dart';
 import '../platform_profile_provider.dart';
 import 'platform_avatar.dart';
+import 'current_platform_account_page.dart';
+import 'platform_sign_out.dart';
 import '../../themes/music_typography.dart';
+import '../../auth/presentation/entry_glass.dart';
 
 /// Uses Mesting's inherited theme, with account state owned entirely outside
 /// CloudBase. Closing this route cancels scans without affecting either login.
@@ -415,48 +418,43 @@ class _PlatformAccountPageState extends ConsumerState<PlatformAccountPage> {
     }
   }
 
-  Widget _neteasePasswordFields() => AutofillGroup(
-    child: Column(
-      children: [
-        BetaGlassField(
-          child: TextField(
-            key: const ValueKey('netease-login-account'),
-            controller: _phone,
-            contextMenuBuilder: buildBetaEditingMenu,
-            selectionControls: mestingTextSelectionControls,
-            keyboardType: widget.neteaseMethod == NeteaseLoginMethod.email
-                ? TextInputType.emailAddress
-                : TextInputType.phone,
-            enabled: !_busy,
-            autofillHints: const [AutofillHints.username],
-            style: const TextStyle(fontSize: MusicTypography.bodySize),
-            decoration: InputDecoration(
-              labelText: widget.neteaseMethod == NeteaseLoginMethod.email
-                  ? '网易邮箱'
-                  : '手机号',
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        BetaGlassField(
-          child: TextField(
-            key: const ValueKey('netease-login-password'),
-            controller: _password,
-            contextMenuBuilder: buildBetaEditingMenu,
-            selectionControls: mestingTextSelectionControls,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            enabled: !_busy,
-            autofillHints: const [AutofillHints.password],
-            style: const TextStyle(fontSize: MusicTypography.bodySize),
-            decoration: const InputDecoration(labelText: '密码'),
-            onSubmitted: (_) => _phoneLogin(),
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget _neteasePasswordFields({required bool grouped}) {
+    final email = widget.neteaseMethod == NeteaseLoginMethod.email;
+    final fields = [
+      TextField(
+        key: const ValueKey('netease-login-account'),
+        controller: _phone,
+        contextMenuBuilder: buildBetaEditingMenu,
+        selectionControls: mestingTextSelectionControls,
+        keyboardType: email ? TextInputType.emailAddress : TextInputType.phone,
+        enabled: !_busy,
+        autofillHints: const [AutofillHints.username],
+        style: const TextStyle(fontSize: MusicTypography.bodySize),
+        decoration: InputDecoration(labelText: email ? '网易邮箱' : '手机号'),
+      ),
+      TextField(
+        key: const ValueKey('netease-login-password'),
+        controller: _password,
+        contextMenuBuilder: buildBetaEditingMenu,
+        selectionControls: mestingTextSelectionControls,
+        obscureText: true,
+        enableSuggestions: false,
+        autocorrect: false,
+        enabled: !_busy,
+        autofillHints: const [AutofillHints.password],
+        style: const TextStyle(fontSize: MusicTypography.bodySize),
+        decoration: const InputDecoration(labelText: '密码'),
+        onSubmitted: (_) => _phoneLogin(),
+      ),
+    ];
+    return _loginFields(
+      grouped: grouped,
+      first: fields.first,
+      second: grouped
+          ? EntryLoginField(child: fields.last)
+          : BetaGlassField(child: fields.last),
+    );
+  }
 
   String _error(Object error) {
     if (error is CredentialStoreException) return error.message;
@@ -476,19 +474,73 @@ class _PlatformAccountPageState extends ConsumerState<PlatformAccountPage> {
           PlatformLoginMethod.qqQr => 'QQ 扫码',
         };
 
+  String get _qrScanner => _isNetease
+      ? '网易云音乐'
+      : switch (_method) {
+          PlatformLoginMethod.phone || PlatformLoginMethod.kugouQr => '酷狗音乐',
+          PlatformLoginMethod.wechatQr => '微信',
+          PlatformLoginMethod.qqQr => 'QQ',
+        };
+
+  bool _accountActionFailed = false;
+
+  Future<void> _refreshNetease() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _busyAction = 'refresh';
+      _message = null;
+      _accountActionFailed = false;
+    });
+    try {
+      await ref.read(platformAccountProvider.notifier).refreshNetease();
+      if (mounted) setState(() => _message = '网易云登录状态已刷新');
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _message = '刷新未完成，已保留原登录状态';
+          _accountActionFailed = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _logout() async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _busyAction = 'logout';
       _message = null;
+      _accountActionFailed = false;
     });
     try {
-      if (ref.read(platformAccountProvider).value != null) {
-        await ref.read(platformAccountProvider.notifier).signOut();
+      final active = ref.read(platformAccountProvider).value;
+      if (active == null) return;
+      final controller = ref.read(platformAccountProvider.notifier);
+      if (DistributionChannel.isBeta) {
+        final complete = await signOutWithLastLogin(
+          context,
+          controller,
+          active,
+        );
+        if (!complete && mounted) {
+          setState(() {
+            _message = '本机未能保存「上次登录账号」';
+            _accountActionFailed = true;
+          });
+        }
+      } else {
+        await controller.signOut();
       }
-    } catch (_) {
-      if (mounted) setState(() => _message = '退出未完成，请重试');
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _message = platformLogoutMessage(error);
+          _accountActionFailed = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -510,280 +562,355 @@ class _PlatformAccountPageState extends ConsumerState<PlatformAccountPage> {
         ? null
         : ref.watch(platformProfileProvider).value;
     final signedIn = !widget.loginOnly && session != null;
+    if (signedIn && DistributionChannel.isBeta) {
+      final showRefresh = session.platform == MusicPlatform.netease;
+      return CurrentPlatformAccountSurface(
+        owner: session,
+        name: profile?.nickname ?? session.nickname,
+        avatarUrl: profile?.avatarUrl ?? session.avatarUrl,
+        working: _busy,
+        loggingOut: _busy && _busyAction == 'logout',
+        onLogout: _logout,
+        onRefresh: showRefresh ? _refreshNetease : null,
+        refreshLabel: showRefresh ? '刷新网易云登录状态' : null,
+        status: _message,
+        hasError: _accountActionFailed,
+        errorTitle: _busyAction == 'refresh' ? '刷新未完成' : '退出未完成',
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
+    final glassEntry = DistributionChannel.isBeta && widget.loginOnly;
+    final qr = _method != PlatformLoginMethod.phone;
+    final showMessage = _message != null && !(glassEntry && qr && _polling);
     final title = signedIn
         ? '当前账号'
         : _method == PlatformLoginMethod.phone
         ? (_isNetease ? widget.neteaseMethod.label : '手机号登录')
         : '${_label(_method)}登录';
     final codeLabel = _countdown > 0 ? '${_countdown}s 后重试' : '获取验证码';
+    final content = SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (glassEntry)
+                const EntryLoginBack()
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
+                  child: Row(
+                    children: [
+                      const BetaGlassBackButton(),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: MusicTypography.titleSize,
+                            fontWeight: MusicTypography.titleWeight,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: BetaGlassScrollBody(
+                  paintBackground: !glassEntry,
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    glassEntry ? (qr ? 18 : 42) : 30,
+                    24,
+                    32,
+                  ),
+                  children: [
+                    if (glassEntry) ...[
+                      if (qr) const Center(child: EntryGlassMark(size: 100)),
+                      if (qr) const SizedBox(height: 12),
+                      EntryLoginHeading(
+                        title: title,
+                        centered: qr,
+                        subtitle: qr
+                            ? '使用$_qrScanner扫码并确认登录'
+                            : _isNetease
+                            ? '使用网易云音乐账号登录'
+                            : '使用酷狗账号手机号登录',
+                      ),
+                      const SizedBox(height: 26),
+                    ],
+                    if (account.isLoading)
+                      const Center(child: BetaActivityIndicator())
+                    else if (signedIn) ...[
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: PlatformAvatar(
+                          url: profile?.avatarUrl ?? session.avatarUrl,
+                        ),
+                        title: Text(profile?.nickname ?? session.nickname),
+                        subtitle: Text('${session.platformLabel}账号 · 已登录'),
+                      ),
+                      const SizedBox(height: 24),
+                      if (session.platform == MusicPlatform.netease)
+                        BetaGlassButton(
+                          onPressed: _busy ? null : _refreshNetease,
+                          child: const Text('刷新网易云登录状态'),
+                        ),
+                      if (session.platform == MusicPlatform.netease)
+                        const SizedBox(height: 16),
+                      BetaGlassButton(
+                        loading: _busy && _busyAction == 'logout',
+                        onPressed: _busy ? null : _logout,
+                        child: const Text('退出登录'),
+                      ),
+                    ] else if (_method == PlatformLoginMethod.phone) ...[
+                      if (!glassEntry)
+                        Text(
+                          _isNetease
+                              ? '使用网易云音乐账号，继续你的音乐。'
+                              : '使用酷狗账号手机号，继续你的音乐。',
+                          style: TextStyle(
+                            fontSize: MusicTypography.subheadlineSize,
+                            height: 1.6,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      if (!glassEntry) const SizedBox(height: 28),
+                      if (_isNetease &&
+                          widget.neteaseMethod != NeteaseLoginMethod.sms)
+                        _neteasePasswordFields(grouped: glassEntry)
+                      else
+                        _loginFields(
+                          grouped: glassEntry,
+                          first: TextField(
+                            contextMenuBuilder: buildBetaEditingMenu,
+                            selectionControls: mestingTextSelectionControls,
+                            cursorRadius: const Radius.circular(1),
+                            key: const ValueKey('beta11-phone-field'),
+                            controller: _phone,
+                            keyboardType: TextInputType.phone,
+                            enabled: !_busy,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(11),
+                            ],
+                            autofillHints: const [
+                              AutofillHints.telephoneNumberNational,
+                            ],
+                            style: const TextStyle(
+                              fontSize: MusicTypography.bodySize,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '手机号码',
+                              prefixIcon: Padding(
+                                padding: EdgeInsets.only(left: 18, right: 12),
+                                child: Text(
+                                  '+86',
+                                  style: TextStyle(
+                                    fontSize: MusicTypography.bodySize,
+                                  ),
+                                ),
+                              ),
+                              prefixIconConstraints: BoxConstraints(
+                                minWidth: 66,
+                              ),
+                            ),
+                          ),
+                          second: _InlineCodeField(
+                            controller: _code,
+                            enabled: !_busy,
+                            label: codeLabel,
+                            loading: _busy && _busyAction == 'code',
+                            onSend: _busy || _countdown > 0 ? null : _sendCode,
+                            onSubmitted: (_) => _phoneLogin(),
+                            grouped: glassEntry,
+                          ),
+                        ),
+                      const SizedBox(height: 18),
+                      BetaGlassButton(
+                        key: const ValueKey('beta11-phone-submit'),
+                        blue: true,
+                        loading: _busy && _busyAction == 'login',
+                        interactionEnabled: !_busy,
+                        onPressed: _phoneLogin,
+                        child: const Text('登录'),
+                      ),
+                    ] else ...[
+                      if (!glassEntry)
+                        Text(
+                          '使用${_label(_method).replaceAll('扫码', '')}扫描二维码并确认登录。',
+                          style: TextStyle(
+                            fontSize: MusicTypography.subheadlineSize,
+                            height: 1.6,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      if (!glassEntry) const SizedBox(height: 32),
+                      if (_busy)
+                        const Center(
+                          child: BetaActivityIndicator(label: '正在获取二维码'),
+                        ),
+                      if (_neteaseChallenge != null)
+                        Center(
+                          child: EntryQrBacking(
+                            rounded: glassEntry,
+                            child: QrImageView(
+                              data: _neteaseChallenge!.url,
+                              size: 220,
+                              backgroundColor: Colors.white,
+                              semanticsLabel: '网易云扫码登录二维码',
+                            ),
+                          ),
+                        ),
+                      if (_challenge != null)
+                        Center(
+                          child: EntryQrBacking(
+                            rounded: glassEntry,
+                            child: Image.memory(
+                              base64Decode(_challenge!.imageBase64),
+                              width: 220,
+                              height: 220,
+                              filterQuality: FilterQuality.none,
+                              semanticLabel: '${_label(_method)}登录二维码',
+                              errorBuilder: (_, _, _) =>
+                                  const Text('二维码无法显示，请刷新'),
+                            ),
+                          ),
+                        ),
+                      if (glassEntry) ...[
+                        if (_polling)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 18),
+                            child: _QrWaiting(),
+                          ),
+                        const SizedBox(height: 20),
+                        Center(
+                          child: BetaGlassButton(
+                            width: 214,
+                            accent: true,
+                            onPressed: _busy ? null : () => _select(_method),
+                            child: const Text('刷新二维码'),
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 24),
+                        BetaGlassButton(
+                          onPressed: _busy ? null : () => _select(_method),
+                          child: const Text('刷新二维码'),
+                        ),
+                      ],
+                      if (_polling && !glassEntry)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 20),
+                          child: Center(
+                            child: BetaActivityIndicator(label: '等待扫码确认'),
+                          ),
+                        ),
+                    ],
+                    if (showMessage)
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          betaContentRoute<void>(
+                            const MusicNetworkDiagnosticsPage(),
+                          ),
+                        ),
+                        child: const Text('查看连接诊断'),
+                      ),
+                    if (showMessage)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _message!,
+                            style: TextStyle(
+                              color: scheme.onSurfaceVariant,
+                              height: 1.6,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     final page = BetaMusicChromeCover(
       child: Scaffold(
         key: const ValueKey('platform-account-opaque-page'),
         backgroundColor: scheme.surface,
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (signedIn && DistributionChannel.isBeta)
-                    AppleSettingsNavigation(title: title)
-                  else
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
-                      child: Row(
-                        children: [
-                          const BetaGlassBackButton(),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: TextStyle(
-                                fontSize: MusicTypography.titleSize,
-                                fontWeight: MusicTypography.titleWeight,
-                                color: scheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  Expanded(
-                    child: BetaGlassScrollBody(
-                      padding: const EdgeInsets.fromLTRB(24, 30, 24, 32),
-                      children: [
-                        if (account.isLoading)
-                          const Center(child: BetaActivityIndicator())
-                        else if (signedIn) ...[
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: PlatformAvatar(
-                              url: profile?.avatarUrl ?? session.avatarUrl,
-                            ),
-                            title: Text(profile?.nickname ?? session.nickname),
-                            subtitle: Text('${session.platformLabel}账号 · 已登录'),
-                          ),
-                          const SizedBox(height: 24),
-                          if (session.platform == MusicPlatform.netease)
-                            BetaGlassButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () async {
-                                      setState(() => _busy = true);
-                                      try {
-                                        await ref
-                                            .read(
-                                              platformAccountProvider.notifier,
-                                            )
-                                            .refreshNetease();
-                                        if (mounted) {
-                                          setState(
-                                            () => _message = '网易云登录状态已刷新',
-                                          );
-                                        }
-                                      } catch (_) {
-                                        if (mounted) {
-                                          setState(
-                                            () => _message = '刷新未完成，已保留原登录状态',
-                                          );
-                                        }
-                                      } finally {
-                                        if (mounted) {
-                                          setState(() => _busy = false);
-                                        }
-                                      }
-                                    },
-                              child: const Text('刷新网易云登录状态'),
-                            ),
-                          if (session.platform == MusicPlatform.netease)
-                            const SizedBox(height: 16),
-                          BetaGlassButton(
-                            loading: _busy && _busyAction == 'logout',
-                            onPressed: _busy ? null : _logout,
-                            child: const Text('退出登录'),
-                          ),
-                        ] else if (_method == PlatformLoginMethod.phone) ...[
-                          Text(
-                            _isNetease
-                                ? '使用网易云音乐账号，继续你的音乐。'
-                                : '使用酷狗账号手机号，继续你的音乐。',
-                            style: TextStyle(
-                              fontSize: MusicTypography.subheadlineSize,
-                              height: 1.6,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 28),
-                          if (_isNetease &&
-                              widget.neteaseMethod != NeteaseLoginMethod.sms)
-                            _neteasePasswordFields()
-                          else
-                            AutofillGroup(
-                              child: Column(
-                                children: [
-                                  BetaGlassField(
-                                    child: TextField(
-                                      contextMenuBuilder: buildBetaEditingMenu,
-                                      selectionControls:
-                                          mestingTextSelectionControls,
-                                      cursorRadius: const Radius.circular(1),
-                                      key: const ValueKey('beta11-phone-field'),
-                                      controller: _phone,
-                                      keyboardType: TextInputType.phone,
-                                      enabled: !_busy,
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                        LengthLimitingTextInputFormatter(11),
-                                      ],
-                                      autofillHints: const [
-                                        AutofillHints.telephoneNumberNational,
-                                      ],
-                                      style: const TextStyle(
-                                        fontSize: MusicTypography.bodySize,
-                                      ),
-                                      decoration: const InputDecoration(
-                                        hintText: '手机号码',
-                                        prefixIcon: Padding(
-                                          padding: EdgeInsets.only(
-                                            left: 18,
-                                            right: 12,
-                                          ),
-                                          child: Text(
-                                            '+86',
-                                            style: TextStyle(
-                                              fontSize:
-                                                  MusicTypography.bodySize,
-                                            ),
-                                          ),
-                                        ),
-                                        prefixIconConstraints: BoxConstraints(
-                                          minWidth: 66,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _InlineCodeField(
-                                    controller: _code,
-                                    enabled: !_busy,
-                                    label: codeLabel,
-                                    loading: _busy && _busyAction == 'code',
-                                    onSend: _busy || _countdown > 0
-                                        ? null
-                                        : _sendCode,
-                                    onSubmitted: (_) => _phoneLogin(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          const SizedBox(height: 18),
-                          BetaGlassButton(
-                            key: const ValueKey('beta11-phone-submit'),
-                            blue: true,
-                            loading: _busy && _busyAction == 'login',
-                            interactionEnabled: !_busy,
-                            onPressed: _phoneLogin,
-                            child: const Text('登录'),
-                          ),
-                        ] else ...[
-                          Text(
-                            '使用${_label(_method).replaceAll('扫码', '')}扫描二维码并确认登录。',
-                            style: TextStyle(
-                              fontSize: MusicTypography.subheadlineSize,
-                              height: 1.6,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 32),
-                          if (_busy)
-                            const Center(
-                              child: BetaActivityIndicator(label: '正在获取二维码'),
-                            ),
-                          if (_neteaseChallenge != null)
-                            Center(
-                              child: Container(
-                                color: Colors.white,
-                                padding: const EdgeInsets.all(12),
-                                child: QrImageView(
-                                  data: _neteaseChallenge!.url,
-                                  size: 220,
-                                  backgroundColor: Colors.white,
-                                  semanticsLabel: '网易云扫码登录二维码',
-                                ),
-                              ),
-                            ),
-                          if (_challenge != null)
-                            Center(
-                              child: Container(
-                                color: Colors.white,
-                                padding: const EdgeInsets.all(12),
-                                child: Image.memory(
-                                  base64Decode(_challenge!.imageBase64),
-                                  width: 220,
-                                  height: 220,
-                                  semanticLabel: '${_label(_method)}登录二维码',
-                                  errorBuilder: (_, _, _) =>
-                                      const Text('二维码无法显示，请刷新'),
-                                ),
-                              ),
-                            ),
-                          const SizedBox(height: 24),
-                          BetaGlassButton(
-                            onPressed: _busy ? null : () => _select(_method),
-                            child: const Text('刷新二维码'),
-                          ),
-                          if (_polling)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 20),
-                              child: Center(
-                                child: BetaActivityIndicator(label: '等待扫码确认'),
-                              ),
-                            ),
-                        ],
-                        if (_message != null)
-                          TextButton(
-                            onPressed: () => Navigator.of(context).push(
-                              betaContentRoute<void>(
-                                const MusicNetworkDiagnosticsPage(),
-                              ),
-                            ),
-                            child: const Text('查看连接诊断'),
-                          ),
-                        if (_message != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 20),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _message!,
-                                style: TextStyle(
-                                  color: scheme.onSurfaceVariant,
-                                  height: 1.6,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        body: glassEntry ? EntryGlassBackdrop(child: content) : content,
       ),
     );
     // Authentication forms have a uniform backing, including their header.
     // Account-management pages may include live artwork and keep their original
     // material/painting path. No credential or form state lives in this wrapper.
-    return widget.loginOnly
+    return glassEntry
+        ? BetaEntryTransitionCache(child: page)
+        : widget.loginOnly
         ? BetaControlMaterial.uniform(
             child: BetaEntryTransitionCache(child: page),
           )
         : AppleSettingsScope(child: page);
   }
+
+  Widget _loginFields({
+    required bool grouped,
+    required Widget first,
+    required Widget second,
+  }) {
+    final fields = Column(
+      children: [
+        if (grouped)
+          EntryLoginField(child: first)
+        else
+          BetaGlassField(child: first),
+        if (grouped)
+          const Divider(height: 1, indent: 18, endIndent: 18)
+        else
+          const SizedBox(height: 16),
+        second,
+      ],
+    );
+    return AutofillGroup(
+      child: grouped
+          ? EntryGlassPanel(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: fields,
+            )
+          : fields,
+    );
+  }
+}
+
+class _QrWaiting extends StatelessWidget {
+  const _QrWaiting();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        SizedBox.square(
+          dimension: 7,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        const SizedBox(width: 9),
+        const Flexible(child: Text('等待扫码确认')),
+      ],
+    ),
+  );
 }
 
 /// Only layout lives here; sending, countdown and credentials remain owned by
@@ -797,10 +924,12 @@ class _InlineCodeField extends StatelessWidget {
     required this.loading,
     required this.onSend,
     required this.onSubmitted,
+    this.grouped = false,
   });
 
   final TextEditingController controller;
   final bool enabled, loading;
+  final bool grouped;
   final String label;
   final VoidCallback? onSend;
   final ValueChanged<String> onSubmitted;
@@ -858,6 +987,9 @@ class _InlineCodeField extends StatelessWidget {
         actionHeight + 12,
         scaler.scale(fieldSize) * 1.4 + 34,
       );
+      Widget fieldSurface(Widget child) => grouped
+          ? EntryLoginField(child: child)
+          : BetaGlassField(child: child);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -879,8 +1011,8 @@ class _InlineCodeField extends StatelessWidget {
           Stack(
             alignment: Alignment.centerRight,
             children: [
-              BetaGlassField(
-                child: SizedBox(
+              fieldSurface(
+                SizedBox(
                   height: fieldHeight,
                   child: Center(
                     child: Semantics(
@@ -926,6 +1058,8 @@ class _InlineCodeField extends StatelessWidget {
                     width: actionWidth,
                     height: actionHeight,
                     fontSize: 13,
+                    accent: grouped,
+                    embeddedInPill: grouped,
                     horizontalPadding: compact ? 12 : 18,
                     loading: loading,
                     onPressed: onSend,

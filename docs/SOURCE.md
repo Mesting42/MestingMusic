@@ -1,11 +1,12 @@
-# 1.1.34 源码快照
+# 正式版本源码
 
-本仓库从 1.1.34 / code155 产品冻结输入建立首次提交，不迁入旧仓库的提交记录，也不以历史 HEAD 代替实际交付源码。
+| 平台 | 维护分支 | 发布标签 |
+| --- | --- | --- |
+| Android 1.2.5（233） | `main` | [`v1.2.5`](https://github.com/Mesting42/MestingMusic/tree/v1.2.5) |
+| Windows 1.0.34（258） | `windows` | [`windows-v1.0.34-258`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.34-258) |
 
-应用代码、Android 原生代码、测试、资源、依赖锁、构建工具、本地依赖及固定原生运行成员按原冻结文件逐项 SHA256 核对后复制。产品代码不因发布文案整理而修改。
+每个标签记录该平台的产品源码快照和随版本交付的说明。源码包含 Dart 应用、平台宿主、已跟踪的测试、依赖锁、本地依赖、资源和构建工具。签名材料、本机 SDK 配置、登录数据、构建缓存和内部诊断记录由维护者在仓库外管理。上一版快照及其清单仍可从 [`v1.1.34`](https://github.com/Mesting42/MestingMusic/tree/v1.1.34) 查看。
 
-发布整理替换过时 README，移除内部旧交付清单 `PRODUCT-SOURCE-MANIFEST.json` 与 `docs/fixes-*` 工作记录，新增面向使用者的文档、截图和本快照清单。构建缓存、本机 SDK 配置、Git 历史、登录数据、私钥和内部交接文件均不属于产品源码。
+当前版本的产品文件与 SHA-256 见各标签内的 `SOURCE-SNAPSHOT.json`。第三方代码及二进制的来源和许可随组件保留，另见 [NOTICE](../NOTICE.md) 和[致谢](ACKNOWLEDGEMENTS.md)。
 
-`SOURCE-SNAPSHOT.json` 记录保留产品文件的路径、大小及 SHA256，不包含个人绝对路径。README、截图和发布文档在同一 Git 提交中记录。第三方许可证、来源、补丁和原生库校验信息原样保留。
-
-Release 的 APK 为维护者提供并核验过的 1.1.34 原签名文件；本次只按要求改名，没有重编译、重签名或修改 APK 字节。自行构建并不保证与其逐字节一致。
+GitHub 的源码归档取自发布标签。预编译安装包在各自的 Release 中，自行构建受本地 SDK、构建参数和签名影响。参阅[下载与安装](DOWNLOAD.md)及[构建指南](BUILD.md)。

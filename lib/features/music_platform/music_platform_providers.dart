@@ -1,5 +1,6 @@
 import 'qishui/qishui_providers.dart';
 import 'qishui/qishui_session.dart';
+import '../../core/persistence/app_preferences.dart';
 import '../../core/network/music_network_diagnostics.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -14,7 +15,10 @@ import 'data/embedded_music_server.dart';
 import 'data/music_platform_api.dart';
 import 'data/platform_session_store.dart';
 import 'data/kugou_account_store.dart';
+import 'data/last_platform_login.dart';
+import 'last_platform_login_validation.dart';
 import 'domain/platform_session.dart';
+import '../../core/performance/frame_timing_probe.dart';
 import '../../core/performance/startup_timing_probe.dart';
 import '../auth/beta_account_choice.dart';
 import '../auth/beta_entry_flow.dart';
@@ -30,6 +34,16 @@ final platformSessionStoreProvider = Provider<PlatformSessionStore>(
 );
 
 /// 只向页面公开昵称等展示资料，凭据仍由加密仓库及切换协调层持有。
+final savedNeteaseAccountsProvider = FutureProvider<List<PlatformSession>>((
+  ref,
+) async {
+  ref.watch(retainedNeteaseEpochProvider);
+  final store = ref.watch(neteaseSessionStoreProvider);
+  if (store is NeteaseAccountCollection) return store.accounts();
+  final session = await store.read();
+  return [if (session != null) session.identity];
+});
+
 final savedKugouAccountsProvider = FutureProvider<List<KugouSavedAccount>>((
   ref,
 ) async {
@@ -70,6 +84,23 @@ final platformAccountProvider =
       retry: (retryCount, error) => null,
     );
 
+enum LastLoginRestore { restored, expired, unavailable }
+
+class PlatformLogoutFailure implements Exception {
+  const PlatformLogoutFailure(this.phase);
+  final MusicDiagnosticPhase phase;
+
+  bool get canSkipRemembering =>
+      phase == MusicDiagnosticPhase.logoutRecoverySave;
+
+  String get message => switch (phase) {
+    MusicDiagnosticPhase.logoutRecoverySave => '本机未能保存「上次登录账号」',
+    MusicDiagnosticPhase.logoutPlaybackSave => '暂时无法保存当前播放进度，请重试',
+    MusicDiagnosticPhase.logoutCredentialClear => '暂时无法清理当前登录，请重试',
+    _ => '退出后的界面状态未完成，请重试',
+  };
+}
+
 /// A separate controller deliberately never reads authControllerProvider.
 /// Storage operations run in order so a slow login write cannot resurrect a
 /// credential after a later logout has already removed it.
@@ -81,6 +112,7 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
   /// makes authentication/storage testable without constructing a second player.
   Future<void> Function(String ownerId)? preparePlatformSwitch;
   Future<void> Function(PlatformSession? session)? restorePlaybackAfterSwitch;
+  void Function() Function()? holdPreparedDecoderRelease;
 
   Future<void> _prepare(String ownerId) async {
     await preparePlatformSwitch?.call(ownerId);
@@ -104,10 +136,12 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
   /// Keep the switch pending until the player is ready to show that queue.
   Future<void> _publishSwitch(PlatformSession session) async {
     _publish(session);
+    FrameTimingProbe.markTransition('platform_session_published');
     await restorePlaybackAfterSwitch?.call(session);
+    FrameTimingProbe.markTransition('platform_playback_restored');
   }
 
-  Future<void> _serialize(Future<void> Function() operation) {
+  Future<T> _serialize<T>(Future<T> Function() operation) {
     final result = _pendingMutation.then((_) => operation());
     // Failure must reach the caller, while releasing the queue for retries.
     _pendingMutation = result.then<void>((_) {}, onError: (Object _) {});
@@ -443,24 +477,62 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
     );
   });
 
-  Future<void> removeKugouAccount(String userId) => _serialize(() async {
+  Future<void> removeKugouAccount(String userId, {bool wasActive = false}) =>
+      _serialize(() async {
+        await readyForInteractiveLogin();
+        final owner = 'kugou:$userId';
+        final isActive = state.value?.ownerId == owner;
+        if (isActive != wasActive) {
+          throw const MusicPlatformException('当前账号已变化，请重试');
+        }
+        // Explicit removal also discards any matching one-tap login snapshot.
+        await _forgetLastLogin(owner);
+        if (isActive) {
+          await _signOut();
+          return;
+        }
+        final store = ref.read(platformSessionStoreProvider);
+        if (store is! KugouAccountStore) return;
+        await store.remove(userId);
+        ref.invalidate(savedKugouAccountsProvider);
+      });
+
+  Future<void> switchNeteaseAccount(String userId) => _serialize(() async {
     await readyForInteractiveLogin();
-    // 当前账号通过原有退出流程移除，保留欢迎/路由归位和暂停契约。
-    if (state.value?.platform == MusicPlatform.kugou &&
+    if (state.value?.platform == MusicPlatform.netease &&
         state.value?.userId == userId) {
-      throw const MusicPlatformException('请先退出当前账号，再从列表移除');
+      return;
     }
-    final store = ref.read(platformSessionStoreProvider);
-    if (store is! KugouAccountStore) return;
-    await store.remove(userId);
-    ref.invalidate(savedKugouAccountsProvider);
+    final store = ref.read(neteaseSessionStoreProvider);
+    final session = store is NeteaseAccountCollection
+        ? await store.account(userId)
+        : await store.read();
+    if (session == null || session.userId != userId) {
+      throw const MusicPlatformException('该账号的本机登录已移除，请重新添加');
+    }
+    await _acceptNetease(
+      session,
+      showOnboarding: false,
+      allowCredentialRecovery: false,
+    );
   });
 
   Future<void> acceptNetease(
     NeteaseSession session, {
     bool retainCurrentPlatform = false,
-  }) => _serialize(() async {
+  }) => _serialize(
+    () => _acceptNetease(session, retainCurrentPlatform: retainCurrentPlatform),
+  );
+
+  Future<void> _acceptNetease(
+    NeteaseSession session, {
+    bool retainCurrentPlatform = false,
+    bool showOnboarding = true,
+    bool allowCredentialRecovery = true,
+    bool Function()? isCurrent,
+  }) async {
     await readyForInteractiveLogin();
+    _checkRestoreCurrent(isCurrent);
     final hadAccount = state.value != null;
     final activate =
         !retainCurrentPlatform ||
@@ -485,14 +557,20 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
       if (state.hasError &&
           _failedRestorePlatform == MusicPlatform.netease &&
           _isStorageFailure(state.error!) &&
-          store is NeteaseVerifiedLoginRecovery) {
+          store is NeteaseVerifiedLoginRecovery &&
+          allowCredentialRecovery) {
         recovery = await (store as NeteaseVerifiedLoginRecovery)
             .recoverVerifiedLogin(session);
       } else {
         try {
-          await store.write(session);
+          if (store is NeteaseAccountCollection) {
+            recovery = await store.stage(session);
+          } else {
+            await store.write(session);
+          }
         } on Object catch (error) {
-          if (!_isStorageFailure(error) ||
+          if (!allowCredentialRecovery ||
+              !_isStorageFailure(error) ||
               store is! NeteaseVerifiedLoginRecovery) {
             rethrow;
           }
@@ -500,8 +578,10 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
               .recoverVerifiedLogin(session);
         }
       }
+      _checkRestoreCurrent(isCurrent);
       if (activate) {
         await _prepare(session.identity.ownerId);
+        _checkRestoreCurrent(isCurrent);
         await ref
             .read(betaAccountChoiceProvider.notifier)
             .select(BetaAccountChoice.netease);
@@ -529,10 +609,10 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
       }
       rethrow;
     }
-    if (!hadAccount && activate) {
+    if (showOnboarding && !hadAccount && activate) {
       ref.read(betaEntryFlowProvider.notifier).authenticated();
     }
-  });
+  }
 
   /// A verified Passport/Luna identity is durably stored before publication.
   Future<void> persistQishuiRefresh(
@@ -560,7 +640,13 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
   Future<void> acceptQishui(
     QishuiSession session, {
     bool Function()? isCurrent,
-  }) => _serialize(() async {
+  }) => _serialize(() => _acceptQishui(session, isCurrent: isCurrent));
+
+  Future<void> _acceptQishui(
+    QishuiSession session, {
+    bool Function()? isCurrent,
+    bool showOnboarding = true,
+  }) async {
     await readyForInteractiveLogin();
     void check() {
       if (isCurrent != null && !isCurrent()) {
@@ -615,33 +701,60 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
       }
       rethrow;
     }
-    if (!hadAccount) ref.read(betaEntryFlowProvider.notifier).authenticated();
-  });
+    if (showOnboarding && !hadAccount) {
+      ref.read(betaEntryFlowProvider.notifier).authenticated();
+    }
+  }
 
   /// Read the retained credential before changing anything visible. Selecting
   /// another platform never clears either store; logout alone erases a login.
-  Future<void> switchPlatform(MusicPlatform platform) => _serialize(() async {
+  Future<void> switchPlatform(MusicPlatform platform) async {
+    if (await switchRetainedPlatform(platform)) return;
+    throw MusicPlatformException(
+      platform == MusicPlatform.qishui ? '请先登录汽水账号' : '请先登录该平台',
+    );
+  }
+
+  /// The picker can offer login when no saved credential exists. Read the
+  /// credential once, inside the same transaction that activates it, so the
+  /// picker does not pay for two vault reads or decode two copies of a session.
+  Future<bool> switchRetainedPlatform(
+    MusicPlatform platform, {
+    bool Function()? isCurrent,
+  }) => _serialize(() async {
     await readyForInteractiveLogin();
-    if (state.value?.platform == platform) return;
+    if (isCurrent?.call() == false) return false;
+    if (state.value?.platform == platform) return true;
+
+    // Interactive selection retained its five-second credential read limit.
+    Future<T> readForSwitch<T>(Future<T> read) =>
+        isCurrent == null ? read : read.timeout(const Duration(seconds: 5));
+
     if (platform == MusicPlatform.qishui) {
-      final session = await ref.read(qishuiSessionStoreProvider).read();
-      if (session == null) throw const MusicPlatformException('请先登录汽水账号');
+      final session = await readForSwitch(
+        ref.read(qishuiSessionStoreProvider).read(),
+      );
+      if (session == null || isCurrent?.call() == false) return false;
+      FrameTimingProbe.markTransition('platform_switch_credential_ready');
       await _prepare(session.identity.ownerId);
+      FrameTimingProbe.markTransition('platform_switch_checkpoint_ready');
       await ref
           .read(betaAccountChoiceProvider.notifier)
           .select(BetaAccountChoice.qishui);
       ref.read(qishuiApiProvider).configure(session);
       await _publishSwitch(session.identity);
-      return;
+      return true;
     }
     final netease = platform == MusicPlatform.netease
-        ? await ref.read(neteaseSessionStoreProvider).read()
+        ? await readForSwitch(ref.read(neteaseSessionStoreProvider).read())
         : null;
     final next = platform == MusicPlatform.kugou
-        ? await ref.read(platformSessionStoreProvider).read()
+        ? await readForSwitch(ref.read(platformSessionStoreProvider).read())
         : netease?.identity;
-    if (next == null) throw const MusicPlatformException('请先登录该平台');
+    if (next == null || isCurrent?.call() == false) return false;
+    FrameTimingProbe.markTransition('platform_switch_credential_ready');
     await _prepare(next.ownerId);
+    FrameTimingProbe.markTransition('platform_switch_checkpoint_ready');
     await ref
         .read(betaAccountChoiceProvider.notifier)
         .select(
@@ -649,8 +762,9 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
               ? BetaAccountChoice.kugou
               : BetaAccountChoice.netease,
         );
-    ref.read(neteaseApiProvider).configure(netease);
+    if (netease != null) ref.read(neteaseApiProvider).configure(netease);
     await _publishSwitch(next);
+    return true;
   });
 
   Future<PlatformSession?> retainedIdentity(MusicPlatform platform) async {
@@ -757,15 +871,238 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
     _publish(updated.identity);
   });
 
-  Future<void> signOut() => _serialize(() async {
-    await future;
+  Future<void> signOut() => _serialize(() => _signOut(contextualErrors: false));
+
+  /// The confirmation belongs to the account that was shown in the dialog.
+  Future<void> signOutWithoutRemembering(PlatformSession expected) =>
+      _serialize(() async {
+        final current = await future;
+        if (current?.ownerId != expected.ownerId ||
+            current?.token != expected.token) {
+          throw const MusicPlatformException('当前账号已变化，请返回后重新操作');
+        }
+        await _signOut();
+      });
+
+  /// Stage the inactive snapshot before erasing the live platform credential.
+  /// If exit fails before publication, restore the previous snapshot.
+  Future<void> signOutAndRemember() => _serialize(() async {
+    final active = await future;
+    if (active == null) return;
+    final store = ref.read(lastPlatformLoginStoreProvider);
+    final preferences = ref.read(sharedPreferencesProvider);
+    final previousHint = preferences.getBool(
+      LastPlatformLoginStore.availableKey,
+    );
+    CredentialRecoveryWrite? staged;
+    try {
+      await _logoutStep(
+        active,
+        MusicDiagnosticPhase.logoutRecoverySave,
+        () async {
+          final saved = await _snapshotForLogout(active);
+          staged = await store.stage(saved);
+          final savedHint = await preferences.setBool(
+            LastPlatformLoginStore.availableKey,
+            true,
+          );
+          if (!savedHint) throw StateError('无法保存上次登录状态');
+        },
+      );
+      await _signOut();
+    } on Object {
+      if (state.value?.ownerId == active.ownerId && staged != null) {
+        try {
+          await staged!.rollback();
+          if (previousHint == null) {
+            await preferences.remove(LastPlatformLoginStore.availableKey);
+          } else {
+            await preferences.setBool(
+              LastPlatformLoginStore.availableKey,
+              previousHint,
+            );
+          }
+        } on Object {
+          // The original failed step still reaches the account UI.
+        }
+      }
+      rethrow;
+    } finally {
+      ref.invalidate(lastPlatformLoginProvider);
+    }
+  });
+
+  Future<LastPlatformLogin> _snapshotForLogout(PlatformSession active) async {
+    final saved = switch (active.platform) {
+      MusicPlatform.kugou => await _rememberKugou(active),
+      MusicPlatform.netease => LastNeteaseLogin(
+        await ref.read(neteaseSessionStoreProvider).read() ??
+            (throw StateError('网易云会话不可用')),
+      ),
+      MusicPlatform.qishui => LastQishuiLogin(
+        await ref.read(qishuiSessionStoreProvider).read() ??
+            (throw StateError('汽水会话不可用')),
+      ),
+    };
+    if (saved.identity.ownerId != active.ownerId ||
+        saved.identity.token != active.token) {
+      throw StateError('当前账号已变化');
+    }
+    return saved;
+  }
+
+  Future<LastKugouLogin> _rememberKugou(PlatformSession active) async {
+    final store = ref.read(platformSessionStoreProvider);
+    final row = store is KugouAccountStore
+        ? (await store.snapshot()).accounts
+              .where((account) => account.userId == active.userId)
+              .firstOrNull
+        : null;
+    return LastKugouLogin(active, loginMethod: row?.loginMethod);
+  }
+
+  void _checkRestoreCurrent(bool Function()? isCurrent) {
+    if (isCurrent != null && !isCurrent()) {
+      throw const MusicPlatformException('登录已取消');
+    }
+  }
+
+  /// Only a welcome-page press can consume the inactive credential. Validation
+  /// is isolated, so neither playback nor background reads see it beforehand.
+  Future<LastLoginRestore> restoreLastLogin(
+    String expectedOwner, {
+    required bool Function() isCurrent,
+  }) => _serialize(() async {
+    await readyForInteractiveLogin();
+    if (state.value != null || !isCurrent()) {
+      return LastLoginRestore.unavailable;
+    }
+    final store = ref.read(lastPlatformLoginStoreProvider);
+    final saved = await store.read();
+    if (saved?.identity.ownerId != expectedOwner) {
+      ref.invalidate(lastPlatformLoginProvider);
+      return LastLoginRestore.unavailable;
+    }
+    final validated = await ref.read(lastPlatformLoginValidatorProvider)(
+      saved!,
+    );
+    if (!isCurrent()) return LastLoginRestore.unavailable;
+    if (validated?.identity.ownerId != expectedOwner) {
+      await _clearLastLogin(store);
+      ref.invalidate(lastPlatformLoginProvider);
+      return LastLoginRestore.expired;
+    }
+    switch (validated!) {
+      case LastKugouLogin(:final session, :final loginMethod):
+        await _selectKugou(
+          session,
+          loginMethod: loginMethod,
+          isCurrent: isCurrent,
+        );
+      case LastNeteaseLogin(:final session):
+        await _acceptNetease(
+          session,
+          showOnboarding: false,
+          isCurrent: isCurrent,
+        );
+      case LastQishuiLogin(:final session):
+        await _acceptQishui(
+          session,
+          showOnboarding: false,
+          isCurrent: isCurrent,
+        );
+    }
+    await ref.read(betaEntryFlowProvider.notifier).finish();
+    // The active store already owns the validated session. A failed cleanup
+    // remains retriable via Forget and does not undo a completed sign-in.
+    try {
+      await _clearLastLogin(store);
+    } on Object {
+      // The archive is still encrypted and never read automatically.
+    } finally {
+      ref.invalidate(lastPlatformLoginProvider);
+    }
+    return LastLoginRestore.restored;
+  });
+
+  Future<void> forgetLastLogin(String expectedOwner) =>
+      _serialize(() => _forgetLastLogin(expectedOwner));
+
+  Future<void> _forgetLastLogin(String expectedOwner) async {
+    if (ref
+            .read(sharedPreferencesProvider)
+            .getBool(LastPlatformLoginStore.availableKey) !=
+        true) {
+      return;
+    }
+    final store = ref.read(lastPlatformLoginStoreProvider);
+    if ((await store.read())?.identity.ownerId == expectedOwner) {
+      await _clearLastLogin(store);
+      ref.invalidate(lastPlatformLoginProvider);
+    }
+  }
+
+  Future<void> _clearLastLogin(LastPlatformLoginStore store) async {
+    await store.clear();
+    await ref
+        .read(sharedPreferencesProvider)
+        .remove(LastPlatformLoginStore.availableKey);
+  }
+
+  Future<void> _signOut({bool contextualErrors = true}) async {
+    final active = await future;
     // Remove the credential before publishing guest state; failure remains
     // visible so the UI never falsely promises the credential was removed.
-    await _prepare('local');
-    if (state.value?.platform == MusicPlatform.qishui) {
+    await _logoutStep(
+      active,
+      MusicDiagnosticPhase.logoutPlaybackSave,
+      () => _prepare('local'),
+      contextualErrors: contextualErrors,
+    );
+    await _logoutStep(
+      active,
+      MusicDiagnosticPhase.logoutCredentialClear,
+      () => _clearActiveLogin(active?.platform),
+      contextualErrors: contextualErrors,
+    );
+    await _logoutStep(active, MusicDiagnosticPhase.logoutPublish, () async {
+      await ref
+          .read(betaAccountChoiceProvider.notifier)
+          .select(BetaAccountChoice.guest);
+      _publish(null);
+      await ref.read(betaEntryFlowProvider.notifier).welcome();
+    }, contextualErrors: contextualErrors);
+  }
+
+  Future<void> _logoutStep(
+    PlatformSession? active,
+    MusicDiagnosticPhase phase,
+    Future<void> Function() run, {
+    bool contextualErrors = true,
+  }) async {
+    final watch = Stopwatch()..start();
+    try {
+      await run();
+    } on Object catch (error) {
+      MusicNetworkDiagnostics.shared.record(
+        platform: active?.platform.name ?? 'other',
+        operation: MusicNetworkOperation.logout,
+        outcome: MusicNetworkOutcome.storage,
+        phase: phase,
+        family: credentialFailureFamily(error),
+        elapsedMs: watch.elapsedMilliseconds,
+        transport: 'local',
+      );
+      if (contextualErrors) throw PlatformLogoutFailure(phase);
+      rethrow;
+    }
+  }
+
+  Future<void> _clearActiveLogin(MusicPlatform? platform) async {
+    if (platform == MusicPlatform.qishui) {
       await ref.read(qishuiSessionStoreProvider).clear();
       ref.read(qishuiApiProvider).configure(null);
-    } else if (state.value?.platform == MusicPlatform.netease) {
+    } else if (platform == MusicPlatform.netease) {
       await ref.read(neteaseSessionStoreProvider).clear();
       ref.read(retainedNeteaseEpochProvider.notifier).advance();
       ref.read(neteaseApiProvider).configure(null);
@@ -773,17 +1110,9 @@ class PlatformAccountController extends AsyncNotifier<PlatformSession?> {
       await ref.read(platformSessionStoreProvider).clear();
       ref.read(retainedKugouMutationProvider.notifier).publish(null);
       ref.invalidate(savedKugouSessionProvider);
+      ref.invalidate(savedKugouAccountsProvider);
     }
-    {
-      await ref
-          .read(betaAccountChoiceProvider.notifier)
-          .select(BetaAccountChoice.guest);
-    }
-    _publish(null);
-    {
-      await ref.read(betaEntryFlowProvider.notifier).welcome();
-    }
-  });
+  }
 }
 
 enum PlatformLoginMethod { kugouQr, phone, wechatQr, qqQr }

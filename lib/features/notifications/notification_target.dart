@@ -14,6 +14,7 @@ enum NoticeTargetKind {
   event,
   daily,
   category,
+  togetherInvitation,
 }
 
 class NoticeTarget {
@@ -27,9 +28,19 @@ class NoticeTarget {
     this.hash = '',
     this.category = 'interaction',
     this.section = '',
+    this.roomId = '',
+    this.eventId = '',
   });
   final NoticeTargetKind kind;
   final String id, name, resourceKind, resourceId, tag, hash, category, section;
+
+  /// Explicit server invitation identity, never an executable/share URL.
+  final String roomId, eventId;
+
+  static String invitationEvent(Object? value) {
+    final text = value is String ? value : '';
+    return RegExp(r'^[A-Za-z0-9_.:-]{1,160}$').hasMatch(text) ? text : '';
+  }
 
   static String identifier(Object? value) {
     final text = '${value ?? ''}';
@@ -49,6 +60,49 @@ class NoticeTarget {
   static String messageTag(Object? value) {
     final text = '${value ?? ''}';
     return RegExp(r'^[A-Za-z0-9_:.-]{1,160}$').hasMatch(text) ? text : '';
+  }
+
+  /// rk3.l.o orders both numeric participants before constructing the tag.
+  static String kugouConversationTag(String owner, String peer) {
+    final first = BigInt.tryParse(identifier(owner));
+    final second = BigInt.tryParse(identifier(peer));
+    if (first == null || second == null) return '';
+    return first < second ? 'chat:${first}_$second' : 'chat:${second}_$first';
+  }
+
+  /// Reconcile legacy, restored and realtime tags for the same private peer.
+  /// System tags are channel identities and are kept as they arrived.
+  static String canonicalKugouMessageTag(
+    Object? value,
+    String owner, {
+    Object? sender,
+    Object? recipient,
+  }) {
+    final tag = messageTag(value);
+    if (tag.toUpperCase() == '___CHAT:FANS___') {
+      final from = identifier(sender);
+      final peer = from == owner ? identifier(recipient) : from;
+      return peer == owner ? '' : kugouConversationTag(owner, peer);
+    }
+    final match = _kugouPrivateTag.firstMatch(tag);
+    if (match == null) return tag;
+    final a = match.group(1)!;
+    final b = match.group(2)!;
+    if (a != owner && b != owner) return '';
+    return kugouConversationTag(a, b);
+  }
+
+  static final _kugouPrivateTag = RegExp(
+    r'^chat:(\d+)_(\d+)$',
+    caseSensitive: false,
+  );
+
+  static String kugouPeerFromTag(String tag, String owner) {
+    final pair = _kugouPrivateTag.firstMatch(tag);
+    if (pair == null) return '';
+    if (pair[1] == owner) return identifier(pair[2]);
+    if (pair[2] == owner) return identifier(pair[1]);
+    return '';
   }
 
   static const categories = {
@@ -77,6 +131,8 @@ class NoticeTarget {
     'hash': hash,
     'category': category,
     'section': section,
+    if (roomId.isNotEmpty) 'roomId': roomId,
+    if (eventId.isNotEmpty) 'eventId': eventId,
   };
 
   static NoticeTarget fromJson(Object? raw, {String fallback = 'interaction'}) {
@@ -109,6 +165,10 @@ class NoticeTarget {
         id.isNotEmpty && resourceId.isNotEmpty && resourceKind.isNotEmpty,
       NoticeTargetKind.song =>
         id.isNotEmpty || audioHash(map['hash']).isNotEmpty,
+      NoticeTargetKind.togetherInvitation =>
+        id.isNotEmpty &&
+            identifier(map['roomId']).isNotEmpty &&
+            invitationEvent(map['eventId']).isNotEmpty,
       _ => id.isNotEmpty,
     };
     return NoticeTarget(
@@ -119,6 +179,8 @@ class NoticeTarget {
       resourceId: resourceId,
       tag: messageTag(map['tag']),
       hash: audioHash(map['hash']),
+      roomId: identifier(map['roomId']),
+      eventId: invitationEvent(map['eventId']),
       category: category,
       section:
           const {
@@ -189,6 +251,8 @@ String noticeDestinationRoute(Map entry) {
       'hash': target.hash,
       'category': target.category,
       'section': target.section,
+      if (target.roomId.isNotEmpty) 'roomId': target.roomId,
+      if (target.eventId.isNotEmpty) 'eventId': target.eventId,
     },
   ).toString();
 }

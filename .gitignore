@@ -72,7 +72,3 @@ app.*.map.json
 
 # Local Cargo checks generate cache files, never product/source inputs.
 /third_party/md3music/rust/target/
-
-# Release downloads are attached to GitHub Releases, not committed.
-*.apk
-.firecrawl/

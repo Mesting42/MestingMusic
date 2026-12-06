@@ -4,12 +4,76 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesting_music/features/themes/glass_interaction.dart';
 import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
 import 'package:mesting_music/features/themes/music_theme_tokens.dart';
 import 'package:mesting_music/shared/widgets/liquid_glass_sheet.dart';
 import 'package:mesting_music/shared/widgets/beta_content_insets.dart';
 
 void main() {
+  for (final finishAtDismissal in [false, true]) {
+    final policyName = finishAtDismissal ? 'opted-in' : 'default';
+    testWidgets(
+      '$policyName adaptive sheet dismissal keeps the route contract',
+      (tester) async {
+        final activity = GlassInteraction();
+        addTearDown(activity.dispose);
+        String? selection;
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (_, child) => GlassRenderingModeScope(
+              mode: GlassRenderingMode.adaptive,
+              child: GlassInteractionScope(controller: activity, child: child!),
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (page) => TextButton(
+                  onPressed: () async {
+                    selection = await showLiquidGlassBottomSheet<String>(
+                      context: page,
+                      waitForExit: true,
+                      finishGlassAtDismissal: finishAtDismissal,
+                      blurSigma: 0,
+                      builder: (sheet) => TextButton(
+                        onPressed: () => Navigator.pop(sheet, 'selected'),
+                        child: const Text('Close fixture'),
+                      ),
+                    );
+                  },
+                  child: const Text('Open fixture'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open fixture'));
+        await tester.pump();
+        expect(activity.value, isTrue);
+        await tester.pump(const Duration(milliseconds: 321));
+        // Opening keeps the shared hysteresis in both configurations.
+        expect(activity.value, isTrue);
+        await tester.pump(GlassInteraction.quietPeriod);
+        expect(activity.value, isFalse);
+
+        await tester.tap(find.text('Close fixture'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(activity.value, isTrue);
+        expect(selection, isNull);
+        await tester.pump(const Duration(milliseconds: 161));
+        expect(activity.value, !finishAtDismissal);
+        await tester.pump();
+        expect(selection, 'selected');
+        expect(find.text('Close fixture'), findsNothing);
+
+        await tester.pump(GlassInteraction.quietPeriod);
+        expect(activity.value, isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets('root drawer captures the secondary page clearance', (
     tester,
   ) async {

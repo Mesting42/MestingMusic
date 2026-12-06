@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../audio/playback_providers.dart';
 import '../audio/mesting_audio_handler.dart';
 import '../persistence/app_preferences.dart';
+import 'lyric_presentation.dart';
 
 class LyricsOverlaySettings {
   const LyricsOverlaySettings({
@@ -15,6 +16,7 @@ class LyricsOverlaySettings {
     this.notificationPermissionGranted = false,
     this.locked = false,
     this.fontSize = 17,
+    this.fontStyle = 'system',
     this.textColor = '#FFFFFFFF',
   });
 
@@ -23,7 +25,7 @@ class LyricsOverlaySettings {
   final bool notificationPermissionGranted;
   final bool locked;
   final double fontSize;
-  final String textColor;
+  final String textColor, fontStyle;
 
   LyricsOverlaySettings copyWith({
     bool? visible,
@@ -31,6 +33,7 @@ class LyricsOverlaySettings {
     bool? notificationPermissionGranted,
     bool? locked,
     double? fontSize,
+    String? fontStyle,
     String? textColor,
   }) => LyricsOverlaySettings(
     visible: visible ?? this.visible,
@@ -39,6 +42,7 @@ class LyricsOverlaySettings {
         notificationPermissionGranted ?? this.notificationPermissionGranted,
     locked: locked ?? this.locked,
     fontSize: fontSize ?? this.fontSize,
+    fontStyle: fontStyle ?? this.fontStyle,
     textColor: textColor ?? this.textColor,
   );
 }
@@ -127,6 +131,7 @@ final lyricsOverlayBridgeProvider = Provider<LyricsOverlayBridge>((ref) {
 class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
   static const _lockKey = 'lyrics_overlay_locked';
   static const _fontKey = 'lyrics_overlay_font_size';
+  static const _fontStyleKey = 'lyrics_overlay_font_style_v1';
   static const _colorKey = 'lyrics_overlay_text_color';
   bool _pendingShowAfterPermission = false;
   String _pendingCurrent = 'Mesting 音乐';
@@ -144,10 +149,17 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
     final settings = LyricsOverlaySettings(
       locked: preferences.getBool(_lockKey) ?? false,
       fontSize: preferences.getDouble(_fontKey) ?? 17,
+      fontStyle: preferences.getString(_fontStyleKey) ?? 'system',
       textColor: preferences.getString(_colorKey) ?? '#FFFFFFFF',
     );
     final bridge = ref.watch(lyricsOverlayBridgeProvider);
     bridge.onAction = _handleNativeAction;
+    ref.listen(lyricPresentationProvider, (_, mode) {
+      if (mode != LyricPresentation.desktop) {
+        _pendingShowAfterPermission = false;
+        if (state.visible) state = state.copyWith(visible: false);
+      }
+    });
     Future.microtask(refreshPermissions);
     return settings;
   }
@@ -177,6 +189,7 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
     bool playing = false,
     bool favorite = false,
   }) async {
+    final requestedDuring = ref.read(lyricPresentationProvider);
     _rememberSnapshot(
       current: current,
       next: next,
@@ -185,6 +198,12 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
     );
     final bridge = ref.read(lyricsOverlayBridgeProvider);
     final permitted = await bridge.canDrawOverlays();
+    if (!ref.mounted) return;
+    final selected = ref.read(lyricPresentationProvider);
+    // A late permission lookup cannot reclaim the surface after a new choice.
+    if (selected != requestedDuring && selected != LyricPresentation.desktop) {
+      return;
+    }
     if (!permitted) {
       prepareShowAfterPermission(
         current: current,
@@ -195,6 +214,13 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
       await bridge.requestPermission();
       return;
     }
+    await ref
+        .read(lyricPresentationProvider.notifier)
+        .select(LyricPresentation.desktop);
+    if (!ref.mounted ||
+        ref.read(lyricPresentationProvider) != LyricPresentation.desktop) {
+      return;
+    }
     final shown = await bridge.show(
       _payload(
         current: current,
@@ -203,7 +229,10 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
         favorite: favorite,
       ),
     );
-    state = state.copyWith(visible: shown, permissionGranted: true);
+    if (ref.mounted &&
+        ref.read(lyricPresentationProvider) == LyricPresentation.desktop) {
+      state = state.copyWith(visible: shown, permissionGranted: true);
+    }
   }
 
   void prepareShowAfterPermission({
@@ -227,8 +256,14 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
   }
 
   Future<void> hide() async {
+    _pendingShowAfterPermission = false;
+    if (ref.read(lyricPresentationProvider) == LyricPresentation.desktop) {
+      await ref
+          .read(lyricPresentationProvider.notifier)
+          .select(LyricPresentation.off);
+    }
     await ref.read(lyricsOverlayBridgeProvider).hide();
-    state = state.copyWith(visible: false);
+    if (ref.mounted) state = state.copyWith(visible: false);
   }
 
   Future<void> toggle({
@@ -316,6 +351,7 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
     'favorite': favorite ?? _lastFavorite,
     'locked': state.locked,
     'fontSize': state.fontSize,
+    'fontStyle': state.fontStyle,
     'textColor': state.textColor,
   };
 
@@ -343,7 +379,7 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
           MestingAudioHandler.notificationToggleFavoriteAction,
         );
       case 'close':
-        state = state.copyWith(visible: false);
+        unawaited(hide());
       case 'locked':
         setLocked(true);
       case 'unlocked':
@@ -356,14 +392,19 @@ class LyricsOverlayController extends Notifier<LyricsOverlaySettings> {
     final nextFontSize =
         (event['fontSize'] as num?)?.toDouble() ?? state.fontSize;
     final nextTextColor = event['textColor'] as String? ?? state.textColor;
+    final font = event['fontStyle'];
     state = state.copyWith(
       locked: nextLocked,
       fontSize: nextFontSize.clamp(14, 34),
+      fontStyle: const {'system', 'light', 'serif', 'kai'}.contains(font)
+          ? font as String
+          : state.fontStyle,
       textColor: nextTextColor,
     );
     final preferences = ref.read(sharedPreferencesProvider);
     preferences.setBool(_lockKey, state.locked);
     preferences.setDouble(_fontKey, state.fontSize);
+    preferences.setString(_fontStyleKey, state.fontStyle);
     preferences.setString(_colorKey, state.textColor);
   }
 }

@@ -1,6 +1,7 @@
 import '../../shared/widgets/beta_page_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../core/platform/distribution_channel.dart';
 import 'beta_appearance.dart';
@@ -49,9 +50,13 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
         )
       : generated;
   final tokens = MusicThemeTokens.forBrightness(scheme.brightness);
+  final android = defaultTargetPlatform == TargetPlatform.android;
 
   return ThemeData(
     useMaterial3: true,
+    // A docked or projected Android pointer can remain on a row after a
+    // screen transition. Reserve filled feedback for focus, press and selection.
+    hoverColor: android ? Colors.transparent : null,
     pageTransitionsTheme: DistributionChannel.isBeta
         ? const PageTransitionsTheme(
             builders: {
@@ -112,6 +117,7 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
       style: IconButton.styleFrom(
         backgroundColor: tokens.glassSubtle,
         foregroundColor: tokens.textPrimary,
+        hoverColor: android ? Colors.transparent : null,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

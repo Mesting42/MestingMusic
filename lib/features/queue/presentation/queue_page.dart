@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -283,11 +284,7 @@ class _QueueHeader extends StatelessWidget {
       child: Row(
         children: [
           if (!sheet) ...[
-            _QueueCircleButton(
-              tooltip: '返回音乐页面',
-              icon: Icons.arrow_back_ios_new_rounded,
-              onTap: onClose,
-            ),
+            BetaGlassBackButton(label: '返回音乐页面', onPressed: onClose),
             const SizedBox(width: 12),
           ],
           Expanded(

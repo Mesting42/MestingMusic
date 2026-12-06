@@ -18,8 +18,10 @@ import 'package:mesting_music/features/music_platform/netease/netease_track_sour
 import 'package:mesting_music/features/music_platform/netease/fallback/netease_source_picker.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_music_repository.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_api.dart';
+import 'package:mesting_music/features/music_platform/netease/together/netease_together_controller.dart';
 import 'package:mesting_music/features/music_platform/platform_backend_providers.dart';
 import 'package:mesting_music/features/music_platform/retained_kugou_scope.dart';
+import 'package:mesting_music/shared/widgets/liquid_glass_sheet.dart';
 import 'netease_v112_fallback_download_test.dart' show recording;
 import 'netease_v115_sources_test.dart' show TestAccount;
 import 'support/release_152_qa.dart';
@@ -41,6 +43,8 @@ void main() {
     bool coordinator = false,
     bool emptyHistory = false,
     Completer<bool>? detect,
+    ValueChanged<NeteaseTrackSource>? onPlaybackProbe,
+    Future<void>? playbackProbeGate,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -58,6 +62,8 @@ void main() {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         platformAccountProvider.overrideWith(TestAccount.new),
+        if (playbackProbeGate != null)
+          neteaseTogetherControllerProvider.overrideWith((_) => null),
         audioDownloadManagerProvider.overrideWithValue(manager),
         retainedKugouScopeProvider.overrideWith((ref) => null),
         savedKugouSessionProvider.overrideWith((ref) async => null),
@@ -72,9 +78,16 @@ void main() {
               : s == NeteaseTrackSource.lxFish ||
                     s == NeteaseTrackSource.lxHuibq,
         ),
-        neteaseSourceAvailabilityProvider.overrideWithValue(
-          (t, s, current, abort) async => s == NeteaseTrackSource.lxFish,
-        ),
+        neteaseSourceAvailabilityProvider.overrideWithValue((
+          t,
+          s,
+          current,
+          abort,
+        ) async {
+          onPlaybackProbe?.call(s);
+          await playbackProbeGate;
+          return s == NeteaseTrackSource.lxFish;
+        }),
       ],
     );
     await c.read(platformAccountProvider.future);
@@ -117,7 +130,115 @@ void main() {
     return c;
   }
 
+  testWidgets('reopening an identical source picker reuses completed probes', (
+    tester,
+  ) async {
+    final show = ValueNotifier(true);
+    addTearDown(show.dispose);
+    final probes = <NeteaseTrackSource>[];
+    final container = await mount(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: show,
+        builder: (context, visible, _) => visible
+            ? NeteaseSourcePicker(recording())
+            : const SizedBox.shrink(),
+      ),
+      onPlaybackProbe: probes.add,
+    );
+    final expected = NeteaseTrackSource.values.length - 1;
+    expect(probes, hasLength(expected));
+    show.value = false;
+    await tester.pump();
+    show.value = true;
+    await tester.pump();
+    expect(probes, hasLength(expected));
+
+    show.value = false;
+    await tester.pump();
+    (container.read(platformAccountProvider.notifier) as TestAccount).replace(
+      '8',
+    );
+    await tester.pump();
+    show.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(probes, hasLength(expected * 2));
+  });
+
   for (final dark in [false, true]) {
+    testWidgets('source sheet text stays readable with dark=$dark', (
+      tester,
+    ) async {
+      final probes = Completer<void>();
+      await mount(
+        tester,
+        Theme(
+          // Match the player route, whose theme is captured over the app root.
+          data: theme152(dark),
+          child: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () =>
+                  showNeteaseTrackSources(context, ref, recording()),
+              child: const Text('打开音源'),
+            ),
+          ),
+        ),
+        playbackProbeGate: probes.future,
+      );
+      await tester.tap(find.text('打开音源'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+
+      final body = tester.widget<DecoratedBox>(
+        find.byKey(liquidGlassSurfaceBodyKey),
+      );
+      final gradient =
+          (body.decoration as BoxDecoration).gradient as LinearGradient;
+      final backgrounds = [
+        for (final color in gradient.colors)
+          Color.alphaBlend(color, dark ? Colors.black : Colors.white),
+      ];
+      Color ink(Text text) => text.style!.color!;
+      void expectReadable(Text text) {
+        for (final background in backgrounds) {
+          final foreground = Color.alphaBlend(ink(text), background);
+          final ratio = dark
+              ? (foreground.computeLuminance() + .05) /
+                    (background.computeLuminance() + .05)
+              : (background.computeLuminance() + .05) /
+                    (foreground.computeLuminance() + .05);
+          expect(ratio, greaterThanOrEqualTo(4.5), reason: text.data);
+        }
+      }
+
+      final fish = find.byKey(const ValueKey('song-source-lxFish'));
+      final changqing = find.byKey(const ValueKey('song-source-lxChangqing'));
+      ListTile row(Finder finder) => tester.widget<ListTile>(finder);
+      expectReadable(tester.widget<Text>(find.text('选择音乐来源')));
+      expect(row(fish).enabled, isFalse);
+      final loading = row(fish).subtitle! as Text;
+      expect(loading.data, '正在检测完整音频…');
+      expectReadable(loading);
+      expectReadable(row(fish).title! as Text);
+
+      probes.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(row(fish).enabled, isTrue);
+      expect(row(changqing).enabled, isFalse);
+      final success = row(fish).subtitle! as Text;
+      final unavailable = row(changqing).subtitle! as Text;
+      expect(success.data, '可用 · 同一录音完整音频');
+      expect(unavailable.data, contains('暂不可用'));
+      expectReadable(success);
+      expectReadable(unavailable);
+      expectReadable(row(changqing).title! as Text);
+      expect(
+        ink(row(fish).title! as Text),
+        isNot(ink(row(changqing).title! as Text)),
+      );
+    });
     for (final large in [false, true]) {
       testWidgets(
         'download choices preserve cancel and validated states dark=$dark large=$large',

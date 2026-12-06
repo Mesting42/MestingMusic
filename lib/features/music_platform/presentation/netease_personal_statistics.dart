@@ -7,6 +7,7 @@ import '../domain/platform_session.dart';
 import '../netease/netease_account_overview.dart';
 import '../netease/netease_personal_connections_page.dart';
 import '../netease/netease_user_providers.dart';
+import '../netease/netease_profile_cache.dart';
 import '../netease/footprint/official_footprint.dart';
 import '../netease/footprint/official_footprint_providers.dart';
 import '../netease/footprint/official_footprint_reader.dart';
@@ -16,8 +17,13 @@ import '../../themes/music_typography.dart';
 /// Small independent subscription boundary: changes to relation totals or a
 /// duration read never rebuild the long personal library or its glass layers.
 class NeteasePersonalStatistics extends ConsumerStatefulWidget {
-  const NeteasePersonalStatistics({required this.session, super.key});
+  const NeteasePersonalStatistics({
+    required this.session,
+    this.grouped = false,
+    super.key,
+  });
   final PlatformSession session;
+  final bool grouped;
   @override
   ConsumerState<NeteasePersonalStatistics> createState() =>
       _NeteasePersonalStatisticsState();
@@ -54,7 +60,13 @@ class _NeteasePersonalStatisticsState
         ? relations.value
         : null;
     final overview = ref.watch(neteaseAccountOverviewProvider);
-    final level = overview.isLoading ? null : overview.value?.level?.level;
+    final cachedLevel = cachedNeteaseAccountLevel(
+      ref.watch(neteaseProfileCacheProvider),
+      widget.session.ownerId,
+    );
+    final level =
+        (overview.isLoading ? null : overview.value?.level?.level) ??
+        cachedLevel?.level;
     final reader = ref.watch(officialFootprintReaderProvider);
     _scheduleTotal(reader);
     Widget row() {
@@ -67,7 +79,7 @@ class _NeteasePersonalStatisticsState
           : '官方总时长 ${officialDuration(seconds)}'
                 '${total?.failed == true ? '，刷新失败，保留上次结果' : ''}';
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
+        padding: EdgeInsets.symmetric(horizontal: widget.grouped ? 7 : 18),
         child: Row(
           key: const ValueKey('netease-personal-statistics'),
           children: [
@@ -82,6 +94,7 @@ class _NeteasePersonalStatisticsState
                 initialFollowers: false,
               ),
             ),
+            if (widget.grouped) _metricDivider(context),
             _metric(
               'followers',
               '${stats?.followers ?? '—'}',
@@ -93,6 +106,7 @@ class _NeteasePersonalStatisticsState
                 initialFollowers: true,
               ),
             ),
+            if (widget.grouped) _metricDivider(context),
             _metric(
               'level',
               level == null ? 'Lv.—' : 'Lv.$level',
@@ -100,6 +114,7 @@ class _NeteasePersonalStatisticsState
               '查看网易云等级',
               () => _push(const NeteaseAccountOverviewPage()),
             ),
+            if (widget.grouped) _metricDivider(context),
             _metric(
               'duration',
               seconds == null ? '—' : '${seconds ~/ 3600}',
@@ -116,6 +131,17 @@ class _NeteasePersonalStatisticsState
         ? row()
         : ListenableBuilder(listenable: reader, builder: (_, _) => row());
   }
+
+  Widget _metricDivider(BuildContext context) => SizedBox(
+    height: 17,
+    child: VerticalDivider(
+      width: 1,
+      thickness: 1,
+      color: Theme.of(
+        context,
+      ).colorScheme.outlineVariant.withValues(alpha: .42),
+    ),
+  );
 
   Widget _metric(
     String id,

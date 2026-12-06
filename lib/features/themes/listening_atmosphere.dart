@@ -61,7 +61,11 @@ class _AtmosphereState extends ConsumerState<ListeningAtmosphereLayer>
         : ref.watch(currentTrackProvider);
     final playing =
         widget.preview ||
-        (ref.watch(playbackStateProvider).value?.playing ?? false);
+        ref.watch(
+          playbackStateProvider.select(
+            (state) => state.value?.playing ?? false,
+          ),
+        );
     final active =
         s.atmosphere != ListeningAtmosphere.off &&
         playing &&

@@ -2,6 +2,9 @@ import 'music_glass_material.dart';
 import '../../features/themes/glass_rendering_mode.dart';
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMotionMaterial;
+import '../../features/themes/glass_interaction.dart';
 
 import '../../core/platform/distribution_channel.dart';
 import '../../features/themes/music_theme_tokens.dart';
@@ -36,10 +39,16 @@ Future<T?> showLiquidGlassBottomSheet<T>({
   Color? barrierColor,
   ThemeData Function(BuildContext context)? themeBuilder,
   AnimationStyle? sheetAnimationStyle,
+  // Song action sheets share the short player-menu slide in all glass modes.
+  bool useSharedMenuMotion = false,
   bool waitForExit = false,
+  // A measured sheet can restore adaptive glass as its exit completes.
+  // Ordinary sheets retain the normal quiet period.
+  bool finishGlassAtDismissal = false,
   // Some retained-tab drawers sit above the persistent music controls.
   // Apply the shell's current clearance outside the visible sheet surface.
   bool aboveMusicChrome = false,
+  bool followKeyboard = false,
   bool essentialPlayerTransition = false,
   // Exposes only this installed route, allowing an owning operation to remove
   // its own sheet after cancellation without popping an unrelated page.
@@ -55,26 +64,37 @@ Future<T?> showLiquidGlassBottomSheet<T>({
       : null;
   final performance =
       DistributionChannel.isBeta && BetaGlassRendering.performanceOf(context);
-  final style = performance
-      ? AnimationStyle(
-          duration: essentialPlayerTransition
-              ? PlayerMotionPolicy.durationOf(
-                  context,
-                  const Duration(milliseconds: 180),
-                )
-              : Duration.zero,
-          reverseDuration: essentialPlayerTransition
-              ? PlayerMotionPolicy.durationOf(
-                  context,
-                  const Duration(milliseconds: 140),
-                )
-              : Duration.zero,
-        )
-      : sheetAnimationStyle ??
-            const AnimationStyle(
-              duration: Duration(milliseconds: 320),
-              reverseDuration: Duration(milliseconds: 240),
-            );
+  final AnimationStyle style;
+  if (DistributionChannel.isBeta && useSharedMenuMotion) {
+    // Use the same route controller and curve over both materials, including
+    // the short reverse and the framework's interactive drag hand-off.
+    style = PlayerMotionPolicy.disabledOf(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 180),
+            reverseDuration: Duration(milliseconds: 180),
+          );
+  } else if (performance) {
+    style = essentialPlayerTransition
+        ? AnimationStyle(
+            duration: PlayerMotionPolicy.durationOf(
+              context,
+              const Duration(milliseconds: 180),
+            ),
+            reverseDuration: PlayerMotionPolicy.durationOf(
+              context,
+              const Duration(milliseconds: 140),
+            ),
+          )
+        : AnimationStyle.noAnimation;
+  } else {
+    style =
+        sheetAnimationStyle ??
+        const AnimationStyle(
+          duration: Duration(milliseconds: 320),
+          reverseDuration: Duration(milliseconds: 240),
+        );
+  }
   // Actions that open another page can wait for this actual sheet's exit,
   // avoiding two simultaneous full glass surfaces during the hand-off. Other
   // callers retain showModalBottomSheet's established result timing.
@@ -125,32 +145,58 @@ Future<T?> showLiquidGlassBottomSheet<T>({
           blurSigma > 0 &&
           surfaceColor == null &&
           surfaceColorBuilder == null;
-      final surface = LiquidGlassSurface(
-        key: liquidGlassSheetSurfaceKey,
-        borderRadius:
-            borderRadius ??
-            const BorderRadius.only(
-              topLeft: Radius.circular(30),
-              topRight: Radius.circular(30),
-            ),
-        showDragHandle: showDragHandle ?? false,
-        showTopHighlight: showTopHighlight,
-        showShadow: showShadow,
-        showDecorativeGlow: showDecorativeGlow,
-        blurSigma: blurSigma,
-        lightweightFrost: lightweightFrost,
-        surfaceColor: surfaceColor,
-        surfaceColorBuilder: surfaceColorBuilder,
+      final surface = GlassMotionMaterial(
         child: aboveMusicChrome
             ? Builder(builder: builder)
             : builder(sheetContext),
+        builder: (context, quality, child) => LiquidGlassSurface(
+          key: liquidGlassSheetSurfaceKey,
+          borderRadius:
+              borderRadius ??
+              const BorderRadius.only(
+                topLeft: Radius.circular(30),
+                topRight: Radius.circular(30),
+              ),
+          showDragHandle: showDragHandle ?? false,
+          showTopHighlight: showTopHighlight,
+          showShadow: showShadow,
+          showDecorativeGlow: showDecorativeGlow,
+          blurSigma: blurSigma,
+          lightweightFrost:
+              lightweightFrost ||
+              quality == 0 &&
+                  blurSigma > 0 &&
+                  surfaceColor == null &&
+                  surfaceColorBuilder == null,
+          surfaceColor: surfaceColor,
+          surfaceColorBuilder: surfaceColorBuilder,
+          child: child!,
+        ),
       );
       // Application-owned sheets can opt out of a captured player palette.
       // Resolve inside the route so a system appearance change also updates
       // the glass surface, not just its foreground content.
-      final themedSurface = themeBuilder == null
+      final animation = ModalRoute.of(sheetContext)?.animation;
+      final movingSurface = animation == null
           ? surface
-          : Theme(data: themeBuilder(sheetContext), child: surface);
+          : GlassTransitionActivity(
+              animation: animation,
+              finishAtDismissal: finishGlassAtDismissal,
+              child: surface,
+            );
+      final themedSurface = themeBuilder == null
+          ? movingSurface
+          : Theme(data: themeBuilder(sheetContext), child: movingSurface);
+      if (followKeyboard) {
+        // The modal route's constraints do not account for the IME. Apply
+        // the Android inset to the surface once so the composer stays visible.
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: themedSurface,
+        );
+      }
       if (!aboveMusicChrome) return themedSurface;
       return Padding(
         padding: EdgeInsets.only(bottom: chromeBottom),

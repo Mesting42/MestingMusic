@@ -1,18 +1,34 @@
 # Ring Download SDK
 
-Flutter Android APK 下载 SDK。已有更新后台选版本和来源，SDK 自动完成 HTTPS、P2P/P8P、安装级设备标识、下载会话、续传、校验、取消和下载诊断。App 保留更新 UI、资格判断和系统安装流程。
+Flutter Android / Windows 共用下载 SDK。已有更新后台选版本和来源，SDK 自动完成 HTTPS、P2P/P8P、安装级设备标识、下载会话、续传、校验、取消和下载诊断。App 保留更新 UI、资格判断和系统安装流程。
 
 **[完整开发者手册](https://download.csnas.asia/sdk)** · **[后台接口参考](https://download.csnas.asia/docs)** · [平台维护的文档源](../../docs/sdk-integration.md)
 
 ## 当前版本
 
-当前正式源码发布版本为 **1.2.2**。
+Android 当前正式源码版本为 **1.3.0**。Windows x64 当前正式源码版本为 **1.2.8**。
+
+1.3.0 提升混合下载落盘连续性，按近期校验和剩余工作量选择补片来源。减少停滞期间的误取消与重复工作。 验收见 `validation/release-1.3.0.json`。
+
+1.2.9 改进混合下载的分片分配，在原建连期限内恢复符合条件的普通节点连接，并减少顺序落盘被慢片阻挡的时间。Android 真机验收与已知限制见 `validation/release-1.2.9.json`。
+
+1.2.8 分离真实网络请求和已校验待写缓冲，最多 8 个物理请求、32 片/32 MiB 组合预约和 128 片选片前瞻；按已校验速率及剩余排队字节分配，落盘释放立即唤醒。原 8 秒请求期限、2 MiB 重试预算、真实停止确认、逐片和整包 SHA、HTTPS/COS 兜底保持。单平板固定六对中位耗时从 16.50 秒降至 9.99 秒，最慢轮和最长停顿均改善。初始 ICE 仍可能失败并重建，单轮节点供片会受连接时机影响；不保证所有节点每轮均分或跑满链路。原始门槛和残留见 `validation/release-1.2.8.json`。
+
+1.2.7 增加 Windows x64 的 Dart 插件登记、EXE 下载与通用 `versionCode`；Windows 只接收、不分享，网络费用识别为 unknown。Android 原生代码、依赖锁和四片调度保持。共用取消入口增加幂等保护，统计回调重复调用 cancel 不再形成通知循环，首次取消仍等待清理。详见 `docs/windows-integration.md` 和 `validation/release-1.2.7.json`。本轮不构建、发布或替换宿主 APK。
+
+正式版 **1.2.6** 修正多接口接收缓冲候选及 IPv6 等价地址匹配，保留原生整包校验、多源并行、原四片窗口和 HTTPS 兜底。受控 ICE 重建须服务端、接收端和节点协商，最多一次，继续使用原建连预算；未协商的旧路径沿用原行为。连接恢复前有界补读统计并保留已观察到的正进展。实测和限制见 `validation/release-1.2.6.json`，不保证所有网络都可直连或固定跑满带宽。
+
+正式版 **1.2.5** 在 P8P 写入关闭后，优先用 Android 已有的原生文件路径计算整包 SHA-256。整包大小、摘要和安装前复验照常执行。实测见源码包的 `validation/release-1.2.5.json`。
+
+正式版 **1.2.4** 支持服务端为单个常驻节点指定公网 ICE 候选发送顺序。开启先行检查的宿主会按节点应用该配置。后台撤销规则后，新发现的连接按原配置建连。实测见源码包的 `validation/release-1.2.4.json`。
+
+正式版 **1.2.3** 改善下载中断后的恢复。停滞的首个缺片可由近期有实际正文或 Range 校验证据的 HTTPS 来源补位。四槽全满时，等待原请求停止后再复用。HTTPS 整包 SHA 校验失败时，清理旧断点和坏文件，优先换备用源从零恢复一次。重复校验失败向宿主返回完整性错误。保留 HTTPS、服务端种子和普通节点并行、四片/4 MiB 上限、接收端先行 ICE 选项及外部 COS 独立下载。平板对照和验收结果见源码包的 validation/release-1.2.3.json。
 
 正式版 **1.2.2** 优化普通节点分片调度：新节点在四片窗口后沿试片；当未测速试片占住最前缺口、存在近期有效快来源且完整重传预算充足时，等待原请求实际停止再接手。覆盖启动时两个普通节点同时试片的情况；仅与种子竞争的第一普通节点继续保留机会，接近完成的最后四分之一不触发新增接手。部分正文不计校验贡献，四片/4 MiB、原重试预算、HTTPS 立即开始和外部 COS 独立保持。平板样本证明完整校验和资源释放，不代表固定提速；实测与失败记录见 `validation/release-1.2.2.json`。
 
 正式版 **1.2.1** 增加 `RingDownloadConfig(p8pReceiverFirstIce: true)`：首次普通节点连接先发起接收端的 IPv4 UDP ICE 检查，再发布接收端公网候选。收到有效远端公网候选后最多等待 650 毫秒，Offer 起总等待上限 3 秒；通用默认关闭，LifeRing 接入显式启用。HTTPS 立即开始。候选 1.2.1-dev.2 已完成真实平板整包 SHA 验收：D 单节点轮次 22.2 秒、D/B 全来源轮次 18.2 秒；不同网络表现仍需实际验证。正式版仅调整版本标识与文档，传输实现与该验收候选相同。详见 `validation/release-1.2.1.json`。
 
-1.2.0 以来保留的能力：服务端声明候补能力时，建连或握手失败后整轮最多尝试4个不同普通身份；默认同时最多2个普通原生所有者，显式四路竞速时最多4个，已接纳普通正文仍最多2路，共享4片/4MiB。创建未返回或释放失败继续占位，前缀优先和既有请求预算保持。
+1.2.0～1.2.7 的原有窗口能力（1.2.8 改为上述有界预取）：服务端声明候补能力时，建连或握手失败后整轮最多尝试4个不同普通身份；默认同时最多2个普通原生所有者，显式四路竞速时最多4个，已接纳普通正文仍最多2路，共享4片/4MiB。创建未返回或释放失败继续占位，前缀优先和既有请求预算保持。
 
 将 `p8pPeerRaceLimit` 显式设为 3 且服务端支持候补时，SDK 先尝试两路普通节点，约 2 秒尚无普通节点交付校验首片时可补试第三路，已打开但没有校验首片的通道也可触发补位。默认两路，普通节点正文最多两路。SDK 实例内短期优先尝试已交付校验首片的在线登记，并输出建连和首片失败的分阶段诊断。源端口增强默认关闭。晚到的有效 Trickle 候选可获得一次至多 1 秒的检查余量，仍受原始总期限约束。失败诊断可提供不含地址、端口和候选标识的 ICE 检查收发计数。 两路和三路模式下，握手后未交付校验首片的普通节点可在实际释放后补位。正文传输中，失败节点释放出的名额会立即唤醒候补发现，另一条仍在协商的 ICE 连接可继续。种子重试会并行关闭旧连接的两端，等待双方确认后再建立新连接。协商批量候选后，候选队列暂满或处理超时可重发同一批一次。沿用原建连期限、并发上限和发现次数预算。上述连接策略沿用 1.1.9，历史验证见 `validation/release-1.1.9.json`；本版统计接口与 Android 验收见 `validation/release-1.2.0.json`。
 
@@ -22,13 +38,13 @@ Flutter Android APK 下载 SDK。已有更新后台选版本和来源，SDK 自�
 
 1.1.5 历史验收：精确候选1.1.5-dev.5完整635项回归和静态检查通过，正式版只调整版本文字。平板实际冷下载155305939字节并通过整包SHA、App取消与资源释放；另以真实Android原生WebRTC和本机HTTP完成三种9MiB+31字节合成文件救援场景，均通过整文件SHA、槽位和原生对象归零。原诊断夹具在扣住get后错误地转发cancel的失败和修正、构建器仅因声明版本元数据写回而失败的记录均保留。详见`validation/release-1.1.5.json`；这些结果不证明历史公网0B根因、所有NAT、固定速度、长期能耗或正式宿主签名安装。
 
-源码包：[1.2.2](https://download.csnas.asia/static/ring-download-sdk-1.2.2.zip)。`enableP8P`默认false，由接入方明确开启。
+源码包 [Android 1.3.0](https://download.csnas.asia/static/ring-download-sdk-1.3.0.zip)、[Windows 1.2.8](https://download.csnas.asia/static/ring-download-sdk-1.2.8.zip)。历史版本 [1.2.7](https://download.csnas.asia/static/ring-download-sdk-1.2.7.zip)、[1.2.6](https://download.csnas.asia/static/ring-download-sdk-1.2.6.zip)。`enableP8P` 默认 `false`，由接入方明确开启。
 
 Android分享仅在明确前台、非计费Wi-Fi、业务许可、文件校验和资源状态都允许时运行。手机进程共享1个接收方、正文256KiB/s预算及最多256KiB突发；信令、协议头和重传另计。低电量、省电或温度异常暂停，退后台停止资源观察，不创建后台常驻。B/Linux不采用手机限速。宿主仍须保存收据、重新授权并调用`restoreSharing`；开启配置不会自动找到分享文件。
 
 新接收器按手机的单片容量调度。旧端边界和本版固定输入验收见`validation/release-1.1.5.json`；源码、实验室和单台平板通过不代表正式宿主、所有公网或蜂窝已验收。App开发者替换依赖、执行flutter pub get并沿用原签名打包，已安装App不会因SDK发布自动更新。
 
-历史 [1.2.1](https://download.csnas.asia/static/ring-download-sdk-1.2.1.zip)、[1.2.0](https://download.csnas.asia/static/ring-download-sdk-1.2.0.zip)、[1.1.9](https://download.csnas.asia/static/ring-download-sdk-1.1.9.zip)、[1.1.8](https://download.csnas.asia/static/ring-download-sdk-1.1.8.zip)、[1.1.7](https://download.csnas.asia/static/ring-download-sdk-1.1.7.zip)、[1.1.4](https://download.csnas.asia/static/ring-download-sdk-1.1.4.zip)、[1.1.3](https://download.csnas.asia/static/ring-download-sdk-1.1.3.zip)、[1.1.2](https://download.csnas.asia/static/ring-download-sdk-1.1.2.zip)、[1.1.1](https://download.csnas.asia/static/ring-download-sdk-1.1.1.zip)、[1.1.0](https://download.csnas.asia/static/ring-download-sdk-1.1.0.zip) 与 [1.0.3原P2P](https://download.csnas.asia/static/ring-download-sdk-1.0.3.zip) 归档保留原文件和摘要。
+历史 [1.2.2](https://download.csnas.asia/static/ring-download-sdk-1.2.2.zip)、[1.2.1](https://download.csnas.asia/static/ring-download-sdk-1.2.1.zip)、[1.2.0](https://download.csnas.asia/static/ring-download-sdk-1.2.0.zip)、[1.1.9](https://download.csnas.asia/static/ring-download-sdk-1.1.9.zip)、[1.1.8](https://download.csnas.asia/static/ring-download-sdk-1.1.8.zip)、[1.1.7](https://download.csnas.asia/static/ring-download-sdk-1.1.7.zip)、[1.1.4](https://download.csnas.asia/static/ring-download-sdk-1.1.4.zip)、[1.1.3](https://download.csnas.asia/static/ring-download-sdk-1.1.3.zip)、[1.1.2](https://download.csnas.asia/static/ring-download-sdk-1.1.2.zip)、[1.1.1](https://download.csnas.asia/static/ring-download-sdk-1.1.1.zip)、[1.1.0](https://download.csnas.asia/static/ring-download-sdk-1.1.0.zip) 与 [1.0.3原P2P](https://download.csnas.asia/static/ring-download-sdk-1.0.3.zip) 归档保留原文件和摘要。
 
 新 App 使用下载平台分配的自己的 `appId/slug`、Android 包名和发布 APK。App 开发者准备原安装签名、业务更新响应及 UI/安装入口；业务后台准备可修改的完整主下载链接和自己的 COS/CDN 地址。新 App 沿用 LifeRing 相同的下载字段契约，无需复制其业务后台或其他功能。
 
@@ -48,7 +64,7 @@ WidgetsFlutterBinding.ensureInitialized();
 final sdk = RingDownloadSdk(const RingDownloadConfig(
   appId: 'your-app',
   enableP8P: true, // 1.1.4 正式版显式开启 P8P
-  allowSharing: false, // 接入方明确选择；LifeRing 沿用 true
+  allowSharing: false, // 接入方明确选择；LifeRing 当前保持 false
 ));
 // 业务后台先完成 hasUpdate、账号、灰度和来源选择。
 final task = sdk.download(RingDownloadRequest.fromLifeRing(response));
@@ -98,7 +114,7 @@ await result.revalidate();
 
 收据 `verification` 区分 sha256、sizeOnly、transportOnly。没有业务预期摘要时，本地 SHA 是文件指纹，不是发布方摘要比对证明；有预期摘要则仍强制校验。
 
-通用 SDK 默认不分享，LifeRing 显式开启 true。开启后仅在前台、非计费 Wi-Fi、服务许可和已校验文件同时满足时上传；蜂窝可接收但不上传，退后台/撤权停止上传，不创建后台常驻服务。
+通用 SDK 默认不分享，LifeRing 当前保持 allowSharing: false。开启后仅在前台、非计费 Wi-Fi、服务许可和已校验文件同时满足时上传；蜂窝可接收但不上传，退后台/撤权停止上传，不创建后台常驻服务。
 
 安装由宿主管理。可选统计使用 `rememberInstallation(request)`、启动时 `reconcileInstalledBuild(build)` 和确认失败时 `reportInstallationFailure(request)`；打开安装器不算安装成功。外部 COS 不因统计接口不可用而阻断下载。
 

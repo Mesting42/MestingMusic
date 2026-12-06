@@ -11,9 +11,11 @@ import 'package:mesting_music/core/network/music_network_diagnostics.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_audio_quality.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_fallback.dart';
+import 'package:mesting_music/features/music_platform/netease/netease_playback_recovery.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_track_sources.dart';
 import 'package:mesting_music/shared/models/track.dart';
 
+import 'netease_v112_fallback_download_test.dart' show recording;
 import 'playback_transition_test.dart' show tune, until;
 import 'release_165_preview_playback_test.dart' show example, fixtureMusic;
 import 'netease_v116_recovery_test.dart' show mp3Response;
@@ -26,8 +28,15 @@ Track _candidate(String provider, String file) => example.copyWith(
 );
 
 class _Player extends DeterministicAudioPlayer {
+  _Player({this.completions});
+
+  final Stream<ProcessingState>? completions;
   final failedFiles = <String>{};
   final openedFiles = <String>[];
+
+  @override
+  Stream<ProcessingState> get processingStateStream =>
+      completions ?? super.processingStateStream;
 
   @override
   Future<Duration?> setAudioSources(
@@ -99,6 +108,59 @@ void main() {
       await directory.delete();
     });
   });
+
+  test(
+    'NetEase auto advance skips an audio URL the player cannot open',
+    () async {
+      final completions = StreamController<ProcessingState>.broadcast();
+      final player = _Player(completions: completions.stream)
+        ..failedFiles.add('unopenable.mp3');
+      final handler = MestingAudioHandler(tracks: [], player: player);
+      addTearDown(() async {
+        await handler.debugDispose();
+        await completions.close();
+      });
+      final first = recording(
+        id: 'netease_1',
+      ).copyWith(audioAsset: 'file:///one.mp3');
+      final broken = recording(id: 'netease_2').copyWith(
+        audioAsset: 'https://fixture.example/unopenable.mp3',
+        audioOrigin: const AudioOrigin(AudioOrigin.netease, '2'),
+      );
+      final next = recording(
+        id: 'netease_3',
+      ).copyWith(audioAsset: 'file:///three.mp3');
+      await handler.replaceQueue([first, broken, next], autoplay: false);
+      var refreshes = 0;
+      handler.configureTrackPlaybackResolver(
+        (track) async => track,
+        candidatePolicy: (track) => track.id == broken.id
+            ? PlaybackCandidatePolicy(
+                refresh: (_, _) async {
+                  refreshes++;
+                  return null;
+                },
+              )
+            : null,
+        skipUnplayableOnAutomaticAdvance: neteaseCanSkipPlaybackFailure,
+      );
+      player.at = first.duration;
+      completions.add(ProcessingState.completed);
+
+      await until(
+        () => player.playing && handler.mediaItem.value?.id == next.id,
+      );
+      expect(refreshes, 1);
+      expect(
+        player.openedFiles,
+        containsAllInOrder(['unopenable.mp3', 'three.mp3']),
+      );
+      expect(
+        handler.upcomingQueue.map((item) => item.id),
+        isNot(contains(broken.id)),
+      );
+    },
+  );
 
   test(
     'automatic opens another adapter after original and refreshed URLs fail',

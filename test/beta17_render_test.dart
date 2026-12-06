@@ -21,6 +21,7 @@ import 'package:mesting_music/features/music_platform/presentation/platform_rewa
 import 'package:mesting_music/features/themes/app_theme.dart';
 import 'package:mesting_music/features/themes/music_theme_preset.dart';
 import 'package:mesting_music/shared/models/track.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
 
 const _export = bool.fromEnvironment('EXPORT_BETA_SCREENSHOTS');
 
@@ -31,6 +32,7 @@ class _Calendar extends PlatformRewardsController {
     snapshot: RewardSnapshot(
       now: DateTime(2026, 10, 26, 18),
       signedDates: {'2026-10-25', '2026-10-26'},
+      listenTask: ListenRewardTask.claimed,
       memberships: [
         VipEntitlement(
           type: 'tvip',
@@ -205,6 +207,13 @@ void main() {
         size: variant.size,
       );
       expect(find.text('2026 年 10 月'), findsOneWidget);
+      for (final label in ['已签到', '听歌已领取']) {
+        final button = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(BetaGlassButton),
+        );
+        expect(tester.widget<BetaGlassButton>(button).onPressed, isNull);
+      }
       expect(find.byKey(const ValueKey('reward-day-31')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await capture(tester, 'calendar-${variant.name}');

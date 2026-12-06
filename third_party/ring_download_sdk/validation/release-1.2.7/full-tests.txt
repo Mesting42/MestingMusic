@@ -1,0 +1,933 @@
+00:00 +0: loading <sdk>/test/app_upgrade_download_recovery_test.dart
+00:00 +0: <sdk>/test/app_upgrade_download_recovery_test.dart: a refreshed digest removes obsolete partial state and starts a verified new package
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:17.865206Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:17.913757Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:17.965749Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":27053,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:17.978763Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +1: <sdk>/test/app_upgrade_download_recovery_test.dart: a corrupt HTTPS resume restarts the backup from byte zero
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.107732Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.116735Z","stage":"https","code":"http_response","http_status":206,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.184755Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":54464,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.188265Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.192285Z","stage":"https","code":"http_response","http_status":200,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.251937Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":49859,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.255950Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +2: <sdk>/test/app_upgrade_download_recovery_test.dart: a corrupt HTTPS bootstrap restarts the backup from byte zero
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.360677Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.362677Z","stage":"https","code":"http_response","http_status":206,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.427897Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":45532,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.432911Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.436938Z","stage":"https","code":"http_response","http_status":200,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.494717Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":47989,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.498679Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +3: <sdk>/test/app_upgrade_download_recovery_test.dart: two bad HTTPS bodies never publish an APK or retry endlessly
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.571358Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.575309Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.596144Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":13741,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.598141Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.601144Z","stage":"https","code":"http_response","http_status":200,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.611141Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":2222,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.614188Z","stage":"final","code":"download_failed","verified":false}
+00:00 +4: <sdk>/test/app_upgrade_download_recovery_test.dart: a backup transport error can still recover from the configured primary
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.651149Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.655187Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.663141Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1901,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.665142Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.670150Z","stage":"https","code":"http_response","http_status":503,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.674142Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.691673Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":11931,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.694672Z","stage":"final","code":"apk_verified","verified":true}
+00:00 +5: <sdk>/test/app_upgrade_download_recovery_test.dart: integrity recovery still respects an HTTPS quota rejection
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.711423Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.714426Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.723304Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1993,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.725689Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.728209Z","stage":"https","code":"http_response","http_status":429,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.732227Z","stage":"https","code":"download_quota_limit"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.734223Z","stage":"final","code":"download_failed","verified":false}
+00:01 +6: <sdk>/test/app_upgrade_download_recovery_test.dart: the last normal attempt still gets one clean integrity retry
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.747229Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:18.751260Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:19.256309Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.260394Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.277374Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1458,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.279378Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.281392Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.288149Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1419,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.290974Z","stage":"final","code":"apk_verified","verified":true}
+00:02 +7: <sdk>/test/app_upgrade_download_recovery_test.dart: a clean retry on the final attempt follows safe redirects to its body
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.302440Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.304444Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.306444Z","stage":"https","code":"http_response","http_status":503,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.810752Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:20.812710Z","stage":"https","code":"http_response","http_status":503,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.815975Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.833815Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":3426,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.835812Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.838812Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.842813Z","stage":"https","code":"http_response","http_status":200,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.849809Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":2581,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.852808Z","stage":"final","code":"apk_verified","verified":true}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.856807Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.858815Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:21.860811Z","stage":"https","code":"http_response","http_status":503,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:22.366366Z","stage":"https","code":"http_response","http_status":503,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:22.369357Z","stage":"https","code":"http_response","http_status":503,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.372917Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.390564Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1686,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.392578Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.394539Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.398540Z","stage":"https","code":"http_response","http_status":200,"source":"cos"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.406932Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1576,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.408937Z","stage":"final","code":"apk_verified","verified":true}
+00:05 +8: <sdk>/test/app_upgrade_download_recovery_test.dart: integrity recovery bounds a redirect cycle
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.421971Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.424969Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.433936Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":2762,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.435931Z","stage":"https","code":"checksum_retry"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.437932Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.439931Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.441972Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.444934Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.446941Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.449931Z","stage":"https","code":"http_response","http_status":302,"source":"service_backup"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.450929Z","stage":"final","code":"download_failed","verified":false}
+00:05 +9: <sdk>/test/app_upgrade_download_recovery_test.dart: cancellation after detecting corruption stops the clean retry
+00:05 +10: <sdk>/test/app_upgrade_download_recovery_test.dart: recreated downloader retains persisted peer provenance on 206
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.493070Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.497041Z","stage":"https","code":"http_response","http_status":206,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.505099Z","stage":"performance","code":"file_hash_profile","metrics":{"full_sha_us":1853,"full_sha_scans":1}}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.508104Z","stage":"final","code":"apk_verified","verified":true}
+00:05 +11: <sdk>/test/app_upgrade_download_recovery_test.dart: COS interruption cannot report site session bytes or duration
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.521103Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.525139Z","stage":"https","code":"http_response","http_status":200,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:23.531519Z","stage":"https","code":"https_response_rejected","source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:24.037891Z","stage":"https","code":"http_response","http_status":302,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:25.042894Z","stage":"https","code":"http_response","http_status":200,"source":"cos"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:25.045852Z","stage":"https","code":"https_response_rejected","source":"cos"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:25.047864Z","stage":"final","code":"download_failed","verified":false}
+00:07 +12: <sdk>/test/app_upgrade_download_recovery_test.dart: unfinished error body is cancelled within its total read deadline
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:25.061855Z","stage":"routing","code":"platform_unsupported"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:25.064851Z","stage":"https","code":"http_response","http_status":409,"source":"service_main"}
+[AppUpgradeP2P] {"at":"2026-11-26T05:56:27.065970Z","stage":"final","code":"download_failed","verified":false}
+00:09 +13: loading <sdk>/test/app_upgrade_file_io_test.dart
+00:10 +13: <sdk>/test/app_upgrade_file_io_test.dart: HTTPS file diagnostics survive the closed export vocabulary
+00:10 +14: <sdk>/test/app_upgrade_file_io_test.dart: background hash handles many stream chunks and leaves file unlocked
+00:10 +15: <sdk>/test/app_upgrade_file_io_test.dart: every hash reads disk again even when path and size are unchanged
+00:10 +16: <sdk>/test/app_upgrade_file_io_test.dart: empty file has its real digest and missing file propagates failure
+00:10 +17: <sdk>/test/app_upgrade_file_io_test.dart: already cancelled hash is rejected before opening a missing path
+00:10 +18: <sdk>/test/app_upgrade_file_io_test.dart: rename replaces the old prefix with the exact verified source
+00:10 +19: <sdk>/test/app_upgrade_file_io_test.dart: rename failure copies bytes but cannot transfer hash verification
+00:10 +20: <sdk>/test/app_upgrade_file_io_test.dart: copy failure is propagated rather than reporting a promoted file
+00:10 +21: loading <sdk>/test/app_upgrade_https_bootstrap_progress_test.dart
+00:11 +21: <sdk>/test/app_upgrade_https_bootstrap_progress_test.dart: only a deliberate same-route handoff supplies recent Range evidence
+00:11 +22: <sdk>/test/app_upgrade_https_bootstrap_progress_test.dart: headers and a partial body do not prove a whole-piece route
+00:11 +23: loading <sdk>/test/app_upgrade_hybrid_flow_test.dart
+00:13 +23: <sdk>/test/app_upgrade_hybrid_flow_test.dart: private peer-only mode transfers and traces a verified file
+00:18 +24: <sdk>/test/app_upgrade_hybrid_flow_test.dart: private peer-only mode can issue one request at a time
+00:23 +25: <sdk>/test/app_upgrade_hybrid_flow_test.dart: private peer-only mode fails without fallback (partial=false)
+00:24 +26: <sdk>/test/app_upgrade_hybrid_flow_test.dart: private peer-only mode fails without fallback (partial=true)
+00:26 +27: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: native check
+00:28 +28: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: delayed native check
+00:31 +29: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: deadline
+00:33 +30: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: server early
+00:35 +31: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: invalid policy
+00:37 +32: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: second peer early
+00:39 +33: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes IPv4 candidate and EOC in order: disabled
+00:40 +34: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first keeps an SDP public candidate when the queue is full
+00:42 +35: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first publishes LAN-only EOC before the hold deadline
+00:44 +36: <sdk>/test/app_upgrade_hybrid_flow_test.dart: receiver-first cancellation discards held candidates and timers
+00:48 +37: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect success
+00:50 +38: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect stale-messages
+00:53 +39: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect second-fails
+00:55 +40: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect close-pending
+01:02 +41: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect dispose-failed
+01:03 +42: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect cancel-close
+01:04 +43: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect legacy
+01:06 +44: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect short-budget
+01:07 +45: <sdk>/test/app_upgrade_hybrid_flow_test.dart: retired answer failure preserves a newer inbound owner of the same id
+01:08 +46: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late Answer reconnect recovers preserves its original budget
+01:16 +47: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late Answer reconnect budget-too-short preserves its original budget
+01:25 +48: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late Answer reconnect cancel-observation preserves its original budget
+01:30 +49: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late Answer reconnect https-near-complete preserves its original budget
+01:35 +50: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects late-progress
+01:41 +51: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects partial-positive
+01:46 +52: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects truncated-positive
+01:51 +53: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects invalid-positive
+01:57 +54: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects channel-opens
+02:02 +55: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects cancel
+02:07 +56: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects https-near-complete
+02:11 +57: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects refresh-error
+02:17 +58: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects native-read-stalls
+02:22 +59: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect refresh protects late-positive-latched
+02:28 +60: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves progress
+02:35 +61: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves late-answer
+02:42 +62: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ordinary ICE reconnect preserves healthy-sibling
+02:51 +63: <sdk>/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in enabled preserves the real peer path
+02:53 +64: <sdk>/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in default_off preserves the real peer path
+02:56 +65: <sdk>/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in old_node preserves the real peer path
+02:59 +66: <sdk>/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in unknown preserves the real peer path
+03:02 +67: <sdk>/test/app_upgrade_hybrid_flow_test.dart: source diversity opt-in legacy preserves the real peer path
+03:04 +68: <sdk>/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare before two stalled offers expire
+03:10 +69: <sdk>/test/app_upgrade_hybrid_flow_test.dart: three-peer mode tries the spare when an open channel has no first piece
+03:14 +70: <sdk>/test/app_upgrade_hybrid_flow_test.dart: a previously verified registration is tried before unknown peers
+03:19 +71: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer trial starts four offers before any answer
+03:24 +72: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for default policy
+03:25 +73: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer trial keeps two slots for unnegotiated policy
+03:26 +74: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer trial cancellation owns all pending native factories
+03:29 +75: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer trial failure keeps native ownership and stops at four identities
+03:31 +76: <sdk>/test/app_upgrade_hybrid_flow_test.dart: 2-peer race replaces silent startup sources after disposal
+03:34 +77: <sdk>/test/app_upgrade_hybrid_flow_test.dart: 3-peer race replaces silent startup sources after disposal
+03:39 +78: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer standby survives two hello-ready sources with zero body
+03:41 +79: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer standby waits for real disposal before body admission
+03:44 +80: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer standby cancellation during retirement admits no body
+03:46 +81: <sdk>/test/app_upgrade_hybrid_flow_test.dart: four-peer standby failed native disposal cannot grant admission
+03:49 +82: <sdk>/test/app_upgrade_hybrid_flow_test.dart: observed LifeRing topology replaces one body failure with seed active
+03:55 +83: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replaces admitted peers that fail during body transfer
+04:05 +84: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replaces a failed admitted peer while another native close is pending
+04:15 +85: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P wakes body replacement without waiting for periodic discovery
+04:23 +86: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during admitted source retirement starts no replacement
+04:28 +87: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P body replacement requires the negotiated optional capability
+04:39 +88: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P fills a retired slot while another candidate is still negotiating
+04:41 +89: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replacement after verified handoff uses the bounded background clock
+04:47 +90: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replacement without a verified handoff retains the startup deadline
+04:50 +91: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation retires a background replacement awaiting its handshake
+04:52 +92: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replaces two failed candidates and verifies the full file
+04:55 +93: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P does not replace candidates without server capability
+04:58 +94: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P renewed registration cannot repeat an installation attempt
+05:01 +95: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P duplicate candidate keys do not occupy both physical slots
+05:04 +96: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P malformed identity hints preserve session-based fallback
+05:06 +97: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P replaces failed handshake candidates after actual disposal
+05:11 +98: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P keeps failed native owners until actual disposal before replacement
+05:13 +99: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P candidate attempt budget stops after four failed identities
+05:15 +100: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P failed native disposal cannot admit a replacement
+05:16 +101: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P pending native creation blocks fresh candidate replacement
+05:23 +102: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation during candidate retirement starts no replacement
+05:24 +103: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P adds a late peer after the initial connection budget expires
+05:34 +104: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation stops a stalled late discovery without another RTC owner
+05:40 +105: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (false) leaves HTTPS and the seed completing normally
+05:51 +106: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P late peer timeout (true) leaves HTTPS and the seed completing normally
+06:02 +107: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P imports the full stopped HTTPS prefix before assigning network pieces
+06:07 +108: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P rejects corrupt cached data after the initial import window
+06:12 +109: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P cancellation while importing a later cached piece leaves the verified prefix
+06:16 +110: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P completed HTTPS download preserves foreground user sharing
+06:22 +111: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P completed multisource download preserves foreground user sharing
+06:27 +112: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P rejected peer generation is not reopened by legacy fallback
+06:29 +113: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P closed probe cannot recreate the same peer generation
+06:32 +114: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P failed peer does not block a fresh registration or live channel reuse
+06:37 +115: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry overlaps local and server close before fresh identity
+06:41 +116: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a seed owner after failed disposal
+06:42 +117: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: pending
+06:44 +118: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: wrong_identity
+06:45 +119: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: unavailable
+06:47 +120: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: old_server
+06:48 +121: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry refuses unsafe or unsupported cancellation: unknown_version
+06:49 +122: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry is bounded to two offers when both ICE attempts fail
+06:51 +123: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry cannot restart after task cancellation while awaiting ACK
+06:52 +124: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry polls pending closure once then uses its final ACK
+06:55 +125: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry shares the original deadline while ICE never opens
+06:59 +126: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed channel deadline preserves budget reason before delayed task timers
+07:03 +127: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry discards a late first Offer response after the fresh transfer
+07:09 +128: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a progressing HTTP bootstrap: recovered
+07:14 +129: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry retains a progressing HTTP bootstrap: unavailable
+07:18 +130: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P seed retry requires an explicit supported integer capability
+07:19 +131: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery control-outage
+07:22 +132: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery fast-seed
+07:26 +133: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery range-truncated
+07:29 +134: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery node-and-range-loss
+07:34 +135: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback HTTP recovery cancel
+07:37 +136: <sdk>/test/app_upgrade_hybrid_flow_test.dart: engine lifetime waits for completed receive and final traffic before HTTP close
+07:38 +137: <sdk>/test/app_upgrade_hybrid_flow_test.dart: engine lifetime cancels active receiving while retaining its outcome owner
+07:38 +138: <sdk>/test/app_upgrade_hybrid_flow_test.dart: engine lifetime bounded final traffic failure cannot strand disposal
+07:45 +139: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback external COS requires no hosted metadata or control
+07:45 +140: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P loopback concurrent task cancellation leaves another download running
+07:49 +141: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P startup uses a later fast source before the first probe times out
+07:54 +142: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P startup cancellation closes every concurrent probe before handoff
+07:55 +143: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine resumes its verified prefix after cancellation
+08:01 +144: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine does not issue a full hash receipt after disk mutation
+08:03 +145: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine divides verified pieces between HTTPS and RTC peer=false
+08:08 +146: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine divides verified pieces between HTTPS and RTC peer=true
+08:12 +147: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine continues via HTTP after a corrupt RTC source
+08:16 +148: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P engine continues via HTTP after a close RTC source
+08:19 +149: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P diagnostics throwing during source failure cannot block HTTPS or disposal
+08:24 +150: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P new service with legacy user node keeps legacy transfer available
+08:28 +151: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract normal
+08:32 +152: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract cellular
+08:36 +153: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract range-mismatch
+08:41 +154: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract etag-mismatch
+08:45 +155: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract corrupt
+08:49 +156: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract oversized
+08:53 +157: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract truncated
+08:57 +158: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract ignored-range
+09:01 +159: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract redirect-cos
+09:05 +160: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-once
+09:11 +161: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-parallel
+09:19 +162: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-fallback
+09:25 +163: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-repeated
+09:33 +164: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-foreign
+09:40 +165: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-quota
+09:46 +166: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-long
+09:53 +167: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-cancel
+09:55 +168: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract contention-external
+10:03 +169: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P whole download HTTP contract cancel
+10:05 +170: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=false sender=false
+10:07 +171: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=false sender=true
+10:10 +172: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=true sender=false
+10:12 +173: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=false service=true sender=true
+10:15 +174: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=false sender=false
+10:17 +175: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=false sender=true
+10:20 +176: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=true sender=false
+10:23 +177: <sdk>/test/app_upgrade_hybrid_flow_test.dart: P8P compatibility sdk=true service=true sender=true
+10:25 +178: <sdk>/test/app_upgrade_hybrid_flow_test.dart: SDK consent false receives data but never advertises upload availability
+10:26 +179: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace late stays within ownership and budget
+10:28 +180: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace absent stays within ownership and budget
+10:29 +181: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace hard-limit stays within ownership and budget
+10:31 +182: <sdk>/test/app_upgrade_hybrid_flow_test.dart: late ICE candidate grace cancel stays within ownership and budget
+10:32 +183: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot counts is bounded and omits private fields
+10:37 +184: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot missing is bounded and omits private fields
+10:41 +185: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot invalid is bounded and omits private fields
+10:45 +186: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot timeout is bounded and omits private fields
+10:50 +187: <sdk>/test/app_upgrade_hybrid_flow_test.dart: ICE failure snapshot truncated is bounded and omits private fields
+10:54 +188: <sdk>/test/app_upgrade_hybrid_flow_test.dart: shared channel deadline opt-in=false preserves legacy timeout
+10:54 +189: <sdk>/test/app_upgrade_hybrid_flow_test.dart: shared channel deadline opt-in=true preserves legacy timeout
+10:55 +190: <sdk>/test/app_upgrade_hybrid_flow_test.dart: negotiating poll is opt-in fast and never overlaps a slow response
+10:56 +191: <sdk>/test/app_upgrade_hybrid_flow_test.dart: shared channel can open after 10 seconds within original 15 second budget
+11:08 +192: <sdk>/test/app_upgrade_hybrid_flow_test.dart: shared channel wait never extends original startup deadline
+11:09 +193: <sdk>/test/app_upgrade_hybrid_flow_test.dart: invalid optional startup policy cannot extend budgets or enable fast polls
+11:09 +194: <sdk>/test/app_upgrade_hybrid_flow_test.dart: fast candidates can arrive before a slow Offer acknowledgement
+11:10 +195: <sdk>/test/app_upgrade_hybrid_flow_test.dart: full-hash receipt is issued only after the closed file passes SHA
+11:10 +196: <sdk>/test/app_upgrade_hybrid_flow_test.dart: post-piece disk corruption cannot issue a full-hash receipt
+11:10 +197: <sdk>/test/app_upgrade_hybrid_flow_test.dart: first verified seed wins immediately even while users are connecting
+11:10 +198: <sdk>/test/app_upgrade_hybrid_flow_test.dart: silent users never delay a ready verified seed
+11:10 +199: <sdk>/test/app_upgrade_hybrid_flow_test.dart: negotiated user pipeline verifies the full file with one-piece replenishment
+11:14 +200: <sdk>/test/app_upgrade_hybrid_flow_test.dart: cancel before any verified source closes every parallel connection
+11:14 +201: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault no-answer keeps HTTPS advancing and verifies the full file
+11:17 +202: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault ice-stall keeps HTTPS advancing and verifies the full file
+11:20 +203: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault no-data keeps HTTPS advancing and verifies the full file
+11:23 +204: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault wrong-probe keeps HTTPS advancing and verifies the full file
+11:26 +205: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault closed-after-takeover keeps HTTPS advancing and verifies the full file
+11:29 +206: <sdk>/test/app_upgrade_hybrid_flow_test.dart: hybrid fault corrupt-after-takeover keeps HTTPS advancing and verifies the full file
+11:32 +207: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-1 preserves integrity and accounting
+11:33 +208: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed preserves integrity and accounting
+11:34 +209: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-2 preserves integrity and accounting
+11:36 +210: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed-repeat-2 preserves integrity and accounting
+11:37 +211: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start baseline-3 preserves integrity and accounting
+11:38 +212: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start mixed-repeat-3 preserves integrity and accounting
+11:40 +213: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start p2p-fails preserves integrity and accounting
+11:43 +214: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-finishes-first preserves integrity and accounting
+11:44 +215: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-full-corrupt preserves integrity and accounting
+11:46 +216: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-full-truncated preserves integrity and accounting
+11:48 +217: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start cancel-after-https-body preserves integrity and accounting
+11:49 +218: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start multi-prefix preserves integrity and accounting
+11:52 +219: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start partial-handoff preserves integrity and accounting
+11:53 +220: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start p2p-fails-after-handoff preserves integrity and accounting
+11:55 +221: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-body-error preserves integrity and accounting
+11:56 +222: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start resume-partial preserves integrity and accounting
+11:58 +223: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start seed-handoff preserves integrity and accounting
+11:59 +224: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start range-ignored preserves integrity and accounting
+12:00 +225: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-partial preserves integrity and accounting
+12:01 +226: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-full preserves integrity and accounting
+12:03 +227: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-external preserves integrity and accounting
+12:04 +228: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-loop preserves integrity and accounting
+12:05 +229: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-unsafe preserves integrity and accounting
+12:06 +230: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-range-mismatch preserves integrity and accounting
+12:08 +231: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start redirect-etag-mismatch preserves integrity and accounting
+12:09 +232: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start corrupt-prefix preserves integrity and accounting
+12:10 +233: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-slow preserves integrity and accounting
+12:13 +234: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start https-stalls preserves integrity and accounting
+12:15 +235: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start cancel preserves integrity and accounting
+12:15 +236: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-user preserves integrity and accounting
+12:18 +237: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-seed preserves integrity and accounting
+12:20 +238: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-parallel preserves integrity and accounting
+12:23 +239: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-silent preserves integrity and accounting
+12:30 +240: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-http-first preserves integrity and accounting
+12:32 +241: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-cancel preserves integrity and accounting
+12:33 +242: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-late-seed preserves integrity and accounting
+12:44 +243: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-corrupt-http preserves integrity and accounting
+12:47 +244: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-near-complete preserves integrity and accounting
+12:53 +245: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users preserves integrity and accounting
+12:55 +246: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users-race preserves integrity and accounting
+12:58 +247: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-two-users-seed preserves integrity and accounting
+13:01 +248: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-answer-grace preserves integrity and accounting
+13:07 +249: <sdk>/test/app_upgrade_hybrid_flow_test.dart: HTTPS head start adaptive-late-user preserves integrity and accounting
+13:18 +250: <sdk>/test/app_upgrade_hybrid_flow_test.dart: legacy candidates are serialized and keep end marker last
+13:18 +251: <sdk>/test/app_upgrade_hybrid_flow_test.dart: fast signaling cancellation starts no queued candidates or end marker
+13:18 +252: <sdk>/test/app_upgrade_hybrid_flow_test.dart: seed starts immediately while user discovery is stalled
+13:19 +253: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_queue_full retries ordered batch peer=false
+13:19 +254: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_processing_timeout retries ordered batch peer=false
+13:19 +255: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_queue_full retries ordered batch peer=true
+13:20 +256: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure candidate_processing_timeout retries ordered batch peer=true
+13:20 +257: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for legacy
+13:20 +258: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for invalid
+13:20 +259: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for offer_limit
+13:20 +260: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for persistent
+13:21 +261: <sdk>/test/app_upgrade_hybrid_flow_test.dart: candidate backpressure stops safely for cancel
+13:21 +262: <sdk>/test/app_upgrade_hybrid_flow_test.dart: batch candidates preserve order, bound payloads and flush EOC last
+13:21 +263: loading <sdk>/test/app_upgrade_p2p_flow_test.dart
+13:24 +263: <sdk>/test/app_upgrade_p2p_flow_test.dart: cold leased sharing publishes capability in an immediate heartbeat
+13:24 +264: <sdk>/test/app_upgrade_p2p_flow_test.dart: metered change during phone pacing permits no late payload
+13:24 +265: <sdk>/test/app_upgrade_p2p_flow_test.dart: phone cache advertises and delivers leased frames within the original deadline
+13:28 +266: <sdk>/test/app_upgrade_p2p_flow_test.dart: phone receiver slot survives revocation until native retirement
+13:28 +267: <sdk>/test/app_upgrade_p2p_flow_test.dart: cold cache restore registers sharing without any receiving/body request
+13:28 +268: <sdk>/test/app_upgrade_p2p_flow_test.dart: a fresh client can explicitly restore the retained checked file
+13:29 +269: <sdk>/test/app_upgrade_p2p_flow_test.dart: cold restore refuses corrupt bytes without modifying the cache
+13:29 +270: <sdk>/test/app_upgrade_p2p_flow_test.dart: sharing never truncates a cache when piece hashes disagree with full SHA
+13:29 +271: <sdk>/test/app_upgrade_p2p_flow_test.dart: cold restore does no HTTP when consent, foreground or Wi-Fi denies sharing
+13:30 +272: <sdk>/test/app_upgrade_p2p_flow_test.dart: revocation while restoring manifest cannot register a late seed
+13:30 +273: <sdk>/test/app_upgrade_p2p_flow_test.dart: main P2P endpoints use the backend STUN order
+13:31 +274: <sdk>/test/app_upgrade_p2p_flow_test.dart: main manifest failure leaves the winner on backup
+13:31 +275: <sdk>/test/app_upgrade_p2p_flow_test.dart: faster valid backup wins while main manifest is still pending
+13:31 +276: <sdk>/test/app_upgrade_p2p_flow_test.dart: fast manifest with stale SHA cannot win
+13:32 +277: <sdk>/test/app_upgrade_p2p_flow_test.dart: cache sharing uses the same manifest race
+13:32 +278: <sdk>/test/app_upgrade_p2p_flow_test.dart: cancelling the manifest race stops both reads before session creation
+13:32 +279: <sdk>/test/app_upgrade_p2p_flow_test.dart: receive buffer ownership does not await signalling and retires before native RTC reuse
+13:32 +280: <sdk>/test/app_upgrade_p2p_flow_test.dart: optional receive buffer factory failure preserves verified download
+13:33 +281: <sdk>/test/app_upgrade_p2p_flow_test.dart: optional candidate and close failures cannot prevent signalling or native disposal
+13:33 +282: <sdk>/test/app_upgrade_p2p_flow_test.dart: backup download source remains eligible and accepts backup API metadata
+13:33 +283: <sdk>/test/app_upgrade_p2p_flow_test.dart: peer four-piece mode keeps startup single and verifies short tail
+13:36 +284: <sdk>/test/app_upgrade_p2p_flow_test.dart: peer corrupt batch preserves only the persisted verified prefix
+13:38 +285: <sdk>/test/app_upgrade_p2p_flow_test.dart: peer batch timeout resumes HTTPS with full final SHA verification
+13:41 +286: <sdk>/test/app_upgrade_p2p_flow_test.dart: standard opaque STUN URI accepts the production manifest grammar
+13:41 +287: <sdk>/test/app_upgrade_p2p_flow_test.dart: seed uses one startup piece then bounded four-piece batches
+13:44 +288: <sdk>/test/app_upgrade_p2p_flow_test.dart: corrupt batch preserves only the persisted prefix for HTTPS
+13:45 +289: <sdk>/test/app_upgrade_p2p_flow_test.dart: healthy batch renews the timeout after each verified piece
+13:48 +290: <sdk>/test/app_upgrade_p2p_flow_test.dart: cancellation during a batch releases it without persisting later pieces
+13:48 +291: <sdk>/test/app_upgrade_p2p_flow_test.dart: batch timeout preserves the first piece and releases the session
+13:50 +292: <sdk>/test/app_upgrade_p2p_flow_test.dart: manifest mismatch and disabled auto-start never create a session
+13:50 +293: <sdk>/test/app_upgrade_p2p_flow_test.dart: cellular creates download-only session and receives verified seed pieces
+13:50 +294: <sdk>/test/app_upgrade_p2p_flow_test.dart: Wi-Fi metered also receives without publishing share pieces
+13:50 +295: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle submits seed offer and candidates before ICE completes
+13:50 +296: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle remote candidates wait for SDP and are deduplicated
+13:51 +297: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle caps candidate posts and preserves IPv6
+13:51 +298: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate signaling HTTP failures are not counted as ICE candidate errors
+13:51 +299: <sdk>/test/app_upgrade_p2p_flow_test.dart: seed trickle queues before Answer and acknowledges repeated delivery once
+13:53 +300: <sdk>/test/app_upgrade_p2p_flow_test.dart: seed trickle ignores an unsupported manifest protocol version
+13:53 +301: <sdk>/test/app_upgrade_p2p_flow_test.dart: seed trickle stays disabled when the session refuses capability
+13:53 +302: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay recovers one lost seed ACK without reordering
+13:54 +303: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay recovers one lost peer ACK without reordering
+13:55 +304: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay respects bounded failure boundary
+13:55 +305: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay respects legacy failure boundary
+13:56 +306: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay respects semantic failure boundary
+13:57 +307: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay respects cancelled failure boundary
+13:57 +308: <sdk>/test/app_upgrade_p2p_flow_test.dart: candidate replay binds pending request to closed peer owner
+13:57 +309: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle shared deadline falls back once and ignores late answer
+13:57 +310: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle owner deadline wins delayed task timers and freezes late answer
+13:58 +311: <sdk>/test/app_upgrade_p2p_flow_test.dart: pending seed request preserves ICE failure ownership reason
+13:58 +312: <sdk>/test/app_upgrade_p2p_flow_test.dart: pending seed request preserves channel closure ownership reason
+13:58 +313: <sdk>/test/app_upgrade_p2p_flow_test.dart: unsupported Trickle version retains complete SDP negotiation
+13:58 +314: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle provider sends an answer without waiting for gathering
+13:58 +315: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle cancellation stops candidate posts and releases one session
+13:58 +316: <sdk>/test/app_upgrade_p2p_flow_test.dart: optional diagnostics rejection retries the terminal result without it
+13:58 +317: <sdk>/test/app_upgrade_p2p_flow_test.dart: legacy user peer receives complete SDP without candidate posts
+13:59 +318: <sdk>/test/app_upgrade_p2p_flow_test.dart: session delay consumes the original startup budget
+13:59 +319: <sdk>/test/app_upgrade_p2p_flow_test.dart: peers delay consumes the original startup budget
+13:59 +320: <sdk>/test/app_upgrade_p2p_flow_test.dart: open channel without first piece cannot extend startup
+14:00 +321: <sdk>/test/app_upgrade_p2p_flow_test.dart: complete SDP also obeys manifest startup and gather limits
+14:00 +322: <sdk>/test/app_upgrade_p2p_flow_test.dart: peer provenance is saved before the first piece reaches disk
+14:00 +323: <sdk>/test/app_upgrade_p2p_flow_test.dart: user peer is preferred and only verified peer bytes count
+14:01 +324: <sdk>/test/app_upgrade_p2p_flow_test.dart: failed user peer is deduplicated, then tries the seed
+14:01 +325: <sdk>/test/app_upgrade_p2p_flow_test.dart: batch timeout after a verified prefix resumes HTTPS at the exact offset
+14:04 +326: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle transfer timeout resumes HTTPS at the exact verified offset
+14:05 +327: <sdk>/test/app_upgrade_p2p_flow_test.dart: active download duration is checkpointed before a process can exit
+14:11 +328: <sdk>/test/app_upgrade_p2p_flow_test.dart: Trickle seed negotiation timeout downloads full APK over HTTPS
+14:11 +329: <sdk>/test/app_upgrade_p2p_flow_test.dart: HTTPS fallback follows explicit COS redirect without leaking service headers
+14:11 +330: <sdk>/test/app_upgrade_p2p_flow_test.dart: COS interrupted transfer resumes with its own ETag and no service identity
+14:13 +331: <sdk>/test/app_upgrade_p2p_flow_test.dart: oversized APK response is stopped before writing beyond release size
+14:15 +332: <sdk>/test/app_upgrade_p2p_flow_test.dart: unfinished redirect body cannot block HTTPS fallback
+14:15 +333: <sdk>/test/app_upgrade_p2p_flow_test.dart: health build is independent of the business offer threshold
+14:15 +334: <sdk>/test/app_upgrade_p2p_flow_test.dart: health and manifest build mismatch never starts P2P
+14:16 +335: <sdk>/test/app_upgrade_p2p_flow_test.dart: stale size refreshes same-build metadata once before retrying P2P
+14:16 +336: <sdk>/test/app_upgrade_p2p_flow_test.dart: fresh health may change version name without changing business selection
+14:16 +337: <sdk>/test/app_upgrade_p2p_flow_test.dart: rejected HTTP 200 transport is cancelled before requesting backup
+14:17 +338: <sdk>/test/app_upgrade_p2p_flow_test.dart: temporary duplicate_in_flight preserves HTTPS prefix and resumes after waiting
+14:19 +339: <sdk>/test/app_upgrade_p2p_flow_test.dart: temporary concurrent_download_limit preserves HTTPS prefix and resumes after waiting
+14:20 +340: <sdk>/test/app_upgrade_p2p_flow_test.dart: cancelling during temporary 429 wait sends no second request
+14:21 +341: <sdk>/test/app_upgrade_p2p_flow_test.dart: first-request contention does not poll or switch sources
+14:21 +342: <sdk>/test/app_upgrade_p2p_flow_test.dart: HTTPS handles 409 with bounded recovery and final integrity
+14:21 +343: <sdk>/test/app_upgrade_p2p_flow_test.dart: HTTPS handles 416 with bounded recovery and final integrity
+14:22 +344: <sdk>/test/app_upgrade_p2p_flow_test.dart: HTTPS handles 429 with bounded recovery and final integrity
+14:22 +345: <sdk>/test/app_upgrade_p2p_flow_test.dart: corrupt piece is not persisted or advertised as a shareable prefix
+14:22 +346: <sdk>/test/app_upgrade_p2p_flow_test.dart: disabled service closes P2P immediately rather than polling
+14:22 +347: <sdk>/test/app_upgrade_p2p_flow_test.dart: COS source never queries manifest, session or WebRTC
+14:22 +348: <sdk>/test/app_upgrade_p2p_flow_test.dart: outcome failure never delays HTTPS fallback and still attempts leave
+14:22 +349: <sdk>/test/app_upgrade_p2p_flow_test.dart: cancel keeps verified prefix and reports client_interrupted
+14:23 +350: <sdk>/test/app_upgrade_p2p_flow_test.dart: complete cache verifies the short last piece; partial HTTPS tail is retained
+14:23 +351: <sdk>/test/app_upgrade_p2p_flow_test.dart: receiver requires start, exact index/end/length and checksum
+14:23 +352: <sdk>/test/app_upgrade_p2p_flow_test.dart: batch parser rejects duplicates, fractions, overflow and invalid indices
+14:23 +353: <sdk>/test/app_upgrade_p2p_flow_test.dart: verified cache provides ordered batches and switching to cellular withdraws sharing
+14:23 +354: <sdk>/test/app_upgrade_p2p_flow_test.dart: runtime consent revocation closes an existing cache upload immediately
+14:24 +355: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure ignores a stale low cached amount
+14:24 +356: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure ignores a stale high cached amount
+14:25 +357: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure bounds a burst without cached events
+14:25 +358: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure retains one fixed three second drain budget
+14:28 +359: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure query times out without queuing payload
+14:29 +360: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure revocation blocks a late query result
+14:29 +361: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure closure during policy read blocks the next send
+14:29 +362: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure rejects negative queue observation
+14:29 +363: <sdk>/test/app_upgrade_p2p_flow_test.dart: native upload backpressure rejects error queue observation
+14:30 +364: <sdk>/test/app_upgrade_p2p_flow_test.dart: revocation during session creation preserves receiving and advertises zero pieces
+14:30 +365: <sdk>/test/app_upgrade_p2p_flow_test.dart: diagnostics contain no tokens, SDP, addresses or identifiers
+14:31 +366: <sdk>/test/app_upgrade_p2p_flow_test.dart: expired bearer authorization ends P2P before seed negotiation
+14:31 +367: <sdk>/test/app_upgrade_p2p_flow_test.dart: unknown server error text cannot escape into diagnostic logs
+14:31 +368: <sdk>/test/app_upgrade_p2p_flow_test.dart: batch busy guard prevents concurrent uploads from interleaving
+14:31 +369: <sdk>/test/app_upgrade_p2p_flow_test.dart: negotiated upload window accepts refill at piece-end without interleaving
+14:34 +370: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting reports payload and retransmission cumulatively
+14:34 +371: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting revokes immediately and joins report before leave
+14:34 +372: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting joins an accepted in-flight send on revocation
+14:35 +373: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting excludes rejected native payload sends
+14:35 +374: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting optional 404 keeps subsequent batches working
+14:35 +375: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting retries the final snapshot without adding twice
+14:35 +376: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting retains the same receiver total across RTC reconnect
+14:37 +377: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload accounting bounds stalled reports and still retires credentials
+14:46 +378: <sdk>/test/app_upgrade_p2p_flow_test.dart: continuous cache stops immediately in background and rejoins in foreground
+14:46 +379: <sdk>/test/app_upgrade_p2p_flow_test.dart: continuous cache resumes only on unmetered Wi-Fi and explicit stop forgets it
+14:46 +380: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload file-read retirement joins actual IO before stop (false)
+14:49 +381: <sdk>/test/app_upgrade_p2p_flow_test.dart: upload file-read retirement joins actual IO before stop (true)
+14:53 +382: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime stop joins dispose before outcome and leave
+14:53 +383: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime dispose runs even after native close rejects
+14:53 +384: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime stalled close cannot prevent bounded disposal
+14:56 +385: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime dispose failure stays visible and permits leave
+14:56 +386: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime stalled disposal is bounded and stays visible
+15:00 +387: <sdk>/test/app_upgrade_p2p_flow_test.dart: cache sharing stop waits for its final outcome and leave
+15:00 +388: <sdk>/test/app_upgrade_p2p_flow_test.dart: cache sharing stop joins an already paused session cleanup
+15:00 +389: <sdk>/test/app_upgrade_p2p_flow_test.dart: cache sharing stop during pending session cannot rejoin later
+15:00 +390: <sdk>/test/app_upgrade_p2p_flow_test.dart: background during receive-session creation revokes upload without cancelling receive
+15:00 +391: <sdk>/test/app_upgrade_p2p_flow_test.dart: explicit stop during cache handoff cannot rejoin a late sharing session
+15:01 +392: <sdk>/test/app_upgrade_p2p_flow_test.dart: background lifecycle prevents completed-cache sharing
+15:01 +393: <sdk>/test/app_upgrade_p2p_flow_test.dart: mixed peer and seed transfer reports only verified user bytes
+15:02 +394: <sdk>/test/app_upgrade_p2p_flow_test.dart: receiving continues across Wi-Fi to cellular while sharing is withdrawn
+15:02 +395: <sdk>/test/app_upgrade_p2p_flow_test.dart: incomplete ICE never submits SDP and quickly preserves HTTPS fallback
+15:02 +396: <sdk>/test/app_upgrade_p2p_flow_test.dart: server may revoke sharing without disabling reception on Wi-Fi
+15:02 +397: <sdk>/test/app_upgrade_p2p_flow_test.dart: ICE finishing after four seconds sends the complete seed offer
+15:07 +398: <sdk>/test/app_upgrade_p2p_flow_test.dart: completion callback wakes ICE even if state query lags
+15:07 +399: <sdk>/test/app_upgrade_p2p_flow_test.dart: state query recovers an ICE completion whose callback was lost
+15:07 +400: <sdk>/test/app_upgrade_p2p_flow_test.dart: ICE callback wakes a stalled native state query
+15:08 +401: <sdk>/test/app_upgrade_p2p_flow_test.dart: cancel during ICE closes connection without publishing any offer
+15:08 +402: <sdk>/test/app_upgrade_p2p_flow_test.dart: native lifetime late connection creation is disposed after its deadline
+15:08 +403: <sdk>/test/app_upgrade_p2p_flow_test.dart: provider answer waits for its own ICE and uses complete local SDP
+15:08 +404: <sdk>/test/app_upgrade_p2p_flow_test.dart: ICE timeout has one immutable outcome; late completion cannot send offer
+15:09 +405: <sdk>/test/app_upgrade_p2p_flow_test.dart: duplicate download calls share one session and file writer
+15:09 +406: <sdk>/test/app_upgrade_p2p_flow_test.dart: session transport retry reuses body, installation identity and key
+15:09 +407: <sdk>/test/app_upgrade_p2p_flow_test.dart: pending session metadata retains original body across network changes
+15:09 +408: <sdk>/test/app_upgrade_p2p_flow_test.dart: outcome timeout retries exact snapshot and conflict stops retries
+15:09 +409: loading <sdk>/test/app_upgrade_seed_candidates_test.dart
+15:10 +409: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates retain order and replay advances no duplicate work
+15:10 +410: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates invalid batch leaves acknowledgement and queue unchanged
+15:10 +411: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates ignore retired generation while accepting new sequence gaps
+15:10 +412: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates reject foreign generation future bound and reversed order
+15:10 +413: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates keep fixed candidate budget and reserve final marker
+15:10 +414: <sdk>/test/app_upgrade_seed_candidates_test.dart: seed candidates invalid native payload cannot be acknowledged
+15:10 +415: loading <sdk>/test/app_upgrade_upload_diagnostics_test.dart
+15:11 +415: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: negotiated reconnect events retain their closed diagnostic vocabulary
+15:11 +416: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: all source stop reasons survive JSON without identities or exception text
+15:11 +417: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: each fixed source profile is a small complete JSON record
+15:11 +418: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: fixed per-source metrics cross the closed diagnostic boundary
+15:11 +419: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: upload_send_timeout survives the actual diagnostic JSON boundary
+15:11 +420: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: upload_queue_timeout survives the actual diagnostic JSON boundary
+15:11 +421: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: upload_buffer_query_timeout survives the actual diagnostic JSON boundary
+15:11 +422: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: upload_buffer_unavailable survives the actual diagnostic JSON boundary
+15:11 +423: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: upload_timeout survives the actual diagnostic JSON boundary
+15:11 +424: <sdk>/test/app_upgrade_upload_diagnostics_test.dart: untrusted values remain excluded by the closed vocabulary
+15:11 +425: loading <sdk>/test/app_upgrade_v40_contract_test.dart
+15:12 +425: <sdk>/test/app_upgrade_v40_contract_test.dart: v40 download URL boundary accepts only HTTPS download paths on configured service hosts
+15:12 +426: <sdk>/test/app_upgrade_v40_contract_test.dart: v40 download URL boundary accepts a well-formed single byte range only
+15:12 +427: loading <sdk>/test/cache_verifier_test.dart
+15:13 +427: <sdk>/test/cache_verifier_test.dart: one isolate scan checks full identity and every piece and releases file
+15:13 +428: <sdk>/test/cache_verifier_test.dart: concurrent same-file restorations serialize and reuse one valid receipt
+15:13 +429: <sdk>/test/cache_verifier_test.dart: changed file stamp invalidates receipt even at the same path and size
+15:14 +430: <sdk>/test/cache_verifier_test.dart: piece identity cannot reuse a matching full-file receipt or truncate file
+15:14 +431: loading <sdk>/test/mobile_upload_budget_test.dart
+15:15 +431: <sdk>/test/mobile_upload_budget_test.dart: payload budget survives receiver reconnection without a new burst
+15:16 +432: <sdk>/test/mobile_upload_budget_test.dart: revocation wakes pacing immediately and keeps receiver ownership
+15:16 +433: <sdk>/test/mobile_upload_budget_test.dart: policy recheck rejects payload before consuming credit
+15:16 +434: loading <sdk>/test/native_file_hash_test.dart
+15:17 +434: <sdk>/test/native_file_hash_test.dart: new IDs and native reads for every invocation, including same path
+15:17 +435: <sdk>/test/native_file_hash_test.dart: unsupported worker and missing plugin explicitly permit fresh fallback
+15:17 +436: <sdk>/test/native_file_hash_test.dart: bad status, digest, byte count or platform error never become a receipt
+15:17 +437: <sdk>/test/native_file_hash_test.dart: cancel marking is insufficient: completion waits for the closed-reader receipt
+15:17 +438: <sdk>/test/native_file_hash_test.dart: late cancellation from old call never cancels the new owner
+15:17 +439: <sdk>/test/native_file_hash_test.dart: already cancelled request never starts a native reader
+15:17 +440: <sdk>/test/native_file_hash_test.dart: disabled platform or oversized file performs no method call
+15:17 +441: loading <sdk>/test/native_probe_evidence_test.dart
+15:18 +441: <sdk>/test/native_probe_evidence_test.dart: owner samples are copied and zero final values remain actual values
+15:18 +442: <sdk>/test/native_probe_evidence_test.dart: zero-only and nonzero initial samples are never repaired or invented
+15:18 +443: <sdk>/test/native_probe_evidence_test.dart: two-owner evidence requires simultaneous counts in the same query
+15:18 +444: <sdk>/test/native_probe_evidence_test.dart: buffer peak preserves every sample before actual first pause
+15:18 +445: <sdk>/test/native_probe_evidence_test.dart: invalid owner inputs poison final evidence instead of hiding errors
+15:18 +446: <sdk>/test/native_probe_evidence_test.dart: out of order time and lifecycle overflow cannot leave a valid subset
+15:18 +447: <sdk>/test/native_probe_evidence_test.dart: overlap copies the actual incomplete and cancelled task samples
+15:18 +448: <sdk>/test/native_probe_evidence_test.dart: raw evidence has a fixed encoded size bound
+15:18 +449: <sdk>/test/native_probe_evidence_test.dart: log record stays below the observed tablet limit without data loss
+15:18 +450: <sdk>/test/native_probe_evidence_test.dart: maximum lifecycle and overlap observations fit the log transport
+15:18 +451: <sdk>/test/native_probe_evidence_test.dart: actual Dart encoded cache fixture is consumable by the strict reader
+P8P_DART_EVIDENCE_FIXTURE {"version":1,"phases":[{"phase":"main_started","elapsed_ms":0},{"phase":"sharing_finish_received","elapsed_ms":1000},{"phase":"progress_subscription_cancel_begin","elapsed_ms":2000},{"phase":"progress_subscription_cancel_end","elapsed_ms":3000},{"phase":"sdk_dispose_begin","elapsed_ms":4000},{"phase":"sdk_dispose_end","elapsed_ms":5000},{"phase":"probe_storage_delete_begin","elapsed_ms":6000},{"phase":"probe_storage_delete_end","elapsed_ms":7000},{"phase":"final_native_owners_begin","elapsed_ms":8000},{"phase":"final_native_owners_end","elapsed_ms":9000},{"phase":"disposed_marker_queued","elapsed_ms":10000}],"native":{"queries":3,"initial":{"query":1,"elapsed_ms":5,"counts":{"peerConnections":0,"dataChannels":0,"channelObservers":0}},"final":{"query":3,"elapsed_ms":8500,"counts":{"peerConnections":0,"dataChannels":0,"channelObservers":0}},"positive_one":{"query":2,"elapsed_ms":200,"counts":{"peerConnections":1,"dataChannels":1,"channelObservers":1}},"positive_two":null},"lifecycle":[{"state":"paused","elapsed_ms":300},{"state":"resumed","elapsed_ms":700}],"buffers":{"queries_before_pause":1,"peak_bytes_before_pause":300000},"overlap":{"start":null,"end":null}}
+P8P_DART_TRANSPORT_FIXTURE P8P_NATIVE_EVIDENCE_GZIP H4sIAAAAAAAACq2UQW7bMBBF7zJrLqS4aVJtc4AeICgIihrZA9NDhUM6MAzdPaDYtLEoBCnQnUTN/4+c+eIVzhiEPEPXKpgORlCge76WR+jgZIi1RBMiDqAAnZkEB30S6JpZ/a2TgwnEez0Skxx0QIt0riRt09yopuD3AUW0pF5soCmSZ20NW3S6xz3xyuDuXwyQ1/zdSi7DUQ8kkxfcxH37pL52v68316OW6IPZox7QYdzGfP+KsOY9rGQjsXGaTaQzav/KGGQT9/gFXU37sVL97sOgTyYcMeiXhGlz4M38S0Fxh+4KLwkD5ZTtFBBTJOPely9LCm9aqsD6xFFyyYQYnjwz2jzlnEAFg4nm6WCY0ZUFW15+9oIhZzvndFbljB84u1VL7pvmf6EmL1RayfiBeFcl+VNguwa2W8D2BhhfPXScnJsVOBrRXqzD5XeWaOKSLJOkGtKuDPa9JqCkU1X0UObYp3FcyH8GqXscfUC9WJdrBM1R95dYfcu/X2aBP2NwZsouy91Sdq0gp64cYH4DjysqMpoEAAA=
+15:18 +452: loading <sdk>/test/p8p_coordinator_test.dart
+15:19 +452: <sdk>/test/p8p_coordinator_test.dart: source diagnostic counters keep fixed aliases and exclude raw IDs
+15:20 +453: <sdk>/test/p8p_coordinator_test.dart: invalid and duplicate diagnostic aliases do not change source admission
+15:20 +454: <sdk>/test/p8p_coordinator_test.dart: failed source diagnostics cannot credit verified bytes
+15:20 +455: <sdk>/test/p8p_coordinator_test.dart: admission wait releases the prefix and HTTP rejoins after Retry-After
+15:21 +456: <sdk>/test/p8p_coordinator_test.dart: a faster late user peer wins work from an already warm seed
+15:22 +457: <sdk>/test/p8p_coordinator_test.dart: a late cold source probes ahead of a proven writable prefix
+15:23 +458: <sdk>/test/p8p_coordinator_test.dart: a cold lookahead prefix window ends with verified
+15:24 +459: <sdk>/test/p8p_coordinator_test.dart: a cold lookahead prefix window ends with stalled
+15:25 +460: <sdk>/test/p8p_coordinator_test.dart: a cold lookahead prefix window ends with deadline
+15:26 +461: <sdk>/test/p8p_coordinator_test.dart: shared-source queue time does not demote the faster source
+15:27 +462: <sdk>/test/p8p_coordinator_test.dart: remaining queue estimate handles contiguous progress
+15:28 +463: <sdk>/test/p8p_coordinator_test.dart: remaining queue estimate handles oversized progress
+15:30 +464: <sdk>/test/p8p_coordinator_test.dart: remaining queue estimate handles negative progress
+15:31 +465: <sdk>/test/p8p_coordinator_test.dart: partial body cannot claim a bodyless admission release
+15:31 +466: <sdk>/test/p8p_coordinator_test.dart: cancellation closes a deferred source without waiting or retrying
+15:31 +467: <sdk>/test/p8p_coordinator_test.dart: a progressing prefix is not rescued solely because its whole piece is old
+15:32 +468: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery verified
+15:33 +469: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery stalled
+15:34 +470: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery deadline
+15:34 +471: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery cancelled
+15:35 +472: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery capped
+15:35 +473: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery not_tail
+15:36 +474: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery no_advice
+15:36 +475: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery oversized_advice
+15:37 +476: <sdk>/test/p8p_coordinator_test.dart: bounded RTC tail recovery no_progress
+15:38 +477: <sdk>/test/p8p_coordinator_test.dart: a prefix that stops progressing is still rescued before expiry
+15:38 +478: <sdk>/test/p8p_coordinator_test.dart: continuous body progress never extends the hard request deadline
+15:39 +479: <sdk>/test/p8p_coordinator_test.dart: an unavailable prefix keeps lookahead from consuming its slot
+15:39 +480: <sdk>/test/p8p_coordinator_test.dart: a busy lookahead gap does not idle unrelated piece sources
+15:39 +481: <sdk>/test/p8p_coordinator_test.dart: startup probes share reservations and transfer into the running scheduler
+15:40 +482: <sdk>/test/p8p_coordinator_test.dart: startup timeout retains its reservation until the physical owner stops
+15:40 +483: <sdk>/test/p8p_coordinator_test.dart: partial piece reports the original eight second deadline and one second stop grace
+15:41 +484: <sdk>/test/p8p_coordinator_test.dart: proven RTC prefix rescue waits for physical stop and preserves siblings: ack
+15:43 +485: <sdk>/test/p8p_coordinator_test.dart: proven RTC prefix rescue waits for physical stop and preserves siblings: no_ack
+15:44 +486: <sdk>/test/p8p_coordinator_test.dart: proven RTC prefix rescue waits for physical stop and preserves siblings: repeat
+15:46 +487: <sdk>/test/p8p_coordinator_test.dart: proven RTC prefix rescue waits for physical stop and preserves siblings: alternative
+15:47 +488: <sdk>/test/p8p_coordinator_test.dart: full-slot rescue snapshot preserves ownership with throwing logger=false
+15:49 +489: <sdk>/test/p8p_coordinator_test.dart: full-slot rescue snapshot preserves ownership with throwing logger=true
+15:50 +490: <sdk>/test/p8p_coordinator_test.dart: slow cold prefix is rescued before expiry and is not refilled
+15:51 +491: <sdk>/test/p8p_coordinator_test.dart: a faster late peer receives a far-edge trial and then more work
+15:52 +492: <sdk>/test/p8p_coordinator_test.dart: progressing late peer trial handover: slower
+15:54 +493: <sdk>/test/p8p_coordinator_test.dart: progressing late peer trial handover: near-tail
+15:55 +494: <sdk>/test/p8p_coordinator_test.dart: progressing late peer trial handover: no-budget
+15:56 +495: <sdk>/test/p8p_coordinator_test.dart: progressing late peer trial handover: delayed-stop
+15:58 +496: <sdk>/test/p8p_coordinator_test.dart: progressing late peer trial handover: first-peer
+15:59 +497: <sdk>/test/p8p_coordinator_test.dart: expired goodput does not interrupt a progressing late peer trial
+16:00 +498: <sdk>/test/p8p_coordinator_test.dart: a late peer fills the far edge while earlier pieces are in flight
+16:01 +499: <sdk>/test/p8p_coordinator_test.dart: a late peer can supply a missing piece unavailable on the fast peer
+16:01 +500: <sdk>/test/p8p_coordinator_test.dart: different sources retain a bounded lookahead and one verified file
+16:03 +501: <sdk>/test/p8p_coordinator_test.dart: four origins share work concurrently and assemble one verified file
+16:04 +502: <sdk>/test/p8p_coordinator_test.dart: slow tail hedges only within the total duplicate and slot budget
+16:05 +503: <sdk>/test/p8p_coordinator_test.dart: budget zero falls back after timeout without unbudgeted retransmission
+16:05 +504: <sdk>/test/p8p_coordinator_test.dart: cancellation waits for the actual HTTP owner before releasing its slot
+16:05 +505: <sdk>/test/p8p_coordinator_test.dart: bad source is retired while another completes its missing pieces
+16:06 +506: <sdk>/test/p8p_coordinator_test.dart: RTC cancellation acknowledged before poll does not retire its source
+16:06 +507: <sdk>/test/p8p_coordinator_test.dart: HTTP completion after ledger expiry does not retire its live source
+16:07 +508: <sdk>/test/p8p_coordinator_test.dart: ordinary source errors cannot claim cancellation by copying its text
+16:07 +509: <sdk>/test/p8p_coordinator_test.dart: failed source admission waits for physical close and retains metrics
+16:07 +510: <sdk>/test/p8p_coordinator_test.dart: healthy sources cannot be retired for replacement
+16:07 +511: <sdk>/test/p8p_coordinator_test.dart: standby rejection cannot retire a source with a verified piece
+16:08 +512: <sdk>/test/p8p_coordinator_test.dart: standby rejection retains request ownership until physical stop
+16:08 +513: <sdk>/test/p8p_coordinator_test.dart: retired sources keep a six-record lifetime admission bound
+16:08 +514: <sdk>/test/p8p_coordinator_test.dart: task close during failed source retirement cannot reopen admission
+16:08 +515: <sdk>/test/p8p_coordinator_test.dart: failed source close cannot release an admission slot
+16:09 +516: <sdk>/test/p8p_coordinator_test.dart: paused proof cannot write until HTTPS has yielded ownership
+16:09 +517: <sdk>/test/p8p_coordinator_test.dart: healthy HTTPS gets the stalled prefix after the fourth owner stops
+16:09 +518: <sdk>/test/p8p_coordinator_test.dart: bad hash on the HTTPS hedge leaves the peer live to complete
+16:10 +519: <sdk>/test/p8p_coordinator_test.dart: bodyless HTTPS hedge honors retry delay and leaves the peer live
+16:11 +520: <sdk>/test/p8p_coordinator_test.dart: a route without a recent HTTPS proof protects the first peer
+16:11 +521: <sdk>/test/p8p_coordinator_test.dart: a fast HTTP path does not rescue a prefix with no retry budget
+16:12 +522: <sdk>/test/p8p_coordinator_test.dart: a verified cache read does not prove HTTPS Range availability
+16:12 +523: <sdk>/test/p8p_coordinator_test.dart: a verified network Range qualifies HTTPS for early prefix rescue
+16:13 +524: <sdk>/test/p8p_coordinator_test.dart: startup overlap slow ordinary trial yields after another peer proves fast
+16:14 +525: <sdk>/test/p8p_coordinator_test.dart: startup overlap can use a faster seed after an ordinary peer proves usable
+16:14 +526: loading <sdk>/test/p8p_leases_test.dart
+16:15 +526: <sdk>/test/p8p_leases_test.dart: diagnostic view distinguishes cancelling loser from ready winner of same piece
+16:15 +527: <sdk>/test/p8p_leases_test.dart: bodyless admission keeps capacity until physical stop without using a body attempt
+16:15 +528: <sdk>/test/p8p_leases_test.dart: admission release never refunds earlier payload or ordinary cancellation
+16:15 +529: <sdk>/test/p8p_leases_test.dart: invalid local bounds cannot create unbounded reservations
+16:15 +530: <sdk>/test/p8p_leases_test.dart: bodyless admission exemptions are bounded across the entire task
+16:15 +531: <sdk>/test/p8p_leases_test.dart: invalid indices and identities never reserve a slot
+16:15 +532: <sdk>/test/p8p_leases_test.dart: ready and writing pieces count until contiguous commit
+16:16 +533: <sdk>/test/p8p_leases_test.dart: expiry reserves its slot until actual transport stop
+16:16 +534: <sdk>/test/p8p_leases_test.dart: a cancel frame alone does not create free capacity
+16:16 +535: <sdk>/test/p8p_leases_test.dart: foreign generation objects cannot complete equal request IDs
+16:16 +536: <sdk>/test/p8p_leases_test.dart: hedging needs age, another source, a slot and repeat bytes
+16:16 +537: <sdk>/test/p8p_leases_test.dart: retry cannot refund reserved duplicate traffic
+16:16 +538: <sdk>/test/p8p_leases_test.dart: attempt count stays bounded even with a larger traffic budget
+16:16 +539: <sdk>/test/p8p_leases_test.dart: task deadline cancels active work and rejects late responses
+16:16 +540: <sdk>/test/p8p_leases_test.dart: verified resume prefix cannot be leased again
+16:16 +541: <sdk>/test/p8p_leases_test.dart: clock going backwards is rejected
+16:16 +542: <sdk>/test/p8p_leases_test.dart: random cancellation, arrival and write order preserve bounds
+16:16 +543: loading <sdk>/test/p8p_lifecycle_file_io_test.dart
+16:17 +543: <sdk>/test/p8p_lifecycle_file_io_test.dart: piece read holds an actual regular-file owner across retirement
+16:20 +544: <sdk>/test/p8p_lifecycle_file_io_test.dart: write has real persisted bytes and keeps its handle until return
+16:23 +545: <sdk>/test/p8p_lifecycle_file_io_test.dart: premature close is observed, never hidden by a helper close wait
+16:26 +546: <sdk>/test/p8p_lifecycle_file_io_test.dart: late transfer IO is counted while its real behavior stays visible
+16:26 +547: <sdk>/test/p8p_lifecycle_file_io_test.dart: unrelated native files are never delayed by an armed gate
+16:26 +548: <sdk>/test/p8p_lifecycle_file_io_test.dart: native open failure reaches the caller without a fabricated owner
+16:26 +549: loading <sdk>/test/p8p_lifecycle_trace_test.dart
+16:27 +549: <sdk>/test/p8p_lifecycle_trace_test.dart: lifecycle exports bounded closed fields without wire identity
+16:27 +550: <sdk>/test/p8p_lifecycle_trace_test.dart: invalid sizes and unbounded values do not enter lifecycle records
+16:27 +551: loading <sdk>/test/p8p_ordered_writer_test.dart
+16:28 +551: <sdk>/test/p8p_ordered_writer_test.dart: out of order sources produce one contiguous verified file
+16:29 +552: <sdk>/test/p8p_ordered_writer_test.dart: cancel waits for an ongoing write and discards later ready pieces
+16:29 +553: <sdk>/test/p8p_ordered_writer_test.dart: late old callbacks cannot enter a new writer for the same file
+16:30 +554: <sdk>/test/p8p_ordered_writer_test.dart: corrupt or partial bodies never become ready or touch the file
+16:30 +555: <sdk>/test/p8p_ordered_writer_test.dart: mismatched content hash is rejected before opening the file
+16:30 +556: <sdk>/test/p8p_ordered_writer_test.dart: unverified or partial resume cannot silently become a full prefix
+16:31 +557: <sdk>/test/p8p_ordered_writer_test.dart: task deadline during write clears ready payloads after that write
+16:31 +558: <sdk>/test/p8p_ordered_writer_test.dart: disk failure fences future arrivals and reports cleanup failure
+16:31 +559: loading <sdk>/test/p8p_receiver_test.dart
+16:32 +559: <sdk>/test/p8p_receiver_test.dart: P8P cancellation fails queued pieces without issuing replacement work
+16:32 +560: <sdk>/test/p8p_receiver_test.dart: receiver slow consumer adaptive=false bounds queue and verifies every payload
+16:33 +561: <sdk>/test/p8p_receiver_test.dart: receiver slow consumer adaptive=true bounds queue and verifies every payload
+16:34 +562: loading <sdk>/test/p8p_source_diversity_test.dart
+16:36 +562: <sdk>/test/p8p_source_diversity_test.dart: source-port experiment defaults off independently of peer race
+16:36 +563: <sdk>/test/p8p_source_diversity_test.dart: ICE credential digest matches the server fixed vector
+16:36 +564: <sdk>/test/p8p_source_diversity_test.dart: media credential overrides use the same scoped pair
+16:36 +565: <sdk>/test/p8p_source_diversity_test.dart: unknown capability and malformed counts retain original transport
+16:36 +566: <sdk>/test/p8p_source_diversity_test.dart: mixed media, invalid credentials and oversized input are unsupported
+16:36 +567: loading <sdk>/test/p8p_source_goodput_test.dart
+16:38 +567: <sdk>/test/p8p_source_goodput_test.dart: serial delivery over two queued requests retains aggregate link rate
+16:38 +568: <sdk>/test/p8p_source_goodput_test.dart: parallel completions at the same instant share their elapsed time
+16:38 +569: <sdk>/test/p8p_source_goodput_test.dart: idle gaps without physical requests do not lower source goodput
+16:38 +570: <sdk>/test/p8p_source_goodput_test.dart: unverified or cancelled work cannot produce a positive sample
+16:38 +571: <sdk>/test/p8p_source_goodput_test.dart: an idle source with stale samples starts a new measurement epoch
+16:38 +572: <sdk>/test/p8p_source_goodput_test.dart: old slow completions leave the bounded recent-goodput window
+16:38 +573: loading <sdk>/test/p8p_transfer_protocol_test.dart
+16:43 +573: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector hello
+16:43 +574: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector get
+16:43 +575: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector cancel
+16:43 +576: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector future_version
+16:43 +577: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector boolean_version
+16:43 +578: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector fractional_generation
+16:43 +579: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector zero_id
+16:43 +580: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector large_id
+16:43 +581: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector negative_index
+16:43 +582: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector index_outside_manifest
+16:43 +583: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector unknown_type
+16:43 +584: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector invalid_sha
+16:43 +585: <sdk>/test/p8p_transfer_protocol_test.dart: shared control vector not_an_object
+16:43 +586: <sdk>/test/p8p_transfer_protocol_test.dart: shared frame vector body
+16:43 +587: <sdk>/test/p8p_transfer_protocol_test.dart: shared frame vector bad_magic
+16:43 +588: <sdk>/test/p8p_transfer_protocol_test.dart: shared frame vector zero_id
+16:43 +589: <sdk>/test/p8p_transfer_protocol_test.dart: shared frame vector offset_outside_piece
+16:43 +590: <sdk>/test/p8p_transfer_protocol_test.dart: shared frame vector empty_body
+16:43 +591: <sdk>/test/p8p_transfer_protocol_test.dart: optional transfer capability has strict independent bounds
+16:43 +592: loading <sdk>/test/p8p_transfer_receiver_test.dart
+16:46 +592: <sdk>/test/p8p_transfer_receiver_test.dart: paced source opens the second slot only at the last 128 KiB
+16:46 +593: <sdk>/test/p8p_transfer_receiver_test.dart: hello and native enqueue traces do not claim payload delivery
+16:47 +594: <sdk>/test/p8p_transfer_receiver_test.dart: enqueue failure is not logged as sent and retains physical ownership
+16:47 +595: <sdk>/test/p8p_transfer_receiver_test.dart: throwing lifecycle observer preserves requests and verified receipts
+16:47 +596: <sdk>/test/p8p_transfer_receiver_test.dart: framed out of order pieces use the existing verified prefix writer
+16:48 +597: <sdk>/test/p8p_transfer_receiver_test.dart: cancel frees buffers but keeps reservation until ordered ack
+16:48 +598: <sdk>/test/p8p_transfer_receiver_test.dart: old generation and completed request frames cannot allocate
+16:48 +599: <sdk>/test/p8p_transfer_receiver_test.dart: unowned request and malformed size cannot allocate beyond budget
+16:48 +600: <sdk>/test/p8p_transfer_receiver_test.dart: wrong binary offset closes the source and never writes a piece
+16:48 +601: <sdk>/test/p8p_transfer_receiver_test.dart: checksum failure cannot become ready or persisted
+16:48 +602: <sdk>/test/p8p_transfer_receiver_test.dart: lease expiry requests cancellation before accepting more data
+16:48 +603: <sdk>/test/p8p_transfer_receiver_test.dart: failed transport cleanup retains capacity instead of admitting work
+16:48 +604: <sdk>/test/p8p_transfer_receiver_test.dart: source failure preserves another source ready piece and writer
+16:49 +605: loading <sdk>/test/p8p_transfer_sender_test.dart
+16:51 +605: <sdk>/test/p8p_transfer_sender_test.dart: paced phone requires capacity support before body: false
+16:51 +606: <sdk>/test/p8p_transfer_sender_test.dart: paced phone requires capacity support before body: true
+16:51 +607: <sdk>/test/p8p_transfer_sender_test.dart: two queued leases preserve identities offsets and the full SHA
+16:52 +608: <sdk>/test/p8p_transfer_sender_test.dart: close waits for a physical read and never queues its late payload
+16:52 +609: <sdk>/test/p8p_transfer_sender_test.dart: active cancel is acknowledged only after the read owner ends
+16:52 +610: <sdk>/test/p8p_transfer_sender_test.dart: cancel during a pacing send admits no late body before acknowledgement
+16:52 +611: <sdk>/test/p8p_transfer_sender_test.dart: queued cancellation has no file read and no payload owner
+16:53 +612: <sdk>/test/p8p_transfer_sender_test.dart: request identity reuse stops the source while joining its read
+16:53 +613: <sdk>/test/p8p_transfer_sender_test.dart: sender integrates with actual SDK leases writer and full file verification
+16:54 +614: loading <sdk>/test/p8p_window_test.dart
+16:56 +614: <sdk>/test/p8p_window_test.dart: P8P diagnostics preserve closed names and bounded window metrics
+16:56 +615: <sdk>/test/p8p_window_test.dart: P8P shared request vector legacy
+16:56 +616: <sdk>/test/p8p_window_test.dart: P8P shared request vector disabled
+16:56 +617: <sdk>/test/p8p_window_test.dart: P8P shared request vector unknown-version
+16:56 +618: <sdk>/test/p8p_window_test.dart: P8P shared request vector boolean-version
+16:56 +619: <sdk>/test/p8p_window_test.dart: P8P shared request vector float-version
+16:56 +620: <sdk>/test/p8p_window_test.dart: P8P shared request vector string-version
+16:56 +621: <sdk>/test/p8p_window_test.dart: P8P shared request vector non-object
+16:56 +622: <sdk>/test/p8p_window_test.dart: P8P shared request vector window-one
+16:56 +623: <sdk>/test/p8p_window_test.dart: P8P shared request vector window-two
+16:56 +624: <sdk>/test/p8p_window_test.dart: P8P shared request vector window-four
+16:56 +625: <sdk>/test/p8p_window_test.dart: P8P shared request vector zero
+16:56 +626: <sdk>/test/p8p_window_test.dart: P8P shared request vector negative
+16:56 +627: <sdk>/test/p8p_window_test.dart: P8P shared request vector too-large
+16:56 +628: <sdk>/test/p8p_window_test.dart: P8P shared request vector missing
+16:56 +629: <sdk>/test/p8p_window_test.dart: P8P shared request vector boolean
+16:56 +630: <sdk>/test/p8p_window_test.dart: P8P shared request vector float
+16:56 +631: <sdk>/test/p8p_window_test.dart: P8P shared request vector string
+16:56 +632: <sdk>/test/p8p_window_test.dart: P8P shared capability vector absent
+16:56 +633: <sdk>/test/p8p_window_test.dart: P8P shared capability vector valid
+16:57 +634: <sdk>/test/p8p_window_test.dart: P8P shared capability vector future
+16:57 +635: <sdk>/test/p8p_window_test.dart: P8P shared capability vector boolean
+16:57 +636: <sdk>/test/p8p_window_test.dart: P8P shared capability vector oversized
+16:57 +637: <sdk>/test/p8p_window_test.dart: P8P shared capability vector different-limit
+16:57 +638: <sdk>/test/p8p_window_test.dart: P8P shared capability vector missing-feature
+16:57 +639: <sdk>/test/p8p_window_test.dart: P8P grows only after sustained network pressure and keeps a hard bound
+16:57 +640: <sdk>/test/p8p_window_test.dart: P8P bounds ready buffers when the actual consumer is slow
+16:57 +641: <sdk>/test/p8p_window_test.dart: P8P ignores timer noise and isolated pressure spikes
+16:57 +642: <sdk>/test/p8p_window_test.dart: P8P rejects impossible samples before changing policy
+16:57 +643: loading <sdk>/test/p8p_writer_pipeline_test.dart
+16:58 +643: <sdk>/test/p8p_writer_pipeline_test.dart: writing prefix permits bounded network prefetch
+17:00 +644: <sdk>/test/p8p_writer_pipeline_test.dart: blocked write does not postpone network expiry or physical stop
+17:01 +645: <sdk>/test/p8p_writer_pipeline_test.dart: cancel discards prefetched buffers and awaits the physical writer
+17:01 +646: <sdk>/test/p8p_writer_pipeline_test.dart: write failure remains observable after bounded prefetch
+17:02 +647: loading <sdk>/test/receive_buffer_test.dart
+17:03 +647: <sdk>/test/receive_buffer_test.dart: large lab target uses its own native call and trusts the measured size
+17:03 +648: <sdk>/test/receive_buffer_test.dart: reads only the selected ICE base after batch tuning
+17:03 +649: <sdk>/test/receive_buffer_test.dart: reports unknown without a selected and previously advertised base
+17:03 +650: <sdk>/test/receive_buffer_test.dart: closing during selected pair stats fences native read and event
+17:03 +651: <sdk>/test/receive_buffer_test.dart: reports actual minimum buffer with only bounded numeric socket facts
+17:03 +652: <sdk>/test/receive_buffer_test.dart: invalid or absent native measurements stay unknown in diagnostics
+17:03 +653: <sdk>/test/receive_buffer_test.dart: retirement from the legacy observer fences the numeric observation
+17:03 +654: <sdk>/test/receive_buffer_test.dart: only numeric, unicast host UDP candidates are eligible
+17:03 +655: <sdk>/test/receive_buffer_test.dart: batches at most eight bindings, deduplicates an identical binding, and exposes no SDP
+17:03 +656: <sdk>/test/receive_buffer_test.dart: same-port interfaces leave room for other ports within two batches
+17:04 +657: <sdk>/test/receive_buffer_test.dart: equivalent IPv6 addresses share one tuning reservation
+17:04 +658: <sdk>/test/receive_buffer_test.dart: retirement fences a retained same-port interface
+17:04 +659: <sdk>/test/receive_buffer_test.dart: selected IPv6 base matches an equivalent advertised address
+17:04 +660: <sdk>/test/receive_buffer_test.dart: a candidate arriving while a batch is pending gets only one remaining batch
+17:04 +661: <sdk>/test/receive_buffer_test.dart: retirement fences a delayed begin and old candidates cannot tune a new owner
+17:04 +662: <sdk>/test/receive_buffer_test.dart: missing plugin, rejected native capability and host diagnostics cannot fail close
+17:04 +663: <sdk>/test/receive_buffer_test.dart: stalled native replies have a fixed bound and late replies emit no result
+17:04 +664: <sdk>/test/receive_buffer_test.dart: an unresponsive tuning call reports a bounded optional failure while the owner stays live
+17:04 +665: loading <sdk>/test/sdk_cache_sharing_test.dart
+17:05 +665: <sdk>/test/sdk_cache_sharing_test.dart: public restore delegates a hosted authorized snapshot without downloading
+17:05 +666: <sdk>/test/sdk_cache_sharing_test.dart: external COS and explicit opt-out never invoke cache sharing
+17:05 +667: <sdk>/test/sdk_cache_sharing_test.dart: a restore cannot compete with the active receive owner
+17:05 +668: <sdk>/test/sdk_cache_sharing_test.dart: disposed SDK refuses restoring a retained file
+17:05 +669: <sdk>/test/sdk_cache_sharing_test.dart: explicit stop forgets the artifact and requires a new opt-in
+17:05 +670: loading <sdk>/test/sdk_contract_test.dart
+17:07 +670: <sdk>/test/sdk_contract_test.dart: SDK status version matches source package metadata
+17:07 +671: <sdk>/test/sdk_contract_test.dart: ordinary peer race configuration is bounded before engine work
+17:07 +672: <sdk>/test/sdk_contract_test.dart: sharing waits for a positively resumed lifecycle state
+17:07 +673: <sdk>/test/sdk_contract_test.dart: invalid applications and insecure requests fail before transfer
+17:07 +674: <sdk>/test/sdk_contract_test.dart: task resolves only after exact file size and SHA are verified
+17:07 +675: <sdk>/test/sdk_contract_test.dart: a transport returning corrupt bytes never produces a successful receipt
+17:07 +676: <sdk>/test/sdk_contract_test.dart: truncated files and an over-optimistic progress callback are rejected
+17:07 +677: <sdk>/test/sdk_contract_test.dart: cancellation before scheduled start performs no engine or network work
+17:07 +678: <sdk>/test/sdk_contract_test.dart: active tenant is exclusive even across SDK instances; other tenants proceed
+17:07 +679: <sdk>/test/sdk_contract_test.dart: dispose cancels a running transfer, awaits cleanup, and is idempotent
+17:07 +680: <sdk>/test/sdk_contract_test.dart: transport errors expose no signed URL or raw exception text
+17:07 +681: <sdk>/test/sdk_contract_test.dart: standalone SDK uses actual HTTPS engine for a business-selected CDN URL
+17:07 +682: <sdk>/test/sdk_contract_test.dart: sharing is opt-in and does not follow a metered or unknown network
+17:07 +683: <sdk>/test/sdk_contract_test.dart: installation revalidation rejects a file changed after successful download
+17:07 +684: <sdk>/test/sdk_contract_test.dart: missing verification file returns a stable storage error
+17:07 +685: <sdk>/test/sdk_contract_test.dart: hosted service URLs cannot cross the configured application boundary
+17:07 +686: loading <sdk>/test/sdk_external_https_test.dart
+17:09 +686: <sdk>/test/sdk_external_https_test.dart: COS URL alone completes while hosted metadata is unavailable
+17:09 +687: <sdk>/test/sdk_external_https_test.dart: P8P opt-in never makes external COS depend on hosted health
+17:09 +688: <sdk>/test/sdk_external_https_test.dart: LifeRing COS response accepts absent size/hash and stale protocol
+17:09 +689: <sdk>/test/sdk_external_https_test.dart: provided SHA remains enforced for external downloads
+17:09 +690: <sdk>/test/sdk_external_https_test.dart: known size without SHA is a size-only receipt
+17:09 +691: <sdk>/test/sdk_external_https_test.dart: SHA without known size is supported for an external source
+17:09 +692: <sdk>/test/sdk_external_https_test.dart: wrong supplied SHA cannot yield download success
+17:09 +693: <sdk>/test/sdk_external_https_test.dart: wrong supplied size cannot yield download success
+17:09 +694: <sdk>/test/sdk_external_https_test.dart: chunked unknown-length body reports real bytes and final actual total
+17:09 +695: <sdk>/test/sdk_external_https_test.dart: truncated HTTP body fails after bounded recovery attempts
+17:10 +696: <sdk>/test/sdk_external_https_test.dart: cancelled COS transfer resumes with source-scoped strong ETag
+17:10 +697: <sdk>/test/sdk_external_https_test.dart: unknown identity without ETag restarts safely after cancellation
+17:10 +698: <sdk>/test/sdk_external_https_test.dart: server ignoring Range replaces the partial instead of appending
+17:10 +699: <sdk>/test/sdk_external_https_test.dart: wrong Content-Range cannot splice a resumed file
+17:10 +700: <sdk>/test/sdk_external_https_test.dart: changed ETag on 206 cannot splice a resumed file
+17:10 +701: <sdk>/test/sdk_external_https_test.dart: HTTPS redirects stay on the direct route with clean headers
+17:10 +702: <sdk>/test/sdk_external_https_test.dart: HTTP downgrade redirect is rejected before destination request
+17:10 +703: <sdk>/test/sdk_external_https_test.dart: redirect loops have a bounded request count
+17:10 +704: <sdk>/test/sdk_external_https_test.dart: expired COS URL refreshes through business callback without health
+17:10 +705: <sdk>/test/sdk_external_https_test.dart: refresh callback cannot change expected file identity
+17:10 +706: <sdk>/test/sdk_external_https_test.dart: stale hosted backup never becomes a COS health dependency
+17:10 +707: <sdk>/test/sdk_external_https_test.dart: business-provided external backup works without hosted service
+17:10 +708: <sdk>/test/sdk_external_https_test.dart: hosted sources still require complete metadata before transfer
+17:10 +709: <sdk>/test/sdk_external_https_test.dart: host boundary uses exact domain instead of substring matching
+17:10 +710: <sdk>/test/sdk_external_https_test.dart: LifeRing adapter keeps actual APK build separate from business code
+17:10 +711: <sdk>/test/sdk_external_https_test.dart: external receipt revalidation detects later file mutation
+17:10 +712: <sdk>/test/sdk_external_https_test.dart: invalid supplied metadata remains an explicit input error
+17:11 +713: loading <sdk>/test/sdk_installation_events_test.dart
+17:12 +713: <sdk>/test/sdk_installation_events_test.dart: host installation events retain actual build reconciliation
+17:12 +714: <sdk>/test/sdk_installation_events_test.dart: COS install never depends on hosted events even with empty metadata
+17:12 +715: <sdk>/test/sdk_installation_events_test.dart: unavailable installation telemetry never blocks the host installer
+17:12 +716: loading <sdk>/test/sdk_release_test.dart
+17:13 +716: <sdk>/test/sdk_release_test.dart: discovers alpha without a LifeRing-specific URL or host credentials
+17:14 +717: <sdk>/test/sdk_release_test.dart: discovers beta without a LifeRing-specific URL or host credentials
+17:14 +718: <sdk>/test/sdk_release_test.dart: rejects cross application before making a download task
+17:14 +719: <sdk>/test/sdk_release_test.dart: rejects missing SHA before making a download task
+17:14 +720: <sdk>/test/sdk_release_test.dart: rejects fractional size before making a download task
+17:14 +721: <sdk>/test/sdk_release_test.dart: rejects string size before making a download task
+17:14 +722: <sdk>/test/sdk_release_test.dart: rejects oversized artifact before making a download task
+17:14 +723: <sdk>/test/sdk_release_test.dart: rejects bad version before making a download task
+17:14 +724: <sdk>/test/sdk_release_test.dart: rejects inactive status before making a download task
+17:14 +725: <sdk>/test/sdk_release_test.dart: rejects unsupported Android major before making a download task
+17:14 +726: <sdk>/test/sdk_release_test.dart: rejects build mismatch before making a download task
+17:14 +727: <sdk>/test/sdk_release_test.dart: rejects ETag header injection before making a download task
+17:14 +728: <sdk>/test/sdk_release_test.dart: rejects cross-app primary and canonical before making a download task
+17:14 +729: <sdk>/test/sdk_release_test.dart: rejects cross-app backup before making a download task
+17:14 +730: <sdk>/test/sdk_release_test.dart: rejects HTTP backup before making a download task
+17:14 +731: <sdk>/test/sdk_release_test.dart: rejects URL credentials before making a download task
+17:14 +732: <sdk>/test/sdk_release_test.dart: rejects wrong port before making a download task
+17:14 +733: <sdk>/test/sdk_release_test.dart: rejects fragment before making a download task
+17:14 +734: <sdk>/test/sdk_release_test.dart: legacy omitted build stays absent and stable artifact ID follows SHA
+17:14 +735: <sdk>/test/sdk_release_test.dart: no cached metadata is used after a lookup failure
+17:14 +736: <sdk>/test/sdk_release_test.dart: HTTP 302 has a stable code and never follows a redirect
+17:14 +737: <sdk>/test/sdk_release_test.dart: HTTP 429 has a stable code and never follows a redirect
+17:14 +738: <sdk>/test/sdk_release_test.dart: HTTP 503 has a stable code and never follows a redirect
+17:14 +739: <sdk>/test/sdk_release_test.dart: metadata response has a strict body limit
+17:14 +740: <sdk>/test/sdk_release_test.dart: dispose cancels an in-flight metadata lookup
+17:14 +741: <sdk>/test/sdk_release_test.dart: one-call download uses one exact metadata snapshot and verifies all bytes
+17:14 +742: <sdk>/test/sdk_release_test.dart: disposing during a business lookup fences its late response
+17:14 +743: <sdk>/test/sdk_release_test.dart: business resolver exceptions cannot expose a signed URL
+17:14 +744: loading <sdk>/test/sdk_transfer_statistics_test.dart
+17:16 +744: <sdk>/test/sdk_transfer_statistics_test.dart: wire traffic and unique verified coverage have distinct meanings
+17:16 +745: <sdk>/test/sdk_transfer_statistics_test.dart: connection history is bounded and signals incomplete counters
+17:16 +746: <sdk>/test/sdk_transfer_statistics_test.dart: connected is not receiving; rolling rates decay when traffic stalls
+17:16 +747: <sdk>/test/sdk_transfer_statistics_test.dart: resumed bytes are not network rate; unknown totals have no ETA
+17:16 +748: <sdk>/test/sdk_transfer_statistics_test.dart: verifying has no active download rate or ETA
+17:16 +749: <sdk>/test/sdk_transfer_statistics_test.dart: completed has no active download rate or ETA
+17:16 +750: <sdk>/test/sdk_transfer_statistics_test.dart: cancelled has no active download rate or ETA
+17:16 +751: <sdk>/test/sdk_transfer_statistics_test.dart: failed has no active download rate or ETA
+17:16 +752: <sdk>/test/sdk_transfer_statistics_test.dart: snapshot is immutable and drops unsafe node aliases
+17:16 +753: <sdk>/test/sdk_transfer_statistics_test.dart: task-local stream closes and cannot leak into the next task cancelled=false
+17:16 +754: <sdk>/test/sdk_transfer_statistics_test.dart: task-local stream closes and cannot leak into the next task cancelled=true
+17:16 +755: <sdk>/test/sdk_transfer_statistics_test.dart: observation failure never changes a valid download result
+17:16 +756: loading <sdk>/test/sdk_verified_piece_test.dart
+17:17 +756: <sdk>/test/sdk_verified_piece_test.dart: receiver to writer hashes once and final file still gets full SHA
+17:17 +757: <sdk>/test/sdk_verified_piece_test.dart: caller mutation cannot alter verified owned bytes
+17:17 +758: <sdk>/test/sdk_verified_piece_test.dart: typed list buffer and byte-data mutation paths stay read only
+17:17 +759: <sdk>/test/sdk_verified_piece_test.dart: untrusted append snapshots bytes before asynchronous file work
+17:17 +760: <sdk>/test/sdk_verified_piece_test.dart: payload from another store is independently verified
+17:17 +761: <sdk>/test/sdk_verified_piece_test.dart: changed manifest hashes cannot reuse an old receipt
+17:17 +762: <sdk>/test/sdk_verified_piece_test.dart: disk changes are found by the retained whole-file verification
+17:17 +763: <sdk>/test/sdk_verified_piece_test.dart: corrupt and truncated untrusted pieces are never written
+17:17 +764: loading <sdk>/test/sharing_resources_test.dart
+17:19 +764: <sdk>/test/sharing_resources_test.dart: observations require consent and foreground and pause synchronously
+17:19 +765: <sdk>/test/sharing_resources_test.dart: battery and temperature recover with bounded hysteresis
+17:19 +766: <sdk>/test/sharing_resources_test.dart: power saver unhealthy battery and system thermal state stop admission
+17:19 +767: <sdk>/test/sharing_resources_test.dart: cellular metered and unknown events never grant sharing
+17:19 +768: <sdk>/test/sharing_resources_test.dart: late read cannot overwrite a newer power saver event
+17:19 +769: <sdk>/test/sharing_resources_test.dart: late Wi-Fi read cannot overwrite a newer cellular event
+17:19 +770: <sdk>/test/sharing_resources_test.dart: rapid pause and resume do not revive an older generation
+17:19 +771: <sdk>/test/sharing_resources_test.dart: closed owner releases subscriptions and performs no background poll
+17:19 +772: <sdk>/test/sharing_resources_test.dart: malformed or missing facts never become an upload grant
+17:19 +773: loading <sdk>/test/shared_windows_sdk_test.dart
+17:21 +773: <sdk>/test/shared_windows_sdk_test.dart: Android capabilities remain native sharing and P2P; Windows receives only
+17:21 +774: <sdk>/test/shared_windows_sdk_test.dart: Windows network reads never call Android channels or advertise Wi-Fi
+17:21 +775: <sdk>/test/shared_windows_sdk_test.dart: Windows hosted EXE carries its generic build without Android identity
+17:21 +776: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build null
+17:21 +777: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build 0
+17:21 +778: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build -1
+17:21 +779: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build 232
+17:21 +780: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build true
+17:21 +781: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build 2.5
+17:21 +782: <sdk>/test/shared_windows_sdk_test.dart: rejects invalid advertised Windows build 2147483648
+17:21 +783: <sdk>/test/shared_windows_sdk_test.dart: wrong artifact and Android identities cannot be spliced into Windows
+17:21 +784: <sdk>/test/shared_windows_sdk_test.dart: legacy Android build parser remains independent of generic fields
+17:21 +785: <sdk>/test/shared_windows_sdk_test.dart: conflicting generic and legacy requested identities are rejected
+17:21 +786: <sdk>/test/shared_windows_sdk_test.dart: Windows default engine reports receiving capability but cannot share
+17:21 +787: <sdk>/test/shared_windows_sdk_test.dart: Windows external EXE completes with real file SHA and no hosted dependency
+17:22 +788: loading <sdk>/test/windows_receive_protocol_test.dart
+17:24 +788: <sdk>/test/windows_receive_protocol_test.dart: Windows framed receive verifies full SHA on AppUpgradeP2PNetwork.unknown without uploading
+17:25 +789: <sdk>/test/windows_receive_protocol_test.dart: Windows framed receive verifies full SHA on AppUpgradeP2PNetwork.wifiMetered without uploading
+17:26 +790: <sdk>/test/windows_receive_protocol_test.dart: Windows build mismatch makes no session or peer
+17:26 +791: <sdk>/test/windows_receive_protocol_test.dart: Windows corrupt first piece never becomes verified bytes
+17:26 +792: <sdk>/test/windows_receive_protocol_test.dart: Windows cancel releases peers and keeps only the verified prefix
+17:27 +793: loading <sdk>/test/sdk_cancel_idempotence_test.dart
+17:28 +793: <sdk>/test/sdk_cancel_idempotence_test.dart: cancel emits once while cleanup is pending; observer=false
+17:28 +794: <sdk>/test/sdk_cancel_idempotence_test.dart: cancel emits once while cleanup is pending; observer=true
+17:28 +795: All tests passed!

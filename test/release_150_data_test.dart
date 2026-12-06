@@ -97,7 +97,7 @@ void main() {
     },
   );
   test(
-    'NetEase details use exact song, genuine artists, album and explicit lyric credits',
+    'NetEase details use the exact song, artists, album and official credits',
     () async {
       final requests = <String>[];
       final repo = SongMenuDetailsRepository(
@@ -122,20 +122,24 @@ void main() {
                   ],
                 }
               : {
-                  'lrc': {
-                    'lyric':
-                        '[00:00.100]作词：真实作词者\n[00:01]作曲：真实作曲者\n[00:02]歌手在唱歌',
-                  },
+                  'data': [
+                    {
+                      'type': 100,
+                      'title': '创作者：真实作词者、真实作曲者',
+                      'jumpUrl':
+                          'orpheus://rnpage?component=rn-creatorlist&songId=9001',
+                    },
+                  ],
                 };
         },
         kugou: (_, _) async => throw StateError('wrong platform'),
       );
       final data = await repo.load(song148(1));
-      expect(requests, ['/song/detail', '/lyric']);
+      expect(requests, ['/song/detail', '/song/other/message']);
       expect(data.artists.single.id, '8');
       expect(data.albumId, '9');
-      expect(data.creators.map((p) => p.role), ['作词', '作曲']);
-      expect(data.creators.map((p) => p.name), ['真实作词者', '真实作曲者']);
+      expect(data.creators.single.name, '真实作词者、真实作曲者');
+      expect(data.creators.single.officialCreatorSongId, '9001');
     },
   );
   test(
@@ -143,7 +147,7 @@ void main() {
     () async {
       final repo = SongMenuDetailsRepository(
         netease: (path, _) async {
-          if (path == '/lyric') throw StateError('offline');
+          if (path == '/song/other/message') throw StateError('offline');
           return {
             'songs': [
               {
@@ -228,7 +232,13 @@ void main() {
           if (path == '/audio') {
             return {
               'data': [
-                {'hash': 'HASH', 'album_id': 42},
+                {
+                  'hash': 'HASH',
+                  'album_id': 42,
+                  'authors': [
+                    {'author_id': 13, 'author_name': '歌手'},
+                  ],
+                },
               ],
             };
           }

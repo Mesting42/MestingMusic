@@ -42,6 +42,7 @@ void main() {
           // Expected values were recovered independently from official call
           // sites, rather than derived from the product constant under test.
           expect(jsonDecode(body['ab_param'] as String), {
+            'listen_stats_page_style': 0,
             'enable_new_music_wall': 1,
             'enable_fav_artists': false,
             'enable_fav_playables': false,

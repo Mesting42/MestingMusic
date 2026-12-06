@@ -1,9 +1,63 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/core/cache/browse_response_cache.dart';
 import 'package:mesting_music/core/cache/cached_browse_loader.dart';
+
+class _ObservedSnapshotDirectory implements Directory {
+  const _ObservedSnapshotDirectory(this.directory, this.beforeRead);
+
+  final Directory directory;
+  final Future<void> Function() beforeRead;
+
+  @override
+  String get path => directory.path;
+
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      directory.create(recursive: recursive);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => directory
+      .list(recursive: recursive, followLinks: followLinks)
+      .map(
+        (entity) =>
+            entity is File ? _ObservedSnapshotFile(entity, beforeRead) : entity,
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ObservedSnapshotFile implements File {
+  const _ObservedSnapshotFile(this.file, this.beforeRead);
+
+  final File file;
+  final Future<void> Function() beforeRead;
+
+  @override
+  String get path => file.path;
+
+  @override
+  Uri get uri => file.uri;
+
+  @override
+  Future<FileStat> stat() => file.stat();
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    await beforeRead();
+    return file.readAsBytes();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late Directory directory;
@@ -113,6 +167,54 @@ void main() {
       );
     },
   );
+  test('concurrent cold cache reads share one disk read', () async {
+    final watch = BrowseCacheWatch(() {});
+    addTearDown(watch.dispose);
+    final payload = <String, dynamic>{
+      'items': List.generate(2400, (index) => '歌曲与封面记录 $index'),
+    };
+    await watch.run(() => read(cache(), () async => payload));
+
+    final snapshots = Directory(
+      '${directory.path}/${BrowseResponseCache.directoryName}',
+    );
+    final firstRead = Completer<void>();
+    final resumeReads = Completer<void>();
+    var diskReads = 0;
+    final observed = _ObservedSnapshotDirectory(snapshots, () {
+      diskReads++;
+      if (!firstRead.isCompleted) firstRead.complete();
+      return resumeReads.future;
+    });
+
+    final restored = await IOOverrides.runZoned(() async {
+      final reopened = cache();
+      await reopened.initialize();
+      final requests = List.generate(
+        6,
+        (_) => BrowseResponseCache.restoreOnly(
+          () => watch.run(
+            () => read(
+              reopened,
+              () async => throw StateError('expected disk snapshot'),
+            ),
+          ),
+        ),
+      );
+      await firstRead.future;
+      // All six calls can reach the pending restore before the disk is read.
+      await Future<void>.delayed(Duration.zero);
+      resumeReads.complete();
+      return Future.wait(requests);
+    }, createDirectory: (_) => observed);
+
+    expect(diskReads, 1);
+    for (final result in restored) {
+      expect(result, payload);
+    }
+    (restored.first['items'] as List).clear();
+    expect(restored.last, payload);
+  });
   test(
     'failed refresh keeps disk data and ordinary live calls bypass snapshots',
     () async {

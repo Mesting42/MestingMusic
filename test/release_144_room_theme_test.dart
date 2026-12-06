@@ -11,12 +11,12 @@ import 'package:mesting_music/features/music_platform/netease/messages/netease_m
 import 'package:mesting_music/features/music_platform/netease/together/netease_together_controller.dart';
 import 'package:mesting_music/features/music_platform/netease/together/netease_together_panel.dart';
 import 'package:mesting_music/features/music_platform/netease/together/together_room_members.dart';
+import 'package:mesting_music/features/auth/presentation/entry_glass.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_account_page.dart';
 import 'package:mesting_music/features/themes/beta_appearance.dart';
 import 'package:mesting_music/features/themes/music_application_theme.dart';
 import 'package:mesting_music/features/themes/music_theme_tokens.dart';
 import 'package:mesting_music/shared/models/track.dart';
-import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
 
 import 'support/personal_profile_fixture.dart';
 import 'support/release_144_qa.dart';
@@ -165,10 +165,14 @@ void main() {
         final second = tester.getRect(
           find.byKey(const ValueKey('together-room-peer-avatar')),
         );
-        expect(first.overlaps(second), isTrue);
+        expect(first.right, lessThan(second.left));
         expect(first.top, second.top);
-        final names = tester.widget<Text>(find.text('合成测试账号 · 合成好友'));
-        expect(names.style!.color, scheme.onSurface);
+        for (final name in ['合成测试账号', '合成好友']) {
+          expect(
+            tester.widget<Text>(find.text(name)).style!.color,
+            scheme.onSurface,
+          );
+        }
         expect(tester.takeException(), isNull);
         await capture144UI(
           tester,
@@ -179,6 +183,7 @@ void main() {
         room.show(paired: false);
         await tester.pump();
         expect(find.text('邀请好友'), findsOneWidget);
+        expect(find.text('等待朋友加入'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('together-room-peer-avatar')),
           findsNothing,
@@ -254,9 +259,29 @@ void main() {
       size: const Size(320, 700),
       scale: 1.5,
     );
-    expect(find.text('合成测试账号 · 合成好友'), findsOneWidget);
+    expect(find.text('合成测试账号'), findsOneWidget);
+    expect(find.text('合成好友'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture144UI(tester, 'together-light-large-text');
+  });
+
+  testWidgets('waiting room can shorten the queue share label to one line', (
+    tester,
+  ) async {
+    final room = _Room()..show(paired: false);
+    final data = await fixture(tester, room);
+    await mount(
+      tester,
+      data,
+      const NeteaseTogetherPanel(),
+      size: const Size(320, 700),
+      scale: 1.5,
+    );
+    expect(find.text('复制邀请链接'), findsOneWidget);
+    final share = find.text('共享待播列表');
+    expect(share, findsOneWidget);
+    expect(tester.widget<Text>(share).maxLines, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -272,12 +297,12 @@ void main() {
           neteaseMethod: NeteaseLoginMethod.sms,
         ),
       );
-      final refresh = find.widgetWithText(BetaGlassButton, '刷新网易云登录状态');
-      final logout = find.widgetWithText(BetaGlassButton, '退出登录');
+      final refresh = find.widgetWithText(EntryChoiceTile, '刷新网易云登录状态');
+      final logout = find.widgetWithText(EntryChoiceTile, '退出登录');
       expect(refresh, findsOneWidget);
       expect(
         tester.getTopLeft(logout).dy - tester.getBottomLeft(refresh).dy,
-        greaterThanOrEqualTo(16),
+        greaterThanOrEqualTo(8),
       );
       expect(tester.takeException(), isNull);
       await capture144UI(tester, 'account-light-spacing');

@@ -1,3 +1,5 @@
+import '../../../shared/widgets/route_settled_content.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import '../../music_platform/presentation/platform_collection_play.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import '../../../shared/widgets/music_list_footer.dart';
@@ -18,6 +20,8 @@ import '../../music_platform/presentation/platform_search_landing.dart'
     show PlatformExploreSongsPage;
 import '../../themes/music_theme_tokens.dart';
 import 'editorial_widgets.dart';
+import 'discovery_catalogue.dart';
+import 'discovery_playlist_showcase.dart';
 import '../../themes/music_typography.dart';
 
 /// Home deliberately consumes music catalogues, not the mixed advertising,
@@ -55,6 +59,28 @@ void _openCollection(BuildContext context, PlatformExploreItem item) =>
       ),
     );
 
+/// Discover and the standalone catalogue use the same real collection routes.
+DiscoveryCatalogueBatch discoveryExploreBatch(
+  BuildContext context,
+  PlatformExploreKind kind,
+  List<PlatformExploreItem> items,
+) => DiscoveryCatalogueBatch([
+  for (final item in items.where(isMusicHomeCatalogueItem))
+    DiscoveryPlaylistCard(
+      id: item.id,
+      title: item.title,
+      cover: item.cover,
+      subtitle: item.subtitle,
+      playCount: item.playCount,
+      playAction:
+          kind == PlatformExploreKind.playlist ||
+              kind == PlatformExploreKind.rank
+          ? PlatformCollectionPlayButton(item: item)
+          : null,
+      open: () => _openCollection(context, item),
+    ),
+], more: kind == PlatformExploreKind.playlist && items.length >= 20);
+
 /// Each lazy shelf owns its subscription/error state. A failed album request
 /// cannot replace working recommendations or eagerly load the whole catalogue.
 class MusicHomeCatalogueShelf extends ConsumerWidget {
@@ -63,8 +89,12 @@ class MusicHomeCatalogueShelf extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final value = ref.watch(platformExploreProvider(kind));
+    final provider = platformExploreProvider(kind);
+    final hasData = ref.exists(provider) && ref.read(provider).hasValue;
     final title = musicHomeCatalogueTitle(kind);
+    final skeleton = kind == PlatformExploreKind.scene
+        ? const _SceneSkeleton()
+        : const MusicSkeletonCovers();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -72,82 +102,96 @@ class MusicHomeCatalogueShelf extends ConsumerWidget {
           title,
           onTap: () => openMusicHomeCatalogue(context, kind),
         ),
-        RetainedPlatformSnapshot(
-          cacheKey: 'home-catalogue-${kind.name}',
-          value: value,
-          artwork: (items) => items.map((item) => item.cover),
-          loading: () => MusicSkeletonLoading(
-            label: title,
-            child: kind == PlatformExploreKind.scene
-                ? const _SceneSkeleton()
-                : const MusicSkeletonCovers(),
-            onRetry: () => ref.invalidate(platformExploreProvider(kind)),
-          ),
-          error: (_, _) => EditorialEmpty(
-            '$title暂时无法加载',
-            onRetry: () => ref.invalidate(platformExploreProvider(kind)),
-          ),
-          data: (all) {
-            final items = all.where(isMusicHomeCatalogueItem).take(12).toList();
-            if (items.isEmpty) {
-              return EditorialEmpty(
-                '暂无$title',
+        RouteSettledContent(
+          showImmediately: hasData,
+          placeholder: skeleton,
+          builder: (context) => Consumer(
+            builder: (context, ref, _) => RetainedPlatformSnapshot(
+              cacheKey: 'home-catalogue-${kind.name}',
+              sweepOnLoad: true,
+              value: ref.watch(provider),
+              artwork: (items) => items.map((item) => item.cover),
+              loading: () => MusicSkeletonLoading(
+                label: title,
+                child: skeleton,
                 onRetry: () => ref.invalidate(platformExploreProvider(kind)),
-              );
-            }
-            if (kind == PlatformExploreKind.scene) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+              ),
+              error: (_, _) => EditorialEmpty(
+                '$title暂时无法加载',
+                onRetry: () => ref.invalidate(platformExploreProvider(kind)),
+              ),
+              data: (all) {
+                final items = all
+                    .where(isMusicHomeCatalogueItem)
+                    .take(12)
+                    .toList();
+                if (items.isEmpty) {
+                  return EditorialEmpty(
+                    '暂无$title',
+                    onRetry: () =>
+                        ref.invalidate(platformExploreProvider(kind)),
+                  );
+                }
+                if (kind == PlatformExploreKind.scene) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final item in items)
+                          CupertinoButton(
+                            key: ValueKey('home-scene-${item.id}'),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(18),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 13,
+                            ),
+                            onPressed: () => _openCollection(context, item),
+                            child: Text(
+                              item.title,
+                              style: TextStyle(
+                                fontSize: MusicTypography.calloutSize,
+                                color: context.musicThemeTokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }
+                return EditorialShelf(
+                  height: 248,
                   children: [
                     for (final item in items)
-                      CupertinoButton(
-                        key: ValueKey('home-scene-${item.id}'),
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(18),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 13,
-                        ),
-                        onPressed: () => _openCollection(context, item),
-                        child: Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: MusicTypography.calloutSize,
-                            color: context.musicThemeTokens.textPrimary,
-                          ),
-                        ),
+                      EditorialCover(
+                        key: ValueKey('home-${kind.name}-${item.id}'),
+                        cover: item.cover,
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        width: 170,
+                        playCount:
+                            item.kind == PlatformExploreKind.playlist ||
+                                item.kind == PlatformExploreKind.theme
+                            ? item.playCount
+                            : null,
+                        coverAction:
+                            {
+                              PlatformExploreKind.rank,
+                              PlatformExploreKind.playlist,
+                            }.contains(item.kind)
+                            ? PlatformCollectionPlayButton(item: item)
+                            : null,
+                        onTap: () => _openCollection(context, item),
                       ),
                   ],
-                ),
-              );
-            }
-            return EditorialShelf(
-              height: 248,
-              children: [
-                for (final item in items)
-                  EditorialCover(
-                    key: ValueKey('home-${kind.name}-${item.id}'),
-                    cover: item.cover,
-                    title: item.title,
-                    subtitle: item.subtitle,
-                    width: 170,
-                    coverAction:
-                        {
-                          PlatformExploreKind.rank,
-                          PlatformExploreKind.playlist,
-                        }.contains(item.kind)
-                        ? PlatformCollectionPlayButton(item: item)
-                        : null,
-                    onTap: () => _openCollection(context, item),
-                  ),
-              ],
-            );
-          },
+                );
+              },
+            ),
+          ),
         ),
       ],
     );
@@ -285,10 +329,18 @@ class _MusicHomeCataloguePageState
                     ),
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: ArtworkImage(
-                        uri: item.cover,
-                        width: 64,
-                        height: 64,
+                      child: PlaylistPlayCountOverlay(
+                        count:
+                            item.kind == PlatformExploreKind.playlist ||
+                                item.kind == PlatformExploreKind.theme
+                            ? item.playCount
+                            : null,
+                        compact: true,
+                        child: ArtworkImage(
+                          uri: item.cover,
+                          width: 64,
+                          height: 64,
+                        ),
                       ),
                     ),
                     title: Text(

@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/music_platform_api.dart';
+import 'netease_android_playback_protocol.dart';
 import 'netease_crypto.dart';
 import 'netease_session.dart';
 import 'netease_extended_routes.dart';
@@ -43,12 +44,13 @@ class NeteaseApi {
   NeteaseSession? get session => _session;
   Map<String, String> get cookies => Map.unmodifiable(_cookies);
 
-  /// Request-local native candidate identity cannot mutate the account jar.
+  /// Playback file uploads use a request-local transport profile.
   Future<Map<String, dynamic>> reportNativePlayback({
     required Map<String, Object?> log,
     required DateTime eventTime,
     required int sequence,
     required String? expectedCredential,
+    bool desktop = false,
   }) async {
     final generation = _generation;
     if (_session == null || _session?.credentialId != expectedCredential) {
@@ -61,6 +63,7 @@ class NeteaseApi {
       log: log,
       eventTime: eventTime,
       sequence: sequence,
+      desktop: desktop,
     );
     if (generation != _generation ||
         _session?.credentialId != expectedCredential) {
@@ -286,12 +289,12 @@ class NeteaseApi {
             .toList();
         data = {'c': jsonEncode(ids)};
       case '/song/url':
-        path = '/api/song/enhance/player/url/v1';
+        path = NeteaseAndroidPlaybackProtocol.urlPath;
         data = {
           'ids': jsonEncode([int.parse('${q('id')}')]),
-          'level': q('level', 'standard'),
-          'encodeType': q('level') == 'vivid' ? 'mp3' : 'flac',
-          if (q('level') == 'sky') 'immerseType': 'c51',
+          ...NeteaseAndroidPlaybackProtocol.qualityParameters(
+            '${q('level', 'standard')}',
+          ),
         };
       case '/song/other/message':
         path = '/api/song/other/message';
@@ -585,6 +588,9 @@ class NeteaseApi {
       throw const MusicPlatformException('账号已变化，请返回后重新操作');
     }
     final csrf = _cookies['__csrf'] ?? '';
+    final androidPlayback =
+        path == NeteaseAndroidPlaybackProtocol.urlPath &&
+        NeteaseAndroidPlaybackProtocol.handlesLevel(data['level']);
     final cookie = <String, String>{
       'os': 'pc',
       'appver': '3.1.3.203419',
@@ -600,12 +606,10 @@ class NeteaseApi {
         'appver': NeteaseMessageProtocol.appVersion,
         'osver': NeteaseMessageProtocol.osVersion,
       },
-      // This request-local client identity is required by the upstream vivid
-      // stream contract; it never mutates the retained account cookie jar.
-      if (path == '/api/song/enhance/player/url/v1' &&
-          data['level'] == 'vivid') ...{
+      // Scope the Android playback profile to these streaming requests.
+      if (androidPlayback) ...{
         'os': 'android',
-        'appver': '9.5.61',
+        'appver': NeteaseAndroidPlaybackProtocol.appVersion,
       },
       // Only the logging request uses the desktop logging contract. Do not
       // change the account jar or other requests' client identity.
@@ -616,10 +620,13 @@ class NeteaseApi {
         'channel': 'netease',
       },
     };
+    if (androidPlayback) cookie.remove('osver');
     final header = <String, String>{
       ...cookie,
       'versioncode': mobileMessages
           ? NeteaseMessageProtocol.versionCode
+          : androidPlayback
+          ? NeteaseAndroidPlaybackProtocol.versionCode
           : '140',
       'resolution': mobileMessages ? '1080x2400' : '1920x1080',
       'buildver': '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
@@ -658,6 +665,8 @@ class NeteaseApi {
               ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
               : mobileMessages
               ? NeteaseMessageProtocol.userAgent
+              : androidPlayback
+              ? NeteaseAndroidPlaybackProtocol.userAgent
               : 'NeteaseMusic/9.0.65.240416212826(9006053); Dalvik/2.1.0',
           'Cookie': (weapi ? cookie : header).entries
               .map((e) => '${e.key}=${e.value}')

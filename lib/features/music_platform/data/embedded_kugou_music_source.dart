@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import '../../../shared/models/track.dart';
 import '../../search/data/kugou_music_source.dart';
 import 'music_platform_api.dart';
@@ -14,6 +15,44 @@ class EmbeddedKugouMusicSource extends KugouMusicSource {
     : resolver = PlatformPlaybackResolver(api);
   final MusicPlatformApi api;
   final PlatformPlaybackResolver resolver;
+
+  /// Use an embedded full or trial URL when supplied. Otherwise, let Kugou's
+  /// public play-info endpoint decide whether it can serve the exact hash.
+  Future<Track> resolveGuestTrack(
+    Track track, {
+    required bool Function() current,
+  }) async {
+    void checkCurrent() {
+      if (!current() || api.session != null) {
+        throw const MusicPlatformException('游客平台已变化，请重新选择歌曲');
+      }
+    }
+
+    checkCurrent();
+    Track? unavailable;
+    MusicPlatformException? failure;
+    try {
+      final result = await resolveTrack(track);
+      checkCurrent();
+      if (result.isPlayable) return result;
+      unavailable = result;
+    } on MusicPlatformException catch (error) {
+      failure = error;
+    }
+    checkCurrent();
+    Track? public;
+    try {
+      public = await resolvePublicTrack(track);
+    } on http.RequestAbortedException {
+      rethrow;
+    } on Object {
+      // Preserve the original service result if the public read fails too.
+    }
+    checkCurrent();
+    if (public != null) return public;
+    if (failure != null) throw failure;
+    return unavailable!;
+  }
 
   /// Refresh only the selected song at playback time. Stored library rows may
   /// outlive a signed URL or have been saved under a different platform login.

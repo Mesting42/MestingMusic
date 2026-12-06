@@ -83,6 +83,8 @@ class _Transport extends Fake implements MestingAudioHandler {
   int nextCalls = 0, previousCalls = 0;
   bool fail = false;
   @override
+  final mediaItem = BaseAudioHandler().mediaItem;
+  @override
   List<MediaItem> get upcomingQueue => [];
   @override
   bool get randomUpcoming => false;
@@ -90,6 +92,8 @@ class _Transport extends Fake implements MestingAudioHandler {
   Stream<bool> get randomUpcomingStream => Stream.value(false);
   @override
   PlaybackOrder get playbackOrder => order;
+  @override
+  Track? previewSkipTarget({required bool forward}) => null;
   @override
   Future<void> skipToNext() async {
     nextCalls++;
@@ -393,6 +397,7 @@ void main() {
         );
         addTearDown(() async {
           container.dispose();
+          await handler.mediaItem.close();
           await handler.orders.close();
         });
         await mount(
@@ -505,6 +510,7 @@ void main() {
       );
       addTearDown(() async {
         container.dispose();
+        await handler.mediaItem.close();
         await handler.orders.close();
       });
       await mount(
@@ -513,7 +519,8 @@ void main() {
         container: container,
         dark: true,
       );
-      Color? surface;
+      final queueRight = tester.getTopRight(find.byType(BetaPlaybackQueue)).dx;
+      final pill = find.byKey(const ValueKey('queue-player-mode-pill'));
       for (final mode in PlaybackMode.values) {
         final button = find.byKey(const ValueKey('queue-playback-mode'));
         expect(
@@ -524,12 +531,10 @@ void main() {
               .color,
           Colors.white,
         );
-        final panel = tester.widget<GlassButton>(
-          find.descendant(of: button, matching: find.byType(GlassButton)).first,
-        );
-        final color = panel.settings!.glassColor;
-        surface ??= color;
-        expect(color, surface);
+        final decoration =
+            tester.widget<Container>(pill).decoration as BoxDecoration;
+        expect(decoration.color, Colors.white.withValues(alpha: .08));
+        expect(tester.getTopRight(pill).dx, closeTo(queueRight - 20, .1));
         await tester.tap(button);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey('queue-mode-${mode.name}')));
@@ -563,8 +568,12 @@ void main() {
     tester,
   ) async {
     final paths = <String>[];
+    final playlistResponse = Completer<void>();
     final client = MockClient((request) async {
       paths.add(request.url.path);
+      if (request.url.path == '/playlist/track/all') {
+        await playlistResponse.future;
+      }
       final data = request.url.path == '/scene/collection/list'
           ? {
               'list': [
@@ -625,12 +634,71 @@ void main() {
     expect(find.text('歌曲加载失败，请重试'), findsNothing);
     await capture(tester, 'scene-collections');
     await tester.tap(find.text('店铺音乐歌单'));
+    const skeleton = ValueKey('playlist-loading-search');
+    const search = ValueKey('collection-search-glass');
+    await tester.pump();
+    expect(find.byKey(skeleton, skipOffstage: false), findsOneWidget);
+    expect(find.byKey(search, skipOffstage: false), findsNothing);
+    await tester.pump(const Duration(milliseconds: 420));
+    expect(find.byKey(skeleton), findsOneWidget);
+    expect(find.byKey(search), findsNothing);
+    playlistResponse.complete();
     await tester.pumpAndSettle();
     expect(find.text('歌单里的歌曲'), findsOneWidget);
     expect(paths, contains('/playlist/track/all'));
     expect(paths, isNot(contains('/scene/audio/list')));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'capsule drag reveals the next recording and continues from the same position',
+    (tester) async {
+      late StateSetter update;
+      var drag = 0.0;
+      var committed = false, switched = false;
+      await mount(
+        tester,
+        StatefulBuilder(
+          builder: (context, set) {
+            update = set;
+            return Center(
+              child: SizedBox(
+                width: 220,
+                child: PlaybackPillTrackMotion(
+                  trackId: switched ? 'two' : 'one',
+                  dragOffset: drag,
+                  dragging: !committed && drag != 0,
+                  committedForward: committed ? true : null,
+                  next: const (trackId: 'two', content: Text('下一首')),
+                  child: Text(switched ? '下一首' : '当前歌曲'),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      double x(String key) => tester
+          .widget<Transform>(find.byKey(ValueKey(key)))
+          .transform
+          .storage[12];
+      update(() => drag = -64);
+      await tester.pump();
+      expect(x('pill-track-follow'), -64);
+      expect(x('pill-track-neighbor'), 156);
+      update(() => committed = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 55));
+      final entry = x('pill-track-neighbor');
+      expect(entry, lessThan(156));
+      update(() => switched = true);
+      await tester.pump();
+      expect(x('pill-track-incoming'), closeTo(entry, .01));
+      await tester.pumpAndSettle();
+      expect(find.text('当前歌曲'), findsNothing);
+      expect(find.text('下一首'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('reduced motion switches recordings without spatial animation', (
     tester,

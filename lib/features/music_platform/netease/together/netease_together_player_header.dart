@@ -71,105 +71,120 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
                 .firstOrNull ??
             controller.self;
         final peer = controller.peers.firstOrNull;
+        final distance = TextButton.icon(
+          key: const ValueKey('together-distance-action'),
+          onPressed: controller.locating
+              ? null
+              : controller.locationEnabled
+              ? widget.onManage
+              : () => requestTogetherLocation(context, controller),
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white70,
+            backgroundColor: const Color(0x52081018),
+            minimumSize: const Size(48, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          icon: const Icon(CupertinoIcons.location_solid, size: 13),
+          label: Text(
+            controller.locating
+                ? '定位中…'
+                : controller.locationEnabled
+                ? controller.distance.label
+                : '查看距离',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: MusicTypography.footnoteSize),
+          ),
+        );
+        final portraits = Semantics(
+          button: true,
+          label: peer == null ? '一起听，等待朋友加入，管理房间' : '与${peer.name}一起听，管理房间',
+          child: InkResponse(
+            onTap: widget.onManage,
+            radius: 54,
+            child: SizedBox(
+              key: const ValueKey('together-centered-avatars'),
+              width: 104,
+              height: 58,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(left: 0, child: _Portrait(person: self)),
+                  Positioned(right: 0, child: _Portrait(person: peer)),
+                ],
+              ),
+            ),
+          ),
+        );
         return Padding(
           key: const ValueKey('player-together-header'),
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                button: true,
-                label: peer == null
-                    ? '一起听，等待朋友加入，管理房间'
-                    : '与${peer.name}一起听，管理房间',
-                child: InkResponse(
-                  onTap: widget.onManage,
-                  radius: 60,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 5,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              // Give distance its own side column. A longer label must never
+              // shift either portrait or obscure the record and its tonearm.
+              final sideWidth = (bounds.maxWidth - 104) / 2 - 6;
+              final side =
+                  sideWidth >= 90 &&
+                  MediaQuery.textScalerOf(context).scale(13) < 17;
+              // Move the centered pairing up while keeping the distance
+              // control and the record stage in their current layout slots.
+              const pairingOffset = Offset(0, -8);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Transform.translate(
+                          offset: pairingOffset,
+                          child: portraits,
+                        ),
+                        if (side)
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: sideWidth),
+                              child: distance,
+                            ),
+                          ),
+                      ],
                     ),
-                    child: SizedBox(
-                      width: 104,
-                      height: 60,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: 0,
-                            top: 3,
-                            child: _Portrait(person: self),
+                  ),
+                  const SizedBox(height: 4),
+                  Transform.translate(
+                    offset: pairingOffset,
+                    child: peer == null || controller.error != null
+                        ? Text(
+                            peer == null ? '等待朋友加入' : '连接暂时中断，正在重连',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: widget.foreground,
+                              fontSize: MusicTypography.footnoteSize,
+                            ),
+                          )
+                        : _TogetherElapsed(
+                            controller: controller,
+                            foreground: widget.foreground,
                           ),
-                          Positioned(
-                            right: 0,
-                            top: 3,
-                            child: _Portrait(person: peer),
-                          ),
-                        ],
+                  ),
+                  if (!side) distance,
+                  if (controller.presenceNotice != null)
+                    Text(
+                      controller.presenceNotice!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: widget.foreground,
+                        fontSize: MusicTypography.captionSize,
                       ),
                     ),
-                  ),
-                ),
-              ),
-              if (peer == null)
-                Text(
-                  '等待朋友加入',
-                  style: TextStyle(
-                    color: widget.foreground,
-                    fontSize: MusicTypography.subheadlineSize,
-                  ),
-                )
-              else if (controller.error != null)
-                Text(
-                  '连接暂时中断，正在重连',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: widget.foreground,
-                    fontSize: MusicTypography.footnoteSize,
-                  ),
-                )
-              else
-                _TogetherElapsed(
-                  controller: controller,
-                  foreground: widget.foreground,
-                ),
-              TextButton(
-                key: const ValueKey('together-distance-action'),
-                onPressed: controller.locating
-                    ? null
-                    : controller.locationEnabled
-                    ? widget.onManage
-                    : () => requestTogetherLocation(context, controller),
-                style: TextButton.styleFrom(
-                  foregroundColor: widget.foreground.withValues(alpha: .85),
-                  disabledForegroundColor: widget.foreground.withValues(
-                    alpha: .7,
-                  ),
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                child: Text(
-                  controller.locating
-                      ? '正在获取位置…'
-                      : controller.locationEnabled
-                      ? controller.distance.label
-                      : '开启位置查看距离',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: MusicTypography.footnoteSize,
-                  ),
-                ),
-              ),
-              if (controller.presenceNotice != null)
-                Text(
-                  controller.presenceNotice!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: widget.foreground,
-                    fontSize: MusicTypography.captionSize,
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         );
       },

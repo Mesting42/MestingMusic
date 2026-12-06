@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/beta_edge_back.dart';
 import '../../../shared/widgets/beta_back_state_changes.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import 'qishui_player_navigation.dart';
@@ -104,8 +103,7 @@ class _QishuiLyricsBackScopeState extends ConsumerState<QishuiLyricsBackScope> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      BetaEdgeBack(onBack: _showCover, child: widget.child);
+  Widget build(BuildContext context) => widget.child;
 
   @override
   void dispose() {

@@ -35,6 +35,8 @@ class AudioOutputBridge(private val activity: Activity, messenger: BinaryMesseng
     // describe isolated benchmarks only; the actual native flavor owns routing.
     private val playerRoutes = if (BuildConfig.FLAVOR == "beta")
         MusicPlayerOutputRoutes(activity) { publish() } else null
+    private var playerReadPending = false
+    private var playerReadRequested = false
     private var transferId: String? = null
     private var transferResult: MethodChannel.Result? = null
     private var transferTimeout: Runnable? = null
@@ -51,8 +53,14 @@ class AudioOutputBridge(private val activity: Activity, messenger: BinaryMesseng
         methods.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
-                    "current" -> result.success(read())
-                    "routes" -> result.success(read())
+                    "current", "routes" -> {
+                        val routes = playerRoutes
+                        if (routes == null) result.success(readSystem()) else routes.query { reply ->
+                            reply.fold(result::success) { error ->
+                                result.error("audio_output", error.message, null)
+                            }
+                        }
+                    }
                     "transfer" -> {
                         val id = call.argument<String>("id")
                         if (playerRoutes != null) {
@@ -108,8 +116,7 @@ class AudioOutputBridge(private val activity: Activity, messenger: BinaryMesseng
     }
 
     @Suppress("DEPRECATION")
-    private fun read(): Map<String, Any> {
-        playerRoutes?.let { return it.read() }
+    private fun readSystem(): Map<String, Any> {
         if (Build.VERSION.SDK_INT >= 30) {
             // A system controller includes Bluetooth, wired and local outputs
             // and supplies user/OEM names without BLUETOOTH_CONNECT access.
@@ -146,9 +153,29 @@ class AudioOutputBridge(private val activity: Activity, messenger: BinaryMesseng
         else -> "speaker"
     }
     private fun publish() {
+        val routes = playerRoutes
+        if (routes != null) {
+            // Device and router events can arrive together. Keep one read in
+            // flight and deliver its reply only to the subscriber it sampled.
+            if (playerReadPending) {
+                playerReadRequested = true
+                return
+            }
+            val subscriber = sink
+            playerReadPending = true
+            routes.query { reply ->
+                playerReadPending = false
+                reply.onSuccess { if (sink === subscriber) subscriber?.success(it) }
+                if (playerReadRequested) {
+                    playerReadRequested = false
+                    publish()
+                }
+            }
+            return
+        }
         // OEM route services may briefly disappear during a Bluetooth change.
         // Keep the last confirmed metadata; a foreground probe can recover.
-        runCatching { read() }.onSuccess {
+        runCatching { readSystem() }.onSuccess {
             sink?.success(it)
             if (transferId != null && it["id"] == transferId) finishTransfer(true)
         }

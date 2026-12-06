@@ -11,6 +11,7 @@ void main() {
       for (final code in [
         'peer_reconnect_releasing',
         'peer_reconnect_started',
+        'peer_reconnect_zero_reply',
         'peer_reconnect_unconfirmed',
         'peer_close',
       ]) {
@@ -78,6 +79,22 @@ void main() {
       expect(event['code'], 'source_profile');
       expect((jsonDecode(encoded)['metrics'] as Map).length, 5);
     }
+  });
+
+  test('prefix rescue counters survive without arbitrary metric keys', () {
+    const counters = {
+      'queue_pressure_rescues': 1,
+      'prefix_eta_rescues': 2,
+      'moving_seed_https_rescues': 3,
+      'stalled_peer_rescues': 4,
+      'https_owner_peer_rescues': 5,
+    };
+    const event = AppUpgradeP2PDiagnostic(
+      stage: 'performance',
+      code: 'multisource_profile',
+      metrics: {...counters, 'private_peer_rescues': 6},
+    );
+    expect(event.toJson()['metrics'], counters);
   });
 
   test('fixed per-source metrics cross the closed diagnostic boundary', () {

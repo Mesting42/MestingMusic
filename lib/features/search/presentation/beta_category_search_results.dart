@@ -1,8 +1,11 @@
+import '../../../shared/widgets/music_skeleton.dart';
 import '../../music_platform/presentation/song_actions_sheet.dart';
+import '../../music_platform/presentation/kugou_social_failure.dart';
 import '../../../shared/widgets/song_list_tools.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,14 +16,20 @@ import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_swipe_pages.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
 import '../../player/presentation/beta_playback_actions.dart';
-import '../../themes/beta_appearance.dart';
+import 'search_category_rail.dart';
 import '../../music_platform/data/platform_category_search.dart';
+import '../../music_platform/data/kugou_social_repository.dart';
+import '../../music_platform/data/kugou_official_api.dart';
 import '../../music_platform/platform_category_search_providers.dart';
 import '../../music_platform/presentation/kugou_artist_portrait.dart';
 import '../search_providers.dart';
 import 'apple_search_results.dart';
 import '../../music_platform/platform_backend_providers.dart';
 import '../../music_platform/netease/netease_user_page.dart';
+import '../../music_platform/domain/platform_session.dart';
+import '../../music_platform/music_platform_providers.dart';
+import '../../music_platform/presentation/kugou_social_pages.dart';
+import '../../music_platform/presentation/platform_avatar.dart';
 import '../../themes/music_typography.dart';
 
 /// One compact category rail above a lazy result pane. Queries and paging live
@@ -44,78 +53,36 @@ class _BetaCategorySearchResultsState
     final selected = ref.watch(
       categorySearchProvider.select((s) => s.selected),
     );
-    final netease = ref.watch(usesNeteaseProvider);
+    final platform = ref.watch(
+      platformAccountProvider.select((account) => account.value?.platform),
+    );
     final query = ref.watch(
       musicSearchControllerProvider.select((s) => s.query),
     );
     final kinds = [
       for (final kind in PlatformSearchKind.values)
-        if (kind != PlatformSearchKind.users || netease) kind,
+        if (kind != PlatformSearchKind.users ||
+            platform != MusicPlatform.qishui)
+          kind,
     ];
     final selectedIndex = kinds.indexOf(selected);
-    final ink = Theme.of(context).colorScheme.onSurface;
-    final accent = BetaAppearance.accent(Theme.of(context).brightness);
     return PageStorage(
       bucket: _storage,
       child: Column(
         children: [
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: Row(
-              children: [
-                for (final kind in kinds)
-                  Expanded(
-                    child: Semantics(
-                      selected: selected == kind,
-                      button: true,
-                      child: InkWell(
-                        key: ValueKey('search-kind-${kind.name}'),
-                        onTap: () {
-                          ref
-                              .read(categorySearchProvider.notifier)
-                              .select(kind);
-                        },
-                        child: Column(
-                          children: [
-                            SizedBox(
-                              height: 48,
-                              child: Center(
-                                child: Text(
-                                  kind.label,
-                                  style: TextStyle(
-                                    fontSize: MusicTypography.subheadlineSize,
-                                    fontWeight: MusicTypography.bodyWeight,
-                                    color: selected == kind
-                                        ? accent
-                                        : ink.withValues(alpha: .8),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 220),
-                              height: 3,
-                              width: selected == kind ? 28 : 0,
-                              decoration: BoxDecoration(
-                                color: accent,
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+          SearchCategoryRail(
+            kinds: kinds,
+            selected: selected,
+            labelOf: (kind) => kind.label,
+            keyOf: (kind) => ValueKey('search-kind-${kind.name}'),
+            onSelected: ref.read(categorySearchProvider.notifier).select,
           ),
-          const Divider(height: 1, thickness: .5),
           Expanded(
             // Share the download viewport: one retained pane per visited
             // category, with swipe/click selection and active-scroll ownership.
             // A new query/platform owns fresh controllers and reveal gates.
             child: BetaSwipePages(
-              key: ValueKey(('search-pages', query, netease)),
+              key: ValueKey(('search-pages', query, platform)),
               index: selectedIndex < 0 ? 0 : selectedIndex,
               length: kinds.length,
               onChanged: (index) => ref
@@ -161,7 +128,19 @@ class _CategoryPaneState extends ConsumerState<_CategoryPane> {
             Positioned.fill(
               child: AppleSearchResults(state: songs, controller: _scroll),
             ),
-          if (songs.isLoading)
+          if (songs.isLoading && !songs.hasResults)
+            Positioned.fill(
+              child: SingleChildScrollView(
+                child: MusicSkeletonLoading(
+                  label: '歌曲搜索结果',
+                  onRetry: ref
+                      .read(musicSearchControllerProvider.notifier)
+                      .retry,
+                  child: const MusicSkeletonRows(count: 6),
+                ),
+              ),
+            ),
+          if (songs.isLoading && songs.hasResults)
             Align(
               alignment: songs.hasResults
                   ? Alignment.topRight
@@ -177,6 +156,9 @@ class _CategoryPaneState extends ConsumerState<_CategoryPane> {
       );
     }
     final categoryState = ref.watch(categorySearchProvider);
+    final owner = widget.kind == PlatformSearchKind.users
+        ? ref.watch(platformAccountProvider).value
+        : null;
     final active = categoryState.selected == widget.kind;
     final slice =
         categoryState.pages[widget.kind] ?? const CategorySearchSlice();
@@ -190,9 +172,11 @@ class _CategoryPaneState extends ConsumerState<_CategoryPane> {
         EdgeInsets.fromLTRB(22, 20, 22, 190),
       ),
       child: slice.loading
-          ? const ArtworkPendingContent(
-              child: Center(child: BetaActivityIndicator()),
-            )
+          ? (slice.items.isEmpty
+                ? const MusicSkeletonRows(count: 5)
+                : const ArtworkPendingContent(
+                    child: Center(child: BetaActivityIndicator()),
+                  ))
           : slice.error != null
           ? Center(
               child: TextButton(
@@ -213,6 +197,17 @@ class _CategoryPaneState extends ConsumerState<_CategoryPane> {
         key: PageStorageKey('category-$query-${widget.kind.name}'),
         physics: const ArtworkFrontierPhysics(parent: BouncingScrollPhysics()),
         slivers: [
+          if (widget.kind == PlatformSearchKind.users &&
+              owner?.platform != MusicPlatform.netease)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 14, 22, 6),
+                child: Text(
+                  '普通用户可用酷狗 ID 搜索。部分艺人、音乐人和达人也支持昵称搜索。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
           if (slice.total != null)
             SliverToBoxAdapter(
               child: Padding(
@@ -233,6 +228,18 @@ class _CategoryPaneState extends ConsumerState<_CategoryPane> {
               itemCount: slice.items.length,
               itemBuilder: (_, index) {
                 final hit = slice.items[index];
+                final user = hit.kugouUser;
+                if (user != null) {
+                  if (owner?.platform != MusicPlatform.kugou) {
+                    return const SizedBox.shrink();
+                  }
+                  return _KugouSearchUserRow(
+                    key: ValueKey('kugou-search-user-${user.id}'),
+                    owner: owner!,
+                    user: user,
+                    subtitle: hit.subtitle,
+                  );
+                }
                 return hit.user != null
                     ? NeteaseSearchUserRow(user: hit.user!)
                     : _ResultRow(hit: hit);
@@ -281,6 +288,73 @@ void _open(BuildContext context, PlatformSearchHit hit) => context.push(
   extra: hit,
 );
 
+class _KugouSearchUserRow extends ConsumerStatefulWidget {
+  const _KugouSearchUserRow({
+    required this.owner,
+    required this.user,
+    required this.subtitle,
+    super.key,
+  });
+  final PlatformSession owner;
+  final KugouContact user;
+  final String subtitle;
+
+  @override
+  ConsumerState<_KugouSearchUserRow> createState() =>
+      _KugouSearchUserRowState();
+}
+
+class _KugouSearchUserRowState extends ConsumerState<_KugouSearchUserRow> {
+  int? _confirmedRelation;
+  bool _saving = false;
+
+  Future<void> _setFollowing(bool follow) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final profile = await ref
+          .read(kugouSocialRepositoryProvider)
+          .setFollowing(widget.owner, widget.user.id, follow);
+      if (mounted) setState(() => _confirmedRelation = profile.relation);
+    } on Object catch (error) {
+      if (mounted) {
+        await showKugouSocialFailure(
+          context,
+          title: '关注状态未更新',
+          message: error is KugouOfficialException ? error.message : '请稍后重试',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.user;
+    final relation =
+        ref.watch(kugouSocialRelationsProvider)[user.id] ??
+        _confirmedRelation ??
+        user.relation;
+    final following = relation?.isOdd ?? false;
+    return ListTile(
+      leading: PlatformAvatar(url: user.avatar, size: 48),
+      title: Text(user.displayName),
+      subtitle: Text(widget.subtitle),
+      onTap: () => openKugouSocialPage(
+        context,
+        KugouUserProfilePage(widget.owner, user),
+      ),
+      trailing: widget.owner.userId == user.id || relation == null
+          ? const Icon(Icons.chevron_right)
+          : TextButton(
+              onPressed: _saving ? null : () => _setFollowing(!following),
+              child: Text(following ? '已关注' : '关注'),
+            ),
+    );
+  }
+}
+
 class _ResultTile extends StatelessWidget {
   const _ResultTile({required this.hit});
   final PlatformSearchHit hit;
@@ -295,7 +369,12 @@ class _ResultTile extends StatelessWidget {
           aspectRatio: 1,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: ArtworkImage(uri: hit.cover, fit: BoxFit.cover),
+            child: PlaylistPlayCountOverlay(
+              count: hit.kind == PlatformSearchKind.playlists
+                  ? hit.playCount
+                  : null,
+              child: ArtworkImage(uri: hit.cover, fit: BoxFit.cover),
+            ),
           ),
         ),
         const SizedBox(height: 9),

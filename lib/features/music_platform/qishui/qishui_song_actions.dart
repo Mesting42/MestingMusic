@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/playback_providers.dart';
-import '../../../core/platform/share_bridge.dart';
+import '../../player/sharing/song_share_sheet.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
 import '../../downloads/audio_downloads_page.dart';
@@ -23,6 +23,8 @@ Future<void> showQishuiSongActions(
     context: context,
     useSafeArea: true,
     useRootNavigator: true,
+    useSharedMenuMotion: true,
+    waitForExit: true,
     builder: (sheet) => SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -39,7 +41,7 @@ Future<void> showQishuiSongActions(
             ('queue', Icons.queue_music, '加入待播'),
             ('favorite', Icons.favorite_border, '喜欢／取消喜欢'),
             ('download', Icons.download, '下载'),
-            ('share', Icons.share_outlined, '分享歌曲信息'),
+            ('share', Icons.share_outlined, '分享歌曲'),
           ])
             ListTile(
               leading: Icon(item.$2),
@@ -82,7 +84,7 @@ Future<void> showQishuiSongActions(
       case 'download':
         await enqueueAudioDownload(context, ref, track);
       case 'share':
-        await ShareBridge.shareText('${track.title} — ${track.artist}（汽水音乐）');
+        await showSongShareSheet(context, track);
       default:
         if (action.startsWith('extra:')) {
           await extras[int.parse(action.substring(6))].$3();

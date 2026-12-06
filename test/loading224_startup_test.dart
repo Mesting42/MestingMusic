@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/app/startup_visibility_gate.dart';
 import 'package:mesting_music/app/mesting_music_app.dart';
+import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/core/persistence/playback_persistence_controller.dart';
 import 'package:mesting_music/core/cache/browse_response_cache.dart';
 import 'package:mesting_music/features/music_platform/discovery_startup_cache.dart';
@@ -46,8 +48,13 @@ void main() {
       () async {
         final pending = Completer<PlatformSession?>();
         final persistence = _RestoredOwners();
+        // The real beta app supplies preferences even for the unauthenticated
+        // branch, which reads them to determine the local playback owner.
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
         final container = ProviderContainer(
           overrides: [
+            sharedPreferencesProvider.overrideWithValue(preferences),
             platformAccountProvider.overrideWith(
               () => DeferredStartupAccount(pending.future),
             ),

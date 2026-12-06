@@ -27,10 +27,12 @@ import '../../../experience/presentation/editorial_widgets.dart';
 import '../../music_platform_providers.dart';
 import '../../platform_backend_providers.dart';
 import '../../presentation/platform_account_page.dart';
+import '../../presentation/platform_sign_out.dart';
 import '../../presentation/platform_profile_edit_page.dart';
 import '../../../search/presentation/music_search_page.dart';
 import '../../presentation/platform_design.dart';
 import '../../domain/platform_session.dart';
+import '../../guest_platform.dart';
 import '../netease_features_page.dart';
 import '../netease_features_repository.dart';
 import '../netease_playback_settings_page.dart';
@@ -40,7 +42,7 @@ import '../netease_music_repository.dart';
 import 'netease_catalog.dart';
 import 'netease_content.dart';
 import 'netease_full_repository.dart';
-import 'netease_recognition.dart';
+import '../../../recognition/song_recognition_page.dart';
 import 'netease_video.dart';
 import 'netease_entity_picker.dart';
 import 'netease_together_page.dart';
@@ -88,6 +90,8 @@ class NeteaseFullNavigation extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(neteaseCatalogProvider);
+    final guest =
+        ref.watch(activeGuestPlatformProvider) == MusicPlatform.netease;
     return entries.when(
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
@@ -137,29 +141,35 @@ class NeteaseFullNavigation extends ConsumerWidget {
                           fontWeight: MusicTypography.titleWeight,
                         ),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (category == '消息中心') ...[
-                      NeteaseUnreadBadge(ref.watch(neteaseUnreadTotalProvider)),
-                      const SizedBox(width: 8),
-                    ],
-                    const Icon(CupertinoIcons.chevron_right, size: 16),
-                  ],
-                ),
-                onTap: () async {
-                  await _push(
-                    context,
-                    category == '消息中心'
-                        ? const NeteaseMessagesPage()
-                        : category == '一起听'
-                        ? const NeteaseTogetherPage()
-                        : neteaseCategoryDestination(all, tab, category),
-                  );
-                  if (context.mounted && category == '消息中心') {
-                    ref.invalidate(neteaseUnreadCountsProvider);
-                  }
-                },
+                trailing: guest && category == '一起听'
+                    ? const Text('请先登录')
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (category == '消息中心') ...[
+                            NeteaseUnreadBadge(
+                              ref.watch(neteaseUnreadTotalProvider),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          const Icon(CupertinoIcons.chevron_right, size: 16),
+                        ],
+                      ),
+                onTap: guest && category == '一起听'
+                    ? null
+                    : () async {
+                        await _push(
+                          context,
+                          category == '消息中心'
+                              ? const NeteaseMessagesPage()
+                              : category == '一起听'
+                              ? const NeteaseTogetherPage()
+                              : neteaseCategoryDestination(all, tab, category),
+                        );
+                        if (context.mounted && category == '消息中心') {
+                          ref.invalidate(neteaseUnreadCountsProvider);
+                        }
+                      },
               ),
           ],
         );
@@ -443,6 +453,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
   Object? _cursor;
   NeteaseEndpoint get e => widget.endpoint;
   bool get _nativeWorkflow =>
+      e.route == '/audio/match' ||
       neteaseFeedRoutes.containsKey(e.route) ||
       {
         'messages',
@@ -516,7 +527,6 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
         !_loginWorkflow &&
         !e.write &&
         !_fileWorkflow &&
-        e.route != '/audio/match' &&
         e.route != '/batch' &&
         e.unavailable == null &&
         _params
@@ -705,7 +715,14 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
             );
       if (!mounted || epoch != _generation || !_current) return;
       if (e.route == '/logout') {
-        await ref.read(platformAccountProvider.notifier).signOut();
+        final owner = ref.read(platformAccountProvider).value;
+        if (owner != null) {
+          await signOutWithLastLogin(
+            context,
+            ref.read(platformAccountProvider.notifier),
+            owner,
+          );
+        }
         return;
       }
       final result = NeteaseContent.parse(payload, e.route);
@@ -800,6 +817,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
       );
     }
     final key = neteaseWorkflowKey(e);
+    if (e.route == '/audio/match') return const SongRecognitionPage();
     if (e.route == '/batch' || e.route == '/user/level') {
       return const NeteaseAccountOverviewPage();
     }
@@ -942,15 +960,6 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
                     child: Text(_showFilters ? '收起筛选' : '筛选'),
                   ),
                 ),
-              if (e.route == '/audio/match')
-                NeteaseRecognitionCapture(
-                  isCurrent: () => mounted && _current,
-                  onFingerprint: (fp, duration) {
-                    _files['audioFP'] = fp;
-                    _files['duration'] = duration;
-                    _load();
-                  },
-                ),
               Form(
                 key: _form,
                 child: Column(
@@ -986,8 +995,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
                           ),
                         ),
                     ],
-                    if (e.route != '/audio/match' &&
-                        _searchKey == null &&
+                    if (_searchKey == null &&
                         (e.write ||
                             visibleParams.isNotEmpty ||
                             e.route == '/batch') &&
@@ -1330,7 +1338,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
         'exhigh': '极高',
         'lossless': '无损',
         'hires': 'Hi-Res',
-        'jyeffect': '高清环绕',
+        'jyeffect': '高清环绕声',
         'sky': '沉浸环绕',
         'jymaster': '超清母带',
       },

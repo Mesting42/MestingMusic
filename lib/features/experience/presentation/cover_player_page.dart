@@ -1,3 +1,4 @@
+import '../../../shared/widgets/music_glass_inputs.dart';
 import '../../themes/glass_rendering_mode.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
@@ -113,6 +114,10 @@ class _CoverPlayerPageState extends ConsumerState<CoverPlayerPage> {
                               track: track,
                               width: 800,
                               height: 1200,
+                              // Decode the heavily blurred backdrop separately
+                              // from the full-resolution cover in the player.
+                              decodeWidth: 144,
+                              decodeHeight: 192,
                               fit: BoxFit.cover,
                             ),
                           ),
@@ -345,7 +350,8 @@ class _CoverPlayerPageState extends ConsumerState<CoverPlayerPage> {
                                     enabledThumbRadius: 4,
                                   ),
                                 ),
-                                child: Slider(
+                                child: MusicSlider(
+                                  absoluteScrub: true,
                                   value: value,
                                   max: max,
                                   onChangeStart: duration > Duration.zero

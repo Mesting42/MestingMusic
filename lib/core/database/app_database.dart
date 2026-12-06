@@ -696,6 +696,9 @@ class AppDatabase extends _$AppDatabase {
   Future<void> savePlaybackSession({
     required String ownerId,
     required List<Track> queue,
+    List<Track> history = const [],
+    List<Track> previousQueue = const [],
+    List<Track> playlistCycle = const [],
     required int currentIndex,
     required Duration position,
     required String playbackMode,
@@ -704,7 +707,12 @@ class AppDatabase extends _$AppDatabase {
       PlaybackSessionsCompanion.insert(
         ownerId: Value(ownerId),
         id: 1,
-        queueSnapshot: await encodeTrackQueue(queue),
+        queueSnapshot: await encodePlaybackSnapshot((
+          queue: queue,
+          history: history,
+          previousQueue: previousQueue,
+          playlistCycle: playlistCycle,
+        )),
         currentIndex: currentIndex,
         positionMs: position.inMilliseconds,
         playbackMode: playbackMode,

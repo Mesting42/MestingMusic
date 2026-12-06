@@ -1,3 +1,15 @@
+# 2026-12-04 Mesting Music Android 1.2.5 · Ring Download SDK 1.3.0
+
+- [Android 正式发布页](https://download.csnas.asia/sdk) · [原始源码包](https://download.csnas.asia/static/ring-download-sdk-1.3.0.zip) · [官方 SHA-256](https://download.csnas.asia/static/ring-download-sdk-1.3.0.sha256)
+- ZIP SHA-256 为 `a9a404ce8c730bd582179097e8b2087cfeafe8941bac9fe7a764cb0da43be22b`。327 个清单条目均与官方归档字节一致，另保留宿主的 `.gitattributes` 和历史验证记录 `validation/music-host-patch-1.1.9.json`。
+- Android Release 继续使用本地 path 依赖，并保留现有更新源、`appId=music`、P2P/P8P 和 `allowSharing=false`。
+
+# 2026-11-23 Mesting Music 1.1.85 · Ring Download SDK 1.2.5
+
+- Official archive: https://download.csnas.asia/static/ring-download-sdk-1.2.5.zip
+- Archive SHA-256: `6f69bc59ec451bad78fa880d0dd249dd8c44af654a8097a600c3b490994d0094`
+- Local path dependency. The two Music-specific historical metadata files are preserved. The host keeps its existing transport and sharing settings.
+
 # 2026-11-15 Music 后继工作树接入 Ring Download SDK 1.2.1
 
 - 用户要求使用 PR #28 的正式 SDK 1.2.1，已固定提交 `703cf30353d272b3b3f0b38a350061966abeebf8`，父提交 `e5e71240eae2750dce05a98be16d60e62671d39b`。来源为 [PR #28](https://github.com/Mesting42/mesting-music-flutter/pull/28) 的 SDK 子树及两个宿主接入文件。

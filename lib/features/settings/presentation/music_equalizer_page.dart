@@ -18,208 +18,214 @@ import '../../music_platform/platform_backend_providers.dart';
 import '../../themes/music_typography.dart';
 
 class MusicEqualizerPage extends ConsumerWidget {
-  const MusicEqualizerPage({super.key});
+  const MusicEqualizerPage({this.embedded = false, super.key});
+
+  /// Sound effects already supplies its own header and back affordance.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.watch(musicEqualizerProvider);
     final scheme = Theme.of(context).colorScheme;
-    return Stack(
+    final controls = Stack(
       fit: StackFit.expand,
       children: [
         const RouteSettledContent(
           placeholder: SizedBox.shrink(),
           builder: _bindWhenVisible,
         ),
-        MusicFeaturePage(
-          settingsPage: true,
-          title: ref.watch(usesNeteaseProvider) ? '本地均衡器' : '均衡器',
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              final state = controller.state;
-              final interactive =
-                  state.enabled && state.bound && !state.binding;
-              return BetaGlassScrollBody(
-                padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
-                lazy: true,
-                children: [
-                  if (ref.watch(usesNeteaseProvider))
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 16),
-                      child: Text('本机均衡器按设备频段处理；网易云官方预设在音效页面选择。'),
-                    ),
-                  AppleSettingsGroup(
-                    padding: const EdgeInsets.all(20),
-                    child: Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.slider_horizontal_3,
-                          color: scheme.primary,
-                          size: 28,
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                '音乐均衡',
-                                style: TextStyle(
-                                  fontSize: MusicTypography.bodySize,
-                                  fontWeight: MusicTypography.titleWeight,
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              _EqualizerStatusLabel(
-                                message: state.binding
-                                    ? '正在连接音频会话'
-                                    : !state.enabled
-                                    ? '已关闭'
-                                    : state.bound
-                                    ? '已生效 · ${state.preset}'
-                                    : '已开启 · 等待音乐播放',
-                                style: TextStyle(
-                                  color: scheme.onSurfaceVariant,
-                                  fontSize: MusicTypography.footnoteSize,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        MusicSwitch(
-                          key: const ValueKey('music-equalizer-enabled'),
-                          activeTrackColor: scheme.primary,
-                          value: state.enabled,
-                          onChanged: state.binding
-                              ? null
-                              : (v) => controller.setEnabled(v),
-                        ),
-                      ],
-                    ),
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final state = controller.state;
+            final interactive = state.enabled && state.bound && !state.binding;
+            return BetaGlassScrollBody(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
+              lazy: true,
+              children: [
+                if (ref.watch(usesNeteaseProvider))
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: Text('本机均衡器按设备频段处理；网易云官方预设在音效页面选择。'),
                   ),
-                  const SizedBox(height: 30),
-                  Row(
+                AppleSettingsGroup(
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
                     children: [
-                      const Expanded(
-                        child: Text(
-                          '频段增益',
-                          style: TextStyle(
-                            fontSize: MusicTypography.bodySize,
-                            fontWeight: MusicTypography.titleWeight,
-                          ),
+                      Icon(
+                        CupertinoIcons.slider_horizontal_3,
+                        color: scheme.primary,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '音乐均衡',
+                              style: TextStyle(
+                                fontSize: MusicTypography.bodySize,
+                                fontWeight: MusicTypography.titleWeight,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            _EqualizerStatusLabel(
+                              message: state.binding
+                                  ? '正在连接音频会话'
+                                  : !state.enabled
+                                  ? '已关闭'
+                                  : state.bound
+                                  ? '已生效 · ${state.preset}'
+                                  : '已开启 · 等待音乐播放',
+                              style: TextStyle(
+                                color: scheme.onSurfaceVariant,
+                                fontSize: MusicTypography.footnoteSize,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      TextButton(
-                        onPressed:
-                            state.binding || state.levels.every((v) => v == 0)
+                      MusicSwitch(
+                        key: const ValueKey('music-equalizer-enabled'),
+                        activeTrackColor: scheme.primary,
+                        value: state.enabled,
+                        onChanged: state.binding
                             ? null
-                            : controller.clearEffect,
-                        child: const Text('重置'),
+                            : (v) => controller.setEnabled(v),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 125,
-                    child: CustomPaint(
-                      key: const ValueKey('music-equalizer-curve'),
-                      painter: _EqualizerCurve(
-                        state.levels,
-                        state.minimum,
-                        state.maximum,
-                        interactive ? scheme.primary : scheme.onSurfaceVariant,
-                        scheme.outlineVariant,
+                ),
+                const SizedBox(height: 30),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '频段增益',
+                        style: TextStyle(
+                          fontSize: MusicTypography.bodySize,
+                          fontWeight: MusicTypography.titleWeight,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    '预设',
-                    style: TextStyle(
-                      fontSize: MusicTypography.subheadlineSize,
-                      fontWeight: MusicTypography.bodyWeight,
-                      color: scheme.onSurfaceVariant,
+                    TextButton(
+                      onPressed:
+                          state.binding || state.levels.every((v) => v == 0)
+                          ? null
+                          : controller.clearEffect,
+                      child: const Text('重置'),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  EqualizerPresetPicker(
-                    names: musicEqualizerPresets.keys,
-                    selected: state.preset,
-                    onSelected: state.binding ? null : controller.selectPreset,
-                  ),
-                  const SizedBox(height: 28),
-                  for (var i = 0; i < state.frequencies.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: EqualizerBandControl(
-                        index: i,
-                        frequency: _frequency(state.frequencies[i]),
-                        value: state.levels[i],
-                        minimum: state.minimum,
-                        maximum: state.maximum,
-                        onChanged: interactive
-                            ? (v) => controller.previewBand(i, v)
-                            : null,
-                        onChangeEnd: interactive
-                            ? (_) => unawaited(controller.commitBands())
-                            : null,
-                      ),
-                    ),
-                  if (state.message != null) ...[
-                    Text(
-                      state.message!,
-                      style: TextStyle(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (!state.bound)
-                      BetaGlassButton(
-                        onPressed: state.binding ? null : controller.bind,
-                        accent: true,
-                        child: const Text('重试连接'),
-                      ),
                   ],
-                  const SizedBox(height: 24),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 125,
+                  child: CustomPaint(
+                    key: const ValueKey('music-equalizer-curve'),
+                    painter: _EqualizerCurve(
+                      state.levels,
+                      state.minimum,
+                      state.maximum,
+                      interactive ? scheme.primary : scheme.onSurfaceVariant,
+                      scheme.outlineVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  '预设',
+                  style: TextStyle(
+                    fontSize: MusicTypography.subheadlineSize,
+                    fontWeight: MusicTypography.bodyWeight,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                EqualizerPresetPicker(
+                  names: musicEqualizerPresets.keys,
+                  selected: state.preset,
+                  onSelected: state.binding ? null : controller.selectPreset,
+                ),
+                const SizedBox(height: 28),
+                for (var i = 0; i < state.frequencies.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: EqualizerBandControl(
+                      index: i,
+                      frequency: _frequency(state.frequencies[i]),
+                      value: state.levels[i],
+                      minimum: state.minimum,
+                      maximum: state.maximum,
+                      onChanged: interactive
+                          ? (v) => controller.previewBand(i, v)
+                          : null,
+                      onChangeEnd: interactive
+                          ? (_) => unawaited(controller.commitBands())
+                          : null,
+                    ),
+                  ),
+                if (state.message != null) ...[
+                  Text(
+                    state.message!,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (!state.bound)
+                    BetaGlassButton(
+                      onPressed: state.binding ? null : controller.bind,
+                      accent: true,
+                      child: const Text('重试连接'),
+                    ),
+                ],
+                const SizedBox(height: 24),
+                if (!embedded)
                   CupertinoButton(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      onPressed: () => Navigator.of(
-                        context,
-                        rootNavigator: true,
-                      ).push(betaEntryRoute<void>(const MusicEffectsPage())),
-                      child: Row(
-                        children: [
-                          const Icon(CupertinoIcons.waveform),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              state.effectName ?? '浏览音效',
-                              style: const TextStyle(
-                                fontSize: MusicTypography.calloutSize,
-                              ),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    onPressed: () => Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).push(betaEntryRoute<void>(const MusicEffectsPage())),
+                    child: Row(
+                      children: [
+                        const Icon(CupertinoIcons.waveform),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            state.effectName ?? '浏览音效',
+                            style: const TextStyle(
+                              fontSize: MusicTypography.calloutSize,
                             ),
                           ),
-                          const Icon(CupertinoIcons.chevron_forward, size: 17),
-                        ],
-                      ),
-                    ),
-                  Text(
-                    '设置会自动保存。频段范围由设备提供；音效仅作用于 Mesting Music 的音乐播放。',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: MusicTypography.footnoteSize,
-                      height: 1.6,
+                        ),
+                        const Icon(CupertinoIcons.chevron_forward, size: 17),
+                      ],
                     ),
                   ),
-                ],
-              );
-            },
-          ),
+                Text(
+                  '设置会自动保存。频段范围由设备提供；音效仅作用于 Mesting Music 的音乐播放。',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: MusicTypography.footnoteSize,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
+    return embedded
+        ? controls
+        : MusicFeaturePage(
+            settingsPage: true,
+            title: ref.watch(usesNeteaseProvider) ? '本地均衡器' : '均衡器',
+            child: controls,
+          );
   }
 
   String _frequency(int milliHz) {

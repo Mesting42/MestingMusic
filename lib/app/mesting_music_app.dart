@@ -1,3 +1,5 @@
+import '../core/cache/playback_disk_storage.dart';
+import '../features/music_platform/kugou_official_pcm_providers.dart';
 import '../features/kugou_together/kugou_friend_listen_controller.dart';
 import '../features/themes/theme_pack/theme_pack.dart';
 import '../features/themes/theme_pack/theme_pack_host.dart';
@@ -17,12 +19,14 @@ import '../shared/widgets/beta_control_scope.dart';
 import '../features/music_platform/domain/platform_session.dart';
 import '../features/music_platform/netease/netease_fallback.dart';
 import '../features/music_platform/netease/netease_playback_options.dart';
+import '../features/music_platform/netease/netease_playback_recovery.dart';
 import '../features/music_platform/netease/netease_track_sources.dart';
 import '../features/music_platform/retained_kugou_scope.dart';
 import '../features/music_platform/domain/platform_audio_quality.dart';
 import '../features/downloads/download_source_coordinator.dart';
 import '../features/music_platform/netease/netease_listening_reporter.dart';
 import '../features/music_platform/netease/together/netease_together_controller.dart';
+import '../features/music_platform/netease/together/netease_together_rights.dart';
 import 'dart:async';
 import '../core/haptics/app_haptics.dart';
 import '../features/notifications/notification_coordinator.dart';
@@ -42,12 +46,14 @@ import '../features/legal/presentation/disclaimer_dialog.dart';
 import '../features/lyrics/presentation/lyrics_overlay_coordinator.dart';
 import '../features/app_update/presentation/app_update_coordinator.dart';
 import '../core/audio/playback_providers.dart';
-import '../core/audio/mesting_audio_handler.dart' show PlaybackCandidatePolicy;
+import '../core/audio/mesting_audio_handler.dart'
+    show PlaybackCandidatePolicy, PlaybackContinuationException;
 import '../core/audio/music_equalizer_providers.dart';
 import '../core/platform/distribution_channel.dart';
 import '../features/music_platform/data/embedded_kugou_music_source.dart';
 import '../features/music_platform/data/music_platform_api.dart';
 import '../features/music_platform/music_platform_providers.dart';
+import '../features/music_platform/membership_badge_provider.dart';
 import '../features/music_platform/cross_platform_music_scope.dart';
 import '../features/music_platform/platform_quality_providers.dart';
 import '../features/music_platform/platform_recommendation_providers.dart';
@@ -64,6 +70,10 @@ import '../features/search/search_providers.dart';
 import 'router/app_router.dart';
 import 'system_back_coordinator.dart';
 import '../features/themes/personal_style.dart';
+import '../features/music_platform/guest_catalogue.dart';
+import '../features/music_platform/guest_platform.dart';
+import '../features/music_platform/qishui/qishui_api.dart';
+import '../features/auth/beta_account_choice.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// Fire on first mount as well as switches; a guest may never emit a login
@@ -71,14 +81,24 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 final playbackOwnerBindingProvider = Provider<void>((ref) {
   final persistence = ref.watch(playbackPersistenceControllerProvider);
   final accounts = ref.read(platformAccountProvider.notifier);
-  Future<void> activate(PlatformSession? account) =>
-      persistence.activateOwner(account?.ownerId ?? legacyLibraryOwnerId);
+  Future<void> activate(PlatformSession? account) => persistence.activateOwner(
+    account?.ownerId ??
+        guestPlaybackOwner(
+          ref.read(betaAccountChoiceProvider) == BetaAccountChoice.guest
+              ? ref.read(guestPlatformProvider)
+              : null,
+          legacyLibraryOwnerId,
+        ),
+  );
   accounts.preparePlatformSwitch = (ownerId) =>
       persistence.preparePlatformSwitch(ownerId);
   accounts.restorePlaybackAfterSwitch = activate;
+  accounts.holdPreparedDecoderRelease = () =>
+      ref.read(audioHandlerProvider).holdPreparedDecoderRelease();
   ref.onDispose(() {
     accounts.preparePlatformSwitch = null;
     accounts.restorePlaybackAfterSwitch = null;
+    accounts.holdPreparedDecoderRelease = null;
   });
   ref.listen(platformAccountProvider, (previous, next) {
     // A slow credential read can now finish after the routed app is mounted.
@@ -100,16 +120,22 @@ class MestingMusicApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(glassHapticsBindingProvider);
-    final musicTheme = ref.watch(effectiveMusicThemeProvider);
     final audioHandler = ref.read(audioHandlerProvider);
+    audioHandler.configureDiskStorage(
+      ref.watch(playbackDiskStorageProvider),
+      () => ref.read(platformAccountProvider).value?.ownerId,
+    );
     audioHandler.configurePlaybackPreferences(
       ref.watch(playbackPreferencesProvider),
     );
     audioHandler.configureSynchronizedPlayback(() {
       final platform = ref.read(platformAccountProvider).value?.platform;
       if (platform == MusicPlatform.netease) {
-        return ref.read(neteaseTogetherControllerProvider)?.active ?? false;
+        final room = ref.read(neteaseTogetherControllerProvider);
+        return (usesAndroidTogetherRights
+                ? room?.playingTogether
+                : room?.active) ??
+            false;
       }
       if (platform == MusicPlatform.kugou) {
         return ref.read(togetherControllerProvider).active ||
@@ -117,11 +143,60 @@ class MestingMusicApp extends ConsumerWidget {
       }
       return false;
     });
+    audioHandler.configureSynchronizedAddressWarmup(
+      () =>
+          usesAndroidTogetherRights &&
+          ref.read(platformAccountProvider).value?.platform ==
+              MusicPlatform.netease &&
+          ref.read(neteaseTogetherControllerProvider)?.playingTogether == true,
+      kugouRoom: () =>
+          ref.read(platformAccountProvider).value?.platform ==
+              MusicPlatform.kugou &&
+          ref.read(kugouFriendListenControllerProvider)?.room != null,
+      neteasePlayIntent: () =>
+          ref.read(neteaseTogetherControllerProvider)?.playingIntent,
+    );
     if (DistributionChannel.isBeta) {
-      final source = ref.watch(kugouMusicSourceProvider);
+      NeteaseTogetherController? roomSourceOwner(Track track) {
+        if (track.source != TrackSource.netease ||
+            ref.read(platformAccountProvider).value?.platform !=
+                MusicPlatform.netease) {
+          return null;
+        }
+        final room = ref.read(neteaseTogetherControllerProvider);
+        return room?.sourceRoom == null ? null : room;
+      }
+
+      ref.watch(neteasePrefersOfficialPlaybackProvider);
+      ref.listen(currentMediaItemProvider.select((item) => item.value?.id), (
+        previous,
+        next,
+      ) {
+        // A one-song override ends even when Next uses a downloaded file.
+        if (previous != null && previous != next) {
+          ref.read(neteaseTrackSourcesProvider.notifier).leaveTrack(previous);
+        }
+      });
+
+      NeteaseTrackSource neteaseSourceFor(Track track) => ref
+          .read(neteaseTrackSourcesProvider)
+          .forPlayback(
+            track.id,
+            officialByDefault: ref.read(neteasePrefersOfficialPlaybackProvider),
+          );
+
+      bool explicitlySelectingQuality(
+        Track track,
+        PlatformQualityState quality,
+      ) =>
+          quality.switching &&
+          quality.switchingTrackId == track.id &&
+          (track.source != TrackSource.netease ||
+              quality.roomLimited == ref.read(neteaseTogetherLimitedProvider));
+
       PlatformAudioQuality requestedQualityFor(Track track) {
         final quality = ref.read(platformQualityProvider);
-        return quality.switching && quality.switchingTrackId == track.id
+        return explicitlySelectingQuality(track, quality)
             ? quality.preferred
             : preferredPlaybackQuality(
                 ref.read(defaultPlaybackQualityProvider),
@@ -133,18 +208,92 @@ class MestingMusicApp extends ConsumerWidget {
         Track track,
         bool Function() current, {
         required bool speculative,
+        bool officialPreparation = false,
       }) async {
         final requestedQuality = requestedQualityFor(track);
+        final quality = ref.read(platformQualityProvider);
+        final explicitQuality = explicitlySelectingQuality(track, quality);
         // Soda's decoded temporary file belongs to a specific credential.
         // A restored media item must revalidate the active official account.
-        if (track.hasLocalAudio && track.source != TrackSource.qishui) {
+        if (track.hasLocalAudio &&
+            track.source != TrackSource.qishui &&
+            !(track.source == TrackSource.netease &&
+                ref.read(neteaseTogetherLimitedProvider))) {
           return track;
+        }
+        if (track.source == TrackSource.kugou ||
+            track.source == TrackSource.netease ||
+            track.source == TrackSource.qishui) {
+          await ref.read(platformAccountProvider.future);
+          final guest = ref.read(activeGuestPlatformProvider);
+          if (guest != null) {
+            if (track.source.name != guest.name) {
+              throw const MusicPlatformException('游客平台已切换，请重新选择歌曲');
+            }
+            bool guestCurrent() =>
+                current() &&
+                ref.read(activeGuestPlatformProvider) == guest &&
+                !ref.read(guestPlatformProvider.notifier).switching;
+            if (!guestCurrent()) {
+              throw const MusicPlatformException('游客平台正在切换，请稍后重试');
+            }
+            try {
+              final resolved = await switch (guest) {
+                MusicPlatform.kugou =>
+                  explicitQuality
+                      ? ref
+                            .read(guestKugouSourceProvider)
+                            .resolveTrack(
+                              track,
+                              quality: requestedQuality,
+                              requireRequestedQuality: true,
+                            )
+                      : ref
+                            .read(guestKugouSourceProvider)
+                            .resolveGuestTrack(track, current: guestCurrent),
+                MusicPlatform.netease =>
+                  ref
+                      .read(guestNeteaseRepositoryProvider)
+                      .resolve(track, requestedQuality, guest: true),
+                MusicPlatform.qishui =>
+                  ref
+                      .read(guestQishuiRepositoryProvider)
+                      .resolve(
+                        track,
+                        requireQuality: false,
+                        stillCurrent: guestCurrent,
+                      ),
+              };
+              if (!guestCurrent()) {
+                throw const MusicPlatformException('播放选择已变化，请重新选择歌曲');
+              }
+              if (!resolved.isPlayable) {
+                throw MusicPlatformException(resolved.availabilityMessage);
+              }
+              return resolved;
+            } on MusicPlatformException catch (error) {
+              if (guestCurrent() &&
+                  {'20017', '20018', '301', '302'}.contains(error.code)) {
+                throw GuestPlatformLoginRequired(guest);
+              }
+              rethrow;
+            } on QishuiException catch (error) {
+              if (guestCurrent() &&
+                  error.kind == QishuiFailureKind.authentication) {
+                throw const GuestPlatformLoginRequired(MusicPlatform.qishui);
+              }
+              rethrow;
+            }
+          }
         }
         if (track.source == TrackSource.netease ||
             track.source == TrackSource.kugou) {
           final identity = await ref.read(platformAccountProvider.future);
           if (identity?.platform != MusicPlatform.qishui &&
               (identity?.platform.name ?? 'kugou') != track.source.name) {
+            if (officialPreparation) {
+              throw const MusicPlatformException('当前平台与歌曲来源不同');
+            }
             final quality = ref.read(platformQualityProvider);
             return resolveSupplementaryMusic(
               ref,
@@ -178,6 +327,7 @@ class MestingMusicApp extends ConsumerWidget {
                       quality.switching && quality.switchingTrackId == track.id,
                   stillCurrent: current,
                   allowEncryptedPreparation: !speculative,
+                  prepareQueuedEncryptedAudio: speculative,
                 ),
           );
         }
@@ -186,20 +336,31 @@ class MestingMusicApp extends ConsumerWidget {
           if (identity?.platform != MusicPlatform.netease) {
             throw const MusicPlatformException('请先切换到网易云账号播放这首歌');
           }
-          return resolveNeteasePlayback(
-            ref,
-            track,
-            requestedQuality,
-            requireQuality:
-                ref.read(platformQualityProvider).switching &&
-                ref.read(platformQualityProvider).switchingTrackId == track.id,
-            ownerCurrent: current,
-          );
+          try {
+            final room = roomSourceOwner(track);
+            return await resolveNeteasePlayback(
+              ref,
+              track,
+              requestedQuality,
+              requireQuality: explicitQuality,
+              ownerCurrent: current,
+              officialPreparation: officialPreparation,
+              speculative: speculative,
+              joinedRoom: room != null,
+              roomSource:
+                  room?.roomSourceFor(track.platformSongId) ??
+                  NeteaseTrackSource.automatic,
+            );
+          } on MusicPlatformException catch (error) {
+            if (error.code.startsWith('together_')) {
+              throw PlaybackContinuationException(error.message);
+            }
+            rethrow;
+          }
         }
-        if (source is! EmbeddedKugouMusicSource ||
-            track.source != TrackSource.kugou) {
-          return track;
-        }
+        if (track.source != TrackSource.kugou) return track;
+        final source = ref.read(kugouMusicSourceProvider);
+        if (source is! EmbeddedKugouMusicSource) return track;
         final activeKugou = await ref.read(platformAccountProvider.future);
         if (activeKugou != null &&
             activeKugou.platform != MusicPlatform.kugou) {
@@ -237,44 +398,121 @@ class MestingMusicApp extends ConsumerWidget {
           );
         },
         ownedResolver: resolveTrack,
-        localResolver: (track, current) => ref
-            .read(downloadedPlaybackResolverProvider)
-            .resolve(track, current: current),
+        restoreResolver: (track, current, {required speculative}) =>
+            resolveTrack(
+              track,
+              current,
+              speculative: speculative,
+              // The saved NetEase song uses the same source choice and access
+              // checks as manual playback, including an allowed alternate.
+              officialPreparation: track.source != TrackSource.netease,
+            ),
+        localResolver: (track, current) =>
+            (track.isRemote && ref.read(activeGuestPlatformProvider) != null) ||
+                (track.source == TrackSource.netease &&
+                    ref.read(neteaseTogetherLimitedProvider))
+            ? Future.value(null)
+            : ref
+                  .read(downloadedPlaybackResolverProvider)
+                  .resolve(track, current: current),
+        // The stable disk key does not distinguish a private NetEase URL
+        // from the same recording and tier returned by the public API.
+        useStableDiskCache: (track) =>
+            track.source != TrackSource.netease ||
+            !ref.read(neteaseTogetherLimitedProvider),
         sourceScope: (track) {
           final identity = ref.read(platformAccountProvider).value;
+          final room = roomSourceOwner(track);
           final quality = ref.read(platformQualityProvider);
+          final guest = ref.read(activeGuestPlatformProvider);
+          if (guest != null) {
+            return (
+              guest,
+              quality.switching && quality.switchingTrackId == track.id
+                  ? quality.preferred
+                  : null,
+            );
+          }
           return (
             ref.read(downloadedPlaybackResolverProvider).revision,
             identity?.ownerId,
             identity?.token,
             requestedQualityFor(track),
-            quality.switching && quality.switchingTrackId == track.id,
+            explicitlySelectingQuality(track, quality),
             track.source == TrackSource.netease
                 ? (
-                    ref.read(neteaseTrackSourcesProvider)[track.id],
+                    // A warmed alternate URL must not survive a change to
+                    // member playback or the end of a manual override.
+                    neteaseSourceFor(track),
+                    ref.read(neteasePrefersOfficialPlaybackProvider),
                     ref.read(neteasePlaybackOptionsProvider),
                     ref.read(neteaseFallbackEnabledProvider),
+                    ref.read(neteaseTogetherLimitedProvider),
+                    room?.sourceRoom,
+                    room?.roomSourceFor(track.platformSongId),
                   )
+                : null,
+            track.source == TrackSource.kugou
+                ? ref.read(kugouFriendListenControllerProvider)?.room?.id
                 : null,
             ref.read(retainedKugouScopeProvider),
             ref.read(retainedNeteaseEpochProvider),
           );
         },
         skipUnplayableTrack: qishuiCanSkipPlaybackFailure,
+        skipUnplayableOnAutomaticAdvance: (track, error) =>
+            neteaseCanSkipPlaybackFailure(track, error) &&
+            roomSourceOwner(track) == null &&
+            !ref.read(neteaseTogetherLimitedProvider),
         candidatePolicy: (track) {
+          final room = roomSourceOwner(track);
+          if (room != null) {
+            final scope = room.sourceRoom;
+            final selection = room.roomSourceFor(track.platformSongId);
+            final quality = ref.read(platformQualityProvider);
+            final strict = explicitlySelectingQuality(track, quality);
+            final requested = requestedQualityFor(track);
+            bool owns() =>
+                room.current &&
+                room.sourceRoom == scope &&
+                room.roomSourceFor(track.platformSongId) == selection;
+            return PlaybackCandidatePolicy(
+              allowRecoveredPreview: false,
+              refresh: (failed, current) => resolveNeteasePlayback(
+                ref,
+                track,
+                requested,
+                requireQuality: strict,
+                ownerCurrent: () => current() && owns(),
+                refreshSource: failed,
+                joinedRoom: true,
+                roomSource: selection,
+                allowRoomPreview: false,
+              ),
+              next: (excluded, current) => resolveNeteasePlayback(
+                ref,
+                track,
+                requested,
+                requireQuality: strict,
+                ownerCurrent: () => current() && owns(),
+                excludedPlaybackAdapters: excluded,
+                joinedRoom: true,
+                roomSource: selection,
+                allowRoomPreview: false,
+              ),
+            );
+          }
           if (track.source != TrackSource.netease ||
+              ref.read(neteaseTogetherLimitedProvider) ||
               track.hasLocalAudio ||
               ref.read(platformAccountProvider).value?.platform !=
                   MusicPlatform.netease) {
             return null;
           }
-          final selected =
-              ref.read(neteaseTrackSourcesProvider)[track.id] ??
-              NeteaseTrackSource.automatic;
+          final selected = neteaseSourceFor(track);
           final preferred = requestedQualityFor(track);
           final quality = ref.read(platformQualityProvider);
-          final strict =
-              quality.switching && quality.switchingTrackId == track.id;
+          final strict = explicitlySelectingQuality(track, quality);
           final automatic = selected == NeteaseTrackSource.automatic;
           return PlaybackCandidatePolicy(
             manualLabel: automatic ? null : selected.label,
@@ -299,24 +537,18 @@ class MestingMusicApp extends ConsumerWidget {
           );
         },
         rejectCachedSource: (track) {
-          if (track.source == TrackSource.netease) {
+          if (roomSourceOwner(track) != null) {
+            rejectNeteaseRoomAddress(ref, track);
+          }
+          if (track.source == TrackSource.netease &&
+              track.audioOrigin?.isNetease != true &&
+              ref.read(activeGuestPlatformProvider) == null) {
             ref.read(neteaseFallbackResolverProvider).rejectCachedUrl(track);
           }
         },
         cancelResolution: () =>
             ref.read(neteasePlaybackRequestsProvider).cancel(),
       );
-    }
-    if (DistributionChannel.isBeta) {
-      ref.watch(qishuiEffectsProvider);
-      ref.watch(qishuiHistorySyncProvider);
-      ref.watch(qishuiListeningSyncProvider);
-      ref.watch(musicEqualizerProvider);
-      ref.watch(platformRecommendationBindingProvider);
-      ref.watch(audiobookProgressBindingProvider);
-      ref.watch(platformListeningSyncProvider);
-      ref.watch(neteaseListeningReporterProvider);
-      ref.watch(neteaseTogetherControllerProvider);
     }
     final radioController = DistributionChannel.isBeta
         ? null
@@ -351,6 +583,38 @@ class MestingMusicApp extends ConsumerWidget {
         }
       });
     }
+
+    const presentation = _MusicPresentation();
+    if (!DistributionChannel.isBeta) return presentation;
+    return Consumer(
+      child: presentation,
+      builder: (context, ref, child) {
+        // Active-account services follow their own providers. Their changes
+        // neither recreate the presentation nor rebind the playback resolver
+        // and invalidate a decoder just prepared for the new owner.
+        ref.watch(qishuiEffectsProvider);
+        ref.watch(qishuiHistorySyncProvider);
+        ref.watch(qishuiListeningSyncProvider);
+        ref.watch(musicEqualizerProvider);
+        ref.watch(kugouOfficialPcmProvider);
+        ref.watch(platformRecommendationBindingProvider);
+        ref.watch(audiobookProgressBindingProvider);
+        ref.watch(platformListeningSyncProvider);
+        ref.watch(neteaseListeningReporterProvider);
+        ref.watch(neteaseTogetherControllerProvider);
+        return child!;
+      },
+    );
+  }
+}
+
+class _MusicPresentation extends ConsumerWidget {
+  const _MusicPresentation();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(glassHapticsBindingProvider);
+    final musicTheme = ref.watch(effectiveMusicThemeProvider);
     final application = MaterialApp.router(
       // Native Cupertino pickers use these delegates too; the product is
       // Chinese even when Android's current system language is English.
@@ -369,6 +633,13 @@ class MestingMusicApp extends ConsumerWidget {
         ),
         ref.watch(appThemePackProvider),
       ),
+      // Flutter interpolates the palette and its glass theme extensions while
+      // keeping the router, playback chrome and scroll positions mounted.
+      themeAnimationDuration:
+          MediaQuery.maybeDisableAnimationsOf(context) == true
+          ? Duration.zero
+          : const Duration(milliseconds: 260),
+      themeAnimationCurve: Curves.easeInOutCubic,
       routerConfig: appRouter,
       builder: (context, child) {
         final themed = MusicApplicationTheme(

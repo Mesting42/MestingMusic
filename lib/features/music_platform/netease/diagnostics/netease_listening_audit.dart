@@ -1,5 +1,8 @@
 import 'dart:convert';
 import '../../listening_sync/listening_sync_models.dart';
+import '../footprint/official_footprint.dart';
+import '../netease_listening_source.dart';
+import 'netease_footprint_observations.dart';
 
 /// Small input DTO: database rows and track snapshots never enter the export
 /// builder. The adapter decides which local records are NetEase song records.
@@ -54,6 +57,37 @@ int? _nonnegative(ListeningSyncEntry entry, String key) {
       : null;
 }
 
+final _dayFormat = RegExp(r'^\d{4}-(0[1-9]|1[0-2])-\d{2}$');
+final _playKey = RegExp(r'^(netease-play:\d+:([1-9]\d*)(?::\d+)?)(:start)?$');
+
+String? _playbackKey(ListeningSyncEntry entry) {
+  final match = _playKey.firstMatch(entry.id);
+  if (match == null ||
+      match[2] != entry.text('id') ||
+      (match[3] != null) != neteaseStartKinds.contains(entry.kind)) {
+    return null;
+  }
+  return match[1];
+}
+
+String? _officialEventDay(ListeningSyncEntry entry, String field) {
+  final ms = entry.number(field);
+  if (ms <= 0 || ms > 7258118400000) return null;
+  return footprintDay(DateTime.fromMillisecondsSinceEpoch(ms));
+}
+
+Map<String, String> _readbackDays(ListeningSyncEntry entry) {
+  final days = entry.payload['recentReadbackDays'];
+  if (days is! Map || entry.number('recentPlayTimeMs') <= 0) return {};
+  return {
+    for (final fact in days.entries)
+      if (fact.key is String &&
+          _dayFormat.hasMatch(fact.key as String) &&
+          fact.value is bool)
+        fact.key as String: fact.value == true ? 'seen' : 'notInRecentResponse',
+  };
+}
+
 /// Read-only, owner-bound monthly evidence. Export is a strict whitelist of
 /// counts, durations, calendar days and anonymous report-local song groups.
 /// No arbitrary payload, title, URL, cookie, real event/song/account ID or exact
@@ -72,6 +106,8 @@ class NeteaseListeningAudit {
       data['startEvents'] as Map<String, Object?>;
   Map<String, Object?> get fields =>
       data['missingFields'] as Map<String, Object?>;
+  int get footprintObservationCount =>
+      (data['officialDayObservations'] as List).length;
 
   static NeteaseListeningAudit build({
     required String owner,
@@ -130,16 +166,18 @@ class NeteaseListeningAudit {
         actualMs = 0,
         unknownActual = 0,
         startCount = 0,
-        recent = 0;
+        recent = 0,
+        legacyRecent = 0;
     var missingReal = 0, missingStart = 0, missingMedia = 0, legacy = 0;
     var detailCount = 0;
     final seen = <String>{};
+    final playGroups = <String, String>{};
+    final officialDays = <String>{};
     final scoped =
         entries
             .where(
               (e) =>
-                  e.ownerId == owner &&
-                  {'netease-scrobble', 'netease-startplay'}.contains(e.kind),
+                  e.ownerId == owner && neteaseListeningKinds.contains(e.kind),
             )
             .toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -148,7 +186,12 @@ class NeteaseListeningAudit {
       final (date, source) = _eventDate(entry);
       available.add(auditMonth(date));
       if (auditMonth(date) != month) continue;
-      final isDuration = entry.kind == 'netease-scrobble';
+      final officialDay = footprintDay(date);
+      officialDays.add(officialDay);
+      final isDuration = !neteaseStartKinds.contains(entry.kind);
+      final confirmed = !isDuration && entry.number('recentPlayTimeMs') > 0;
+      final oldMatch =
+          !isDuration && !confirmed && entry.payload['cloudConfirmed'] == true;
       final real = _nonnegative(entry, 'realtime'),
           media = _nonnegative(entry, 'time');
       final heard =
@@ -172,14 +215,25 @@ class NeteaseListeningAudit {
         if (entry.number('protocolVersion') < 2) legacy++;
       } else {
         startCount++;
-        if (entry.payload['cloudConfirmed'] == true) recent++;
+        if (confirmed) recent++;
+        if (oldMatch) legacyRecent++;
       }
       detailCount++;
       if (detail.length < detailLimit) {
+        final key = _playbackKey(entry);
+        final transport = entry.text('reportTransport');
+        final businessCode = _nonnegative(entry, 'reportBusinessCode');
+        final endReason = entry.text('endReason');
         detail.add({
           'entry': 'entry-$detailCount',
           'kind': isDuration ? 'duration' : 'start',
           'day': _day(date),
+          'officialStartDay': officialDay,
+          if (key != null)
+            'playGroup': playGroups.putIfAbsent(
+              key,
+              () => 'play-${playGroups.length + 1}',
+            ),
           'dateSource': source,
           'songGroup': group(entry.text('id')),
           'state': entry.state.name,
@@ -188,14 +242,58 @@ class NeteaseListeningAudit {
           'realtimeSeconds': isDuration ? real : null,
           'missingStartlogtime': startMissing,
           'protocolV2': entry.number('protocolVersion') >= 2,
-          'recentPlayConfirmed':
-              !isDuration && entry.payload['cloudConfirmed'] == true,
+          'recentPlayConfirmed': confirmed,
+          if (oldMatch) 'legacyRecentPlayMatch': true,
+          if (confirmed) 'recentReadbacks': _readbackDays(entry),
+          if (isDuration) ...{
+            'lastMeasuredDay': _officialEventDay(entry, 'measuredAtMs'),
+            'closedDay': _officialEventDay(entry, 'closedAtMs'),
+            if (endReason == 'playend' || endReason == 'interrupt')
+              'endReason': endReason,
+          },
+          'dispatchedDay': _officialEventDay(entry, 'dispatchedAtMs'),
+          'outcomeDay': _officialEventDay(entry, 'outcomeAtMs'),
+          if (transport == 'weblog' ||
+              transport == 'android-bi-v3' ||
+              transport == neteaseDesktopLogTransport)
+            'transport': transport,
+          if (entry.payload['blockedByStartReceipt'] == true)
+            'blockedByStartReceipt': true,
+          if (businessCode != null && businessCode <= 99999)
+            'businessCode': businessCode,
         });
       }
     }
+    final observations = <Map<String, Object?>>[];
+    for (final entry in entries) {
+      if (entry.ownerId != owner ||
+          entry.kind != neteaseFootprintObservationKind) {
+        continue;
+      }
+      final day = entry.text('day');
+      final observedDay = entry.text('observedDay');
+      final source = entry.text('source');
+      if (!_dayFormat.hasMatch(day) ||
+          !_dayFormat.hasMatch(observedDay) ||
+          !neteaseFootprintObservationSources.contains(source) ||
+          day.compareTo(observedDay) > 0 ||
+          !seen.add(entry.id)) {
+        continue;
+      }
+      available.add(day.substring(0, 7));
+      if (!day.startsWith('$month-') && !officialDays.contains(day)) continue;
+      observations.add({
+        'day': day,
+        'observedDay': observedDay,
+        'source': source,
+        'firstSongSeconds': _nonnegative(entry, 'firstSongSeconds'),
+        'lastSongSeconds': _nonnegative(entry, 'lastSongSeconds'),
+        'reads': _nonnegative(entry, 'reads'),
+      });
+    }
     final months = available.toList()..sort((a, b) => b.compareTo(a));
     final result = <String, Object?>{
-      'schema': 'mesting-netease-monthly-audit-v1',
+      'schema': 'mesting-netease-monthly-audit-v2',
       'month': month,
       'generatedDay': _day(now),
       'readOnly': true,
@@ -215,6 +313,7 @@ class NeteaseListeningAudit {
       'startEvents': <String, Object?>{
         'events': startCount,
         'recentPlayConfirmed': recent,
+        'legacyRecentPlayMatches': legacyRecent,
       },
       'missingFields': <String, Object?>{
         'durationMissingRealtime': missingReal,
@@ -224,11 +323,14 @@ class NeteaseListeningAudit {
       },
       'localDays': localDays,
       'entries': detail,
+      'officialDayObservations': observations,
       'totalDetailEntries': detailCount,
       'detailTruncated': detail.length < detailCount,
       'limitations': [
         'Local daily durations and per-play start-month durations use different calendar attribution; do not subtract them as exact missing cloud time.',
         'Accepted is a log receipt; recent confirmation applies to start logs, not cloud-footprint duration inclusion.',
+        'A playGroup links events within this file. Recent readbacks cover the bounded recent list; absence there leaves retention unknown.',
+        'Official day observations are account-level song seconds keyed by officialStartDay. A null value means the report omitted that day.',
         'Missing fields describe saved local payloads. Older transmission-time headers/fields are not recoverable from these rows.',
         'Open and queued journal states also include preserved rows whose actual source could not be verified.',
         'Daily aggregates do not reconstruct exact plays. No log is replayed, rewritten, or fabricated by this report.',

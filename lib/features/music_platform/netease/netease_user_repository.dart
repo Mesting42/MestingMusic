@@ -1,7 +1,11 @@
+import '../../../shared/models/playlist_play_count.dart';
+import 'dart:convert';
+
 import '../data/music_platform_api.dart';
 import '../domain/platform_search_user.dart';
 import 'netease_music_repository.dart';
 import 'netease_connection_models.dart';
+import 'netease_features_repository.dart';
 
 class NeteaseUserPage<T> {
   const NeteaseUserPage(this.items, this.more, {int? consumed})
@@ -19,9 +23,39 @@ class NeteasePublicPlaylist {
     required this.cover,
     required this.creator,
     required this.trackCount,
+    this.visible = true,
+    this.playCount,
   });
   final String id, name, cover, creator;
   final int trackCount;
+  final int? playCount;
+  final bool visible;
+}
+
+class NeteaseArtistProfile {
+  const NeteaseArtistProfile({
+    required this.name,
+    required this.cover,
+    required this.bio,
+    required this.role,
+    this.userId,
+    this.fans,
+  });
+
+  final String name, cover, bio, role;
+  final String? userId;
+  final int? fans;
+}
+
+enum NeteaseProfileSection { music, podcasts, notes }
+
+/// Optional decoration and visibility metadata is fetched separately from the
+/// basic profile so a missing customization cannot hide the user's identity.
+class NeteaseProfilePresentation {
+  const NeteaseProfilePresentation({this.background = '', this.sections});
+
+  final String background;
+  final Map<NeteaseProfileSection, int?>? sections;
 }
 
 /// Independent from Mesting's own social backend. Every call uses the captured
@@ -42,10 +76,209 @@ class NeteaseUserRepository {
     if ('${profile['userId'] ?? ''}' != id) {
       throw const MusicPlatformException('该用户资料暂时不可用');
     }
-    return PlatformSearchUser.fromNetease(
-      profile,
-      level: int.tryParse('${result['level']}'),
+    return PlatformSearchUser.fromNetease({
+      ...profile,
+      if (profile['ipLocation'] == null && result['ipLocation'] != null)
+        'ipLocation': result['ipLocation'],
+    }, level: int.tryParse('${result['level']}'));
+  }
+
+  Future<List<NeteaseItem>> publicPodcasts(String id) async {
+    validateId(id);
+    final result = await _profileRead(_podcastsPath, {
+      'userId': int.parse(id),
+      'limit': 30,
+      'offset': 0,
+    });
+    final entries = _profileRows(result, 'djRadios', 'count', '播客');
+    return [
+      for (final radio in entries)
+        if (_validId(radio['id']))
+          NeteaseItem(
+            id: '${radio['id']}',
+            name: NeteaseMusicRepository.clean(radio['name']),
+            subtitle: NeteaseMusicRepository.clean(radio['desc']),
+            cover: '${radio['picUrl'] ?? ''}',
+            kind: NeteaseEntity.podcast,
+          ),
+    ];
+  }
+
+  static const _tabsPath = '/api/personal/home/page/tabs';
+  static const _backgroundPath = '/api/user/page/pretend/info';
+  static const _podcastsPath = '/api/djradio/get/byuser/v1';
+  static const _notesPath = '/api/mlog/mymlog/get/v1';
+
+  Future<Map<String, dynamic>> _profileRead(
+    String path,
+    Map<String, Object?> payload,
+  ) => music.api.request(path, payload, expectedCredential: music.credential);
+
+  Future<NeteaseProfilePresentation> profilePresentation(String id) async {
+    validateId(id);
+    final query = jsonEncode({'userId': int.parse(id)});
+    final batch = await _profileRead('/api/batch', {
+      _tabsPath: query,
+      _backgroundPath: query,
+    });
+    final tabs = _successfulChildData(batch[_tabsPath])['tabs'];
+    final backgroundData = _successfulChildData(batch[_backgroundPath]);
+    final background = NeteaseMusicRepository.object(
+      backgroundData['backgroundValue'],
     );
+    final pictures = background['multiPicValueList'];
+    String firstPicture(Iterable<Object?> fields) => fields
+        .whereType<String>()
+        .map((value) => value.trim())
+        .firstWhere(
+          (value) =>
+              value.startsWith('https://') || value.startsWith('http://'),
+          orElse: () => '',
+        );
+    return NeteaseProfilePresentation(
+      background: firstPicture([
+        background['videoPic'],
+        background['singlePicValue'],
+        if (pictures is List) ...pictures,
+        background['fullPicValue'],
+      ]),
+      sections: tabs is List ? _profileSections(tabs) : null,
+    );
+  }
+
+  static Map<String, dynamic> _successfulChildData(Object? raw) {
+    final fields = NeteaseMusicRepository.object(raw);
+    if (fields['code'] != null && '${fields['code']}' != '200') return const {};
+    return NeteaseMusicRepository.object(fields['data']);
+  }
+
+  /// A successful tab list is authoritative for this visitor. An unavailable
+  /// tab request stays unknown so the caller can still open either section.
+  static Map<NeteaseProfileSection, int?> _profileSections(List tabs) {
+    final sections = <NeteaseProfileSection, int?>{
+      NeteaseProfileSection.music: null,
+    };
+    for (final tab in NeteaseMusicRepository.rows(tabs)) {
+      final info = NeteaseMusicRepository.object(tab['tabInfo']);
+      final title = NeteaseMusicRepository.clean(info['title']);
+      final name = '${tab['tabName'] ?? ''}'.toLowerCase();
+      final subtitle = NeteaseMusicRepository.object(info['subTitle']);
+      final count = int.tryParse('${subtitle['count']}');
+      if (title.contains('播客') || name == 'podcast' || name == 'radio') {
+        sections[NeteaseProfileSection.podcasts] = count;
+      } else if (title.contains('笔记') || name == 'note' || name == 'mlog') {
+        sections[NeteaseProfileSection.notes] = count;
+      }
+    }
+    return Map.unmodifiable(sections);
+  }
+
+  /// Notes are MLog resources. The legacy event endpoint remains in use for
+  /// the separate public activity entry, where normal user events are expected.
+  Future<List<String>> publicNotes(String id) async {
+    validateId(id);
+    final result = await _profileRead(_notesPath, {
+      'targetUserId': int.parse(id),
+      'limit': 12,
+      'time': -1,
+    });
+    final data = NeteaseMusicRepository.object(result['data']);
+    final entries = _profileRows(data, 'mlogs', 'totalCount', '笔记');
+    return [for (final entry in entries) ?_noteText(entry['resource'])];
+  }
+
+  static String? _noteText(Object? raw) {
+    final resource = NeteaseMusicRepository.object(raw);
+    if (resource.isEmpty) return null;
+    final base = NeteaseMusicRepository.object(resource['mlogBaseData']);
+    for (final candidate in [
+      base['text'],
+      base['desc'],
+      resource['text'],
+      resource['title'],
+    ]) {
+      final text = NeteaseMusicRepository.clean(candidate);
+      if (text.isNotEmpty) return text;
+    }
+    return '图文笔记';
+  }
+
+  static List<Map<String, dynamic>> _profileRows(
+    Map<String, dynamic> payload,
+    String field,
+    String countField,
+    String label,
+  ) {
+    final list = payload[field];
+    if (list is List) return NeteaseMusicRepository.rows(list);
+    // The Android payload can omit the array when its explicit count is zero.
+    // A missing array alone could also mean the server sent an error envelope.
+    if (list == null && int.tryParse('${payload[countField]}') == 0) {
+      return const [];
+    }
+    throw MusicPlatformException('$label列表暂时无法读取');
+  }
+
+  Future<NeteaseArtistProfile> artistProfile(String id) async {
+    validateId(id);
+    final detail = await music.call('/artist/detail', {'id': id});
+    final data = NeteaseMusicRepository.object(detail['data']);
+    final artist = NeteaseMusicRepository.object(data['artist']);
+    final user = NeteaseMusicRepository.object(data['user']);
+    final identity = NeteaseMusicRepository.object(data['identify']);
+    final counters = await _artistStats(id);
+    final fanCount = int.tryParse(
+      '${counters['fansCount'] ?? user['followeds']}',
+    );
+    return NeteaseArtistProfile(
+      name: NeteaseMusicRepository.clean(artist['name']),
+      cover: NeteaseMusicRepository.clean(artist['cover'] ?? artist['picUrl']),
+      bio: NeteaseMusicRepository.clean(artist['briefDesc']),
+      role: NeteaseMusicRepository.clean(identity['imageDesc']),
+      userId: _validId(user['userId']) ? '${user['userId']}' : null,
+      fans: fanCount != null && fanCount >= 0 ? fanCount : null,
+    );
+  }
+
+  /// Stats are optional. Preserve already-returned artist identity when the
+  /// platform declines a counters read for this account.
+  Future<Map<String, dynamic>> _artistStats(String id) async {
+    try {
+      final result = await music.api.request('/api/artist/detail/dynamic', {
+        'id': id,
+      }, expectedCredential: music.credential);
+      return NeteaseMusicRepository.object(result['data']);
+    } on MusicPlatformException {
+      return const {};
+    }
+  }
+
+  /// User events use the profile UID, not an artist ID. Limit the initial
+  /// preview to published text the service already returned to this visitor.
+  Future<List<String>> publicActivity(String id) async {
+    validateId(id);
+    final result = await music.call('/user/event', {'uid': id, 'limit': 12});
+    if (result['events'] is! List) {
+      throw const MusicPlatformException('公开动态暂时无法读取');
+    }
+    final posts = <String>[];
+    for (final event in NeteaseMusicRepository.rows(result['events'])) {
+      final encoded = event['json'];
+      Object? decoded = encoded;
+      if (encoded is String) {
+        try {
+          decoded = jsonDecode(encoded);
+        } on FormatException {
+          continue;
+        }
+      }
+      final fields = NeteaseMusicRepository.object(decoded);
+      final text = NeteaseMusicRepository.clean(
+        fields['msg'] ?? fields['text'],
+      );
+      if (text.isNotEmpty) posts.add(text);
+    }
+    return posts;
   }
 
   Future<NeteasePersonalStats> personalStats(String id) async {
@@ -205,15 +438,26 @@ class NeteaseUserRepository {
     return NeteaseUserPage(
       [
         for (final row in values)
-          if ('${row['privacy'] ?? 0}' == '0' &&
+          if (('${row['privacy'] ?? 0}' == '0' ||
+                  '${row['specialType']}' == '5') &&
               '${row['id'] ?? ''}'.isNotEmpty)
             NeteasePublicPlaylist(
               id: '${row['id']}',
-              name: NeteaseMusicRepository.clean(row['name']),
-              cover: '${row['coverImgUrl'] ?? ''}',
+              name: '${row['privacy'] ?? 0}' == '0'
+                  ? NeteaseMusicRepository.clean(row['name'])
+                  : '喜欢的音乐',
+              cover: '${row['privacy'] ?? 0}' == '0'
+                  ? '${row['coverImgUrl'] ?? ''}'
+                  : '',
               creator:
                   '${NeteaseMusicRepository.object(row['creator'])['userId'] ?? ''}',
-              trackCount: int.tryParse('${row['trackCount']}') ?? 0,
+              trackCount: '${row['privacy'] ?? 0}' == '0'
+                  ? int.tryParse('${row['trackCount']}') ?? 0
+                  : 0,
+              visible: '${row['privacy'] ?? 0}' == '0',
+              playCount: '${row['privacy'] ?? 0}' == '0'
+                  ? playlistPlayCount(row)
+                  : null,
             ),
       ],
       result['more'] == true || (result['more'] == null && values.length == 30),

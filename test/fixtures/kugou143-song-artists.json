@@ -1,0 +1,22 @@
+{
+  "status": 1,
+  "data": {
+    "lists": [
+      {
+        "HQFileHash": "828AAE0D1B79E65FE1411D76FD62A85F",
+        "SQFileHash": "9D2AB16D2AE376315C38FAEB09584846",
+        "SongName": "大眠 (鼓点节奏版)",
+        "SingerName": "DJ九局",
+        "FileHash": "D97DC27376D8FEDCAAF0C48A9A6C45C0",
+        "MixSongID": "815472053",
+        "Singers": [
+          {
+            "name": "DJ九局",
+            "id": 17715830,
+            "ip_id": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
 
 /// Shared interaction signal only. It owns no audio/network work and does not
@@ -44,9 +45,12 @@ class ThemePackInteractionBoundary extends StatefulWidget {
 class _ThemePackInteractionBoundaryState
     extends State<ThemePackInteractionBoundary>
     with WidgetsBindingObserver {
+  static const _quietDelay = Duration(milliseconds: 400);
   final _paused = ValueNotifier(false);
   final _pointers = <int>{};
+  final _clock = GestureBinding.instance.samplingClock.stopwatch()..start();
   Timer? _settled;
+  Duration _resumeAfter = Duration.zero;
   bool _scrolling = false, _background = false;
   void _publish() => _paused.value =
       widget.switching || _scrolling || _pointers.isNotEmpty || _background;
@@ -84,15 +88,26 @@ class _ThemePackInteractionBoundaryState
   }
 
   void _quietPeriod() {
-    _scrolling = true;
-    _publish();
-    _settled?.cancel();
     // Also cover in-page lyric/cover transitions and release springs which
-    // do not own a Navigator route. New input extends this quiet period.
-    _settled = Timer(const Duration(milliseconds: 400), () {
-      _scrolling = false;
+    // do not own a Navigator route. Keep one timer during sustained input
+    // while still waiting the whole quiet period after the last event.
+    _resumeAfter = _clock.elapsed + _quietDelay;
+    if (!_scrolling) {
+      _scrolling = true;
       _publish();
-    });
+    }
+    _settled ??= Timer(_quietDelay, _resumeWhenQuiet);
+  }
+
+  void _resumeWhenQuiet() {
+    final remaining = _resumeAfter - _clock.elapsed;
+    if (remaining > Duration.zero) {
+      _settled = Timer(remaining, _resumeWhenQuiet);
+      return;
+    }
+    _settled = null;
+    _scrolling = false;
+    _publish();
   }
 
   @override

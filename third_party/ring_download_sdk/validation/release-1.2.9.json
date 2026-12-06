@@ -1,0 +1,120 @@
+{
+  "version": "1.2.9",
+  "platform": "android",
+  "source_commit": "2755ca1d86ede0a76b0417223ee08517da0978a1",
+  "based_on_formal_sdk": {
+    "version": "1.2.8",
+    "sha256": "496ab596524e4e2d57ea0eff9f64fb789e960c93a1574652d5cf469c79c764a7"
+  },
+  "android": {
+    "fixed_pairs": 6,
+    "active_cancel_rounds": 2,
+    "full_sha_and_cleanup_passed": true,
+    "sampled_memory_check_passed": true,
+    "groups": {
+      "baseline": {
+        "median_ms": 15930.5,
+        "worst_ms": 27345,
+        "longest_verified_gap_ms": 509,
+        "longest_persisted_gap_ms": 1460,
+        "app_extra_bytes": 8965885,
+        "repeat_reserved_bytes": 4194304
+      },
+      "candidate": {
+        "median_ms": 16250.5,
+        "worst_ms": 19400,
+        "longest_verified_gap_ms": 534,
+        "longest_persisted_gap_ms": 1499,
+        "app_extra_bytes": 7849118,
+        "repeat_reserved_bytes": 6291456
+      }
+    },
+    "measured_median_mbps": 114.28585458908957,
+    "original_checks": {
+      "functional": true,
+      "memory": true,
+      "D_Windows_node_delivery": true,
+      "median_at_least_100_Mbps": true,
+      "worst_not_degraded": true,
+      "longest_verified_gap_not_degraded": false,
+      "longest_persisted_gap_not_degraded": false
+    },
+    "accepted_deltas_ms": {
+      "longest_verified_gap_ms": 25,
+      "longest_persisted_gap_ms": 39
+    },
+    "P8P_node_verified_bytes": [
+      {
+        "round": "02-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 3560717,
+          "D-Windows": 111149056
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      },
+      {
+        "round": "03-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 5657869,
+          "D-Windows": 105906176
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      },
+      {
+        "round": "06-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 6706445,
+          "D-Windows": 131072000
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      },
+      {
+        "round": "07-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 3560717,
+          "D-Windows": 100663296
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      },
+      {
+        "round": "10-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 3560717,
+          "D-Windows": 136314880
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      },
+      {
+        "round": "11-all",
+        "known_useful_bytes_lower_bound": {
+          "B-home": 4609293,
+          "D-Windows": 75497472
+        },
+        "unknown_pieces": 0,
+        "passed": false
+      }
+    ]
+  },
+  "regression": {
+    "passed": 954,
+    "skipped": 0,
+    "full_sdk": true,
+    "static_analysis": "passed",
+    "raw_log_sha256": "e5c2af191685b8dc67e61935acc69a7eb8a386b2033f3c6ab735149b76d0ba62",
+    "analysis_sha256": "d0c9f90ce09219fa1bd56fc1c363359ef1976b95f9863f266eea720fca0df1fa"
+  },
+  "windows": {
+    "current_stable": "1.2.8",
+    "qualification_deferred": true
+  },
+  "limitations": [
+    "B-home 供片量会随可用路径变化，16 MiB 单节点门槛延期。",
+    "首次 ICE 仍可能失败，符合条件的连接仍受原有期限及重试预算约束。",
+    "速度为同一设备、网络和文件的实测，实际表现随环境变化。"
+  ]
+}

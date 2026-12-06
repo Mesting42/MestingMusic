@@ -600,8 +600,8 @@ class _LiquidGlassLensState extends State<LiquidGlassLens>
     // Lite glass — by the engine switch or this style's own flag: no
     // shader, no capture, the lens draws `LiquidGlassLite`. That is by
     // choice, so no warning.
-    final bool lite =
-        LiquidGlassEngine.liteGlass || widget.style.liteGlass;
+    final bool lite = LiquidGlassEngine.liteGlass ||
+        (style ?? widget.style).liteGlass;
     LiquidGlassLensRenderMode? mode;
     if (lite) {
       // Falls through to the lite fallback below.

@@ -1,6 +1,7 @@
 import '../../../shared/widgets/music_glass_material.dart';
 import '../../library/presentation/song_favorite_count_badge.dart';
 import 'dart:async';
+import '../../audiobooks/audiobook_models.dart';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,8 @@ import '../../lyrics/presentation/lyrics_panel.dart';
 import '../../themes/mesting_palette.dart';
 import '../../themes/music_theme_preset.dart';
 import '../../themes/theme_controller.dart';
+import '../../kugou_together/kugou_friend_listen_controller.dart';
+import '../../kugou_together/kugou_friend_listen_page.dart';
 import '../player_visual_style.dart';
 import 'playback_controls.dart';
 import 'player_visual_stages.dart';
@@ -154,7 +157,20 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> {
   @override
   Widget build(BuildContext context) {
     if (DistributionChannel.isBeta) {
-      return BetaNowPlayingPage(lyricsInitially: widget.showLyricsInitially);
+      // The same player page is reached by imperative capsule routes and by
+      // the router. Use the signed-in room owner for both entry paths.
+      final controller = ref.watch(kugouFriendListenControllerProvider);
+      final ordinary = BetaNowPlayingPage(
+        lyricsInitially: widget.showLyricsInitially,
+      );
+      if (controller == null) return ordinary;
+      return ListenableBuilder(
+        listenable: controller,
+        child: ordinary,
+        builder: (context, child) => controller.room == null
+            ? child!
+            : KugouFriendListenPage(controller.repository.owner),
+      );
     }
     if ({
       PlayerVisualStyle.cover,
@@ -619,7 +635,7 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> {
                 right: 24,
                 top: safeTop + 8,
                 child: _RoundGlassButton(
-                  tooltip: '酷狗歌曲评论',
+                  tooltip: bookIdentity(track) != null ? '听书评论' : '酷狗歌曲评论',
                   icon: Icons.chat_bubble_outline,
                   onTap: () => openPlatformSongComments(context, ref, track),
                   size: 42,

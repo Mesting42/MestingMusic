@@ -1,5 +1,12 @@
 import 'dart:convert';
 import '../../core/network/music_http_client.dart';
+import '../../core/network/music_network_diagnostics.dart';
+import '../music_platform/data/kugou_short_token.dart';
+import '../music_platform/domain/kugou_voice_message.dart';
+import '../music_platform/domain/kugou_chat_content.dart';
+import '../music_platform/domain/kugou_chat_song.dart';
+import '../music_platform/domain/kugou_private_message.dart';
+import 'package:http/http.dart' as http;
 import 'notification_models.dart';
 import 'notification_sources.dart';
 import 'notification_target.dart';
@@ -11,10 +18,47 @@ class KugouNoticeChatMessage {
     required this.text,
     required this.time,
     this.type,
+    this.voice,
+    this.image,
+    this.song,
+    this.togetherInvitation,
+    this.friendshipEstablished = false,
   });
   final String id, sender, text;
   final int time;
   final int? type;
+  final KugouVoiceMessage? voice;
+  final KugouChatImage? image;
+  final KugouChatSong? song;
+  final Map<String, dynamic>? togetherInvitation;
+  final bool friendshipEstablished;
+
+  bool get isFriendship => type == KugouPrivateMessage.friendshipType;
+}
+
+/// A genuine friendship-established event supplies a known start date. A
+/// custom source-8 alert or the oldest retained chat row cannot establish it.
+/// Require a fresh mutual relation so an old event cannot outlive an unfollow.
+int? kugouMutualFollowDays(
+  Iterable<KugouNoticeChatMessage> messages,
+  int? relation, {
+  DateTime? now,
+}) {
+  if (relation != 3) return null;
+  final current = now ?? DateTime.now();
+  var start = 0;
+  for (final message in messages) {
+    if (message.friendshipEstablished &&
+        message.time > start &&
+        message.time <= current.millisecondsSinceEpoch) {
+      start = message.time;
+    }
+  }
+  if (start <= 0) return null;
+  final date = DateTime.fromMillisecondsSinceEpoch(start);
+  final today = DateTime.utc(current.year, current.month, current.day);
+  final firstDay = DateTime.utc(date.year, date.month, date.day);
+  return today.difference(firstDay).inDays + 1;
 }
 
 /// Official MsgHistoryProtocol.a reads one exact conversation tag. It does not
@@ -44,16 +88,21 @@ Future<Map<String, dynamic>> readKugouNoticeHistoryPayload(
   if (target.tag.isEmpty) {
     throw const FormatException('Missing conversation tag');
   }
+  final now = DateTime.now();
   final query =
       kugouNoticeParameters(
           account.identity,
           await readKugouNoticeDevice(),
           machine,
-          DateTime.now(),
+          now,
         )
         ..remove('utype')
         ..remove('machine')
         ..addAll({
+          'token': kugouNativeToken(
+            account.identity,
+            now.millisecondsSinceEpoch ~/ 1000,
+          ),
           'tag': target.tag,
           'filter': '1',
           'pagesize': '30',
@@ -62,15 +111,17 @@ Future<Map<String, dynamic>> readKugouNoticeHistoryPayload(
   query['signature'] = kugouNoticeSignature(account.identity, query, '');
   final client = MusicHttpClient();
   try {
-    final response = await client
-        .get(
-          Uri.https(
-            'gateway.kugou.com',
-            '/msg.mobile/v3/msgtag/history',
-            query,
-          ),
-        )
-        .timeout(const Duration(seconds: 18));
+    final response = await sendMusicRequest(
+      client: client,
+      platform: 'kugou',
+      operation: MusicNetworkOperation.other,
+      maximumResponseBytes: 1024 * 1024,
+      build: (abort) => http.AbortableRequest(
+        'GET',
+        Uri.https('gateway.kugou.com', '/msg.mobile/v3/msgtag/history', query),
+        abortTrigger: abort,
+      )..followRedirects = false,
+    );
     if (response.statusCode != 200) {
       throw const FormatException('Conversation unavailable');
     }
@@ -90,19 +141,63 @@ List<KugouNoticeChatMessage> parseKugouNoticeHistory(
   if ('${response['status']}' != '1' || response['list'] is! List) {
     throw const FormatException('Conversation not confirmed');
   }
-  return [
-    for (final row in noticeRows(response['list']))
-      if (NoticeTarget.identifier(row['msgid']).isNotEmpty)
-        KugouNoticeChatMessage(
-          id: NoticeTarget.identifier(row['msgid']),
-          sender: NoticeTarget.identifier(row['uid']),
-          text: kugouNoticeMessageBody(row['message']).isEmpty
-              ? '[消息内容]'
-              : kugouNoticeMessageBody(row['message']),
-          time: (int.tryParse('${row['addtime']}') ?? 0) * 1000,
-          type: int.tryParse(
-            '${row['msgtype'] ?? noticeMap(row['message'])['msgtype']}',
-          ),
-        ),
-  ]..sort((a, b) => a.time.compareTo(b.time));
+  final messages = <KugouNoticeChatMessage>[];
+  for (final row in noticeRows(response['list'])) {
+    final id = NoticeTarget.identifier(row['msgid']);
+    if (id.isEmpty) continue;
+    final payload = noticeMap(row['message']);
+    final type = int.tryParse('${payload['msgtype'] ?? row['msgtype']}');
+    final isVoice = KugouVoiceMessage.isVoiceType(type);
+    final voice = isVoice
+        ? KugouVoiceMessage.fromPayload(
+            payload['url'],
+            type == KugouVoiceMessage.type
+                ? payload['timelen']
+                : payload['duration'],
+          )
+        : null;
+    final text = kugouNoticeMessageBody(row['message']);
+    final isImage = KugouChatImage.isImageType(type);
+    final image = KugouChatImage.fromPayload(type, payload);
+    final song = KugouChatSong.fromPayload(type, payload);
+    final time = int.tryParse('${row['addtime']}') ?? 0;
+    messages.add(
+      KugouNoticeChatMessage(
+        id: id,
+        sender: NoticeTarget.identifier(row['uid']),
+        text: type == KugouPrivateMessage.friendshipType
+            ? _friendshipText(payload)
+            : isVoice
+            ? (voice == null ? '语音暂不可播放' : '[语音]')
+            : isImage
+            ? (image == null
+                  ? '${type == 205 ? '表情' : '图片'}暂不可显示'
+                  : '[${image.label}]')
+            : type == KugouChatSong.type
+            ? (song == null ? '歌曲暂不可打开' : '[分享歌曲] ${song.title}')
+            : (text.isEmpty ? '[消息内容]' : text),
+        time: time > 0 && time < 100000000000 ? time * 1000 : time,
+        type: type,
+        voice: voice,
+        image: image,
+        song: song,
+        togetherInvitation:
+            kugouInvitationTarget({...row, 'tag': 'gentingsys'}) == null
+            ? null
+            : Map.unmodifiable(payload),
+        friendshipEstablished:
+            type == KugouPrivateMessage.friendshipType &&
+            '${payload['source']}' != '8',
+      ),
+    );
+  }
+  return messages..sort((a, b) => a.time.compareTo(b.time));
+}
+
+String _friendshipText(Map<String, dynamic> payload) {
+  // The official delegate accepts a custom alert only for source 8.
+  final alert = noticeText(payload['alert']);
+  return '${payload['source']}' == '8' && alert.isNotEmpty
+      ? alert
+      : KugouPrivateMessage.friendshipGreeting;
 }

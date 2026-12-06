@@ -81,6 +81,16 @@ final currentTimedLyricsProvider = FutureProvider<LyricsDocument>((ref) async {
         LyricsLine(
           time: line.time + Duration(milliseconds: milliseconds),
           text: line.text,
+          endTime: line.endTime == null
+              ? null
+              : line.endTime! + Duration(milliseconds: milliseconds),
+          words: [
+            for (final word in line.words)
+              (
+                text: word.text,
+                at: word.at + Duration(milliseconds: milliseconds),
+              ),
+          ],
         ),
     ],
   );

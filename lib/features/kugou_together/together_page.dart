@@ -19,7 +19,6 @@ import '../music_platform/presentation/platform_feedback.dart';
 import 'together_controller.dart';
 import 'kugou_friend_listen_controller.dart';
 import 'kugou_friend_listen_page.dart';
-import '../music_platform/presentation/kugou_social_pages.dart';
 import 'together_models.dart';
 import '../themes/music_typography.dart';
 
@@ -39,10 +38,8 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
         title: '一起听',
         child: Center(
           child: TextButton(
-            onPressed: () => openKugouSocialPage(
-              context,
-              KugouFriendListenPage(pair!.repository.owner),
-            ),
+            onPressed: () =>
+                openKugouFriendRoom(context, pair!.repository.owner),
             child: const Text('管理当前双人一起听'),
           ),
         ),

@@ -1,6 +1,6 @@
 # 致谢、代码来源与参考项目
 
-Mesting Music 的现有功能建立在许多作者与项目的工作之上。以下清单按 **1.1.34 的固定源码、NOTICE/PROVENANCE、依赖锁和历史实现记录**整理，区分直接集成、改编、间接来源和研究参考。感谢不替代许可证；原作者声明和固定版本说明随源码保留。
+Mesting Music 的现有功能建立在许多作者与项目的工作之上。以下清单记录已梳理的上游作者与来源。当前版本的固定依赖及许可见各发布标签内的锁文件和组件声明。感谢不替代许可证；原作者声明和固定版本说明随源码保留。
 
 ## 音乐平台与协议
 
@@ -70,7 +70,7 @@ Mesting Music 的现有功能建立在许多作者与项目的工作之上。以
 | [Administrative-divisions-of-China — modood](https://github.com/modood/Administrative-divisions-of-China) | 离线地区选择数据，固定 `c49d495b…`；WTFPL，见 [NOTICE](../third_party/region_data/NOTICE.md) |
 | [tiny_http 与贡献者](https://github.com/tiny-http/tiny-http) | 酷狗 Rust 服务的本地 HTTP 依赖；vendored 源码内 MIT / Apache 原文保留 |
 | React / Meta 与贡献者 | 汽水认证资源中的 React 17.0.2；MIT 原文保留，不将官方安全脚本归为 React 或 AGPL 授权 |
-| Ring Download SDK 的作者与维护者 | 应用更新与下载组件；固定 1.2.1 的来源及历史修改见 [SOURCE](../third_party/ring_download_sdk.SOURCE.md)，适用 SDK 自有 LICENSE 及内部第三方条款，不另行声明为 MIT |
+| Ring Download SDK 的作者与维护者 | 应用更新与下载组件；组件来源及历史修改见 [SOURCE](../third_party/ring_download_sdk.SOURCE.md)，适用 SDK 自有 LICENSE 及内部第三方条款，不另行声明为 MIT |
 
 完整锁定 Dart 和 Rust 包名/版本另见 [依赖版本索引](DEPENDENCIES.md)。其内部的间接依赖沿用各自原始声明；Flutter 引擎和 Ring SDK 的随包第三方清单亦保留。
 

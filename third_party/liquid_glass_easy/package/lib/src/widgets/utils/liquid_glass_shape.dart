@@ -501,11 +501,31 @@ Path liquidGlassContinuousRoundedRectPath(
   int? seg,
   double renderScale = 1.0,
 }) {
+  final points = liquidGlassContinuousRoundedRectPolygon(
+    size,
+    r,
+    seg: seg,
+    renderScale: renderScale,
+  );
+  return _liquidGlassPolygonPath(points);
+}
+
+/// The existing continuous-corner path's vertices, in their original order.
+/// Both the clip and the Lite rim consume this one geometry description.
+@internal
+List<Offset> liquidGlassContinuousRoundedRectPolygon(
+  Size size,
+  double r, {
+  int? seg,
+  double renderScale = 1.0,
+}) {
   const double reachFrac = 0.2893, expRise = 0.7198, roomShape = 0.6;
   final double w = size.width, h = size.height;
   final double maxCorner = math.min(w, h) / 2;
   final double rr = math.min(r, maxCorner);
-  if (rr < 0.5) return Path()..addRect(Offset.zero & size);
+  if (rr < 0.5) {
+    return [Offset.zero, Offset(w, 0), Offset(w, h), Offset(0, h)];
+  }
 
   // Each axis' slack, shaped, and the corner box + exponent it earns. Mirrors
   // `continuousRoundedRectReach` — the min() keeps a nearly-round edge from
@@ -556,15 +576,43 @@ Path liquidGlassContinuousRoundedRectPath(
 
   // Clockwise: up the left edge, across the top, down the right, back along
   // the bottom.
-  final all = [
+  return [
     ...corner(-1, -1, forward: true), // top-left:     left edge  → top edge
     ...corner(1, -1, forward: false), // top-right:    top edge   → right edge
     ...corner(1, 1, forward: true), // bottom-right: right edge → bottom edge
     ...corner(-1, 1, forward: false), // bottom-left:  bottom     → left edge
   ];
-  final path = Path()..moveTo(all.first.dx, all.first.dy);
-  for (final p in all.skip(1)) {
+}
+
+Path _liquidGlassPolygonPath(List<Offset> points) {
+  final path = Path()..moveTo(points.first.dx, points.first.dy);
+  for (final p in points.skip(1)) {
     path.lineTo(p.dx, p.dy);
   }
   return path..close();
+}
+
+/// Returns the unchanged continuous outline and its reusable linear geometry.
+/// Rest-space construction and stretching match [liquidGlassOutlinePath].
+/// Circular/conic and other path families stay on their original native path.
+@internal
+({Path path, List<Offset> points}) liquidGlassContinuousOutlinePolygon(
+  LiquidGlassShape shape,
+  Size size,
+  Offset scale,
+) {
+  final sx = scale.dx <= 0 ? 1.0 : scale.dx;
+  final sy = scale.dy <= 0 ? 1.0 : scale.dy;
+  final scaled = sx != 1 || sy != 1;
+  final points = liquidGlassContinuousRoundedRectPolygon(
+    scaled ? Size(size.width / sx, size.height / sy) : size,
+    liquidGlassClipCornerRadius(shape),
+    renderScale: scaled ? math.max(sx, sy) : 1.0,
+  );
+  final path = _liquidGlassPolygonPath(points);
+  if (!scaled) return (path: path, points: points);
+  return (
+    path: path.transform(Matrix4.diagonal3Values(sx, sy, 1).storage),
+    points: [for (final point in points) Offset(point.dx * sx, point.dy * sy)],
+  );
 }

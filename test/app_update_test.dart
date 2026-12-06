@@ -19,7 +19,7 @@ import 'package:mesting_music/features/app_update/data/app_update_repository.dar
 import 'package:mesting_music/features/app_update/data/release_notes_receipt.dart';
 import 'package:mesting_music/features/app_update/domain/app_update_models.dart';
 import 'package:mesting_music/features/app_update/presentation/app_update_sheet.dart';
-import 'package:mesting_music/features/app_update/presentation/upgrade_celebration.dart';
+import 'package:mesting_music/shared/widgets/success_confetti.dart';
 import 'package:mesting_music/features/app_update/presentation/app_update_coordinator.dart';
 import 'package:mesting_music/features/app_update/data/upgrade_celebration_receipt.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
@@ -42,7 +42,7 @@ void _checkConfettiBurst() {
         home: Center(
           child: RepaintBoundary(
             key: boundaryKey,
-            child: SizedBox(width: 390, height: 620, child: UpgradeConfetti()),
+            child: SizedBox(width: 390, height: 620, child: SuccessConfetti()),
           ),
         ),
       ),

@@ -18,6 +18,7 @@ enum ArtworkWorkPhase {
 
   const ArtworkWorkPhase(this.limit);
   final int limit;
+  bool get rasterWork => this == decode || this == publish;
 }
 
 /// A lazy child's cache extent can be much larger than its paint viewport.
@@ -64,7 +65,7 @@ class ArtworkViewportWork {
       activeContext,
       positions,
       ModalRoute.of(context),
-      GlassRenderingModeScope.of(context) == GlassRenderingMode.fullGlass,
+      GlassRenderingModeScope.of(context) != GlassRenderingMode.performance,
     );
   }
 
@@ -119,6 +120,9 @@ class ArtworkViewportWork {
     return context != null &&
         Scrollable.recommendDeferredLoadingForContext(context);
   }
+
+  bool get scrolling =>
+      positions.any((position) => position.isScrollingNotifier.value);
 }
 
 final artworkWorkQueue = ArtworkWorkQueue();
@@ -145,7 +149,7 @@ class ArtworkWorkQueue {
     _waiting.add(request);
     for (final position in viewport.positions) {
       _motions.putIfAbsent(position, () {
-        final motion = _ArtworkScrollMotion(position, _clock, wake);
+        final motion = _ArtworkScrollMotion(position, _clock, _scrollChanged);
         position.addListener(motion.changed);
         position.isScrollingNotifier.addListener(wake);
         return motion;
@@ -161,6 +165,12 @@ class ArtworkWorkQueue {
   }
 
   void _routeChanged(AnimationStatus _) => wake();
+
+  void _scrollChanged() {
+    // During a fast fling the retry already checks when cold work can resume.
+    // Explicit jobs, route changes and scroll-end still wake immediately.
+    if (_motionRetry == null) wake();
+  }
 
   void wake() {
     if (_queued || _waiting.isEmpty) return;
@@ -201,6 +211,7 @@ class ArtworkWorkQueue {
     var more = false;
     var waitingForSlowdown = false;
     for (final request in _waiting.toList()) {
+      if (!_waiting.contains(request)) continue;
       final phase = request.phase;
       if ((_active[phase] ?? 0) >= phase.limit) continue;
       final viewport = request.viewport;
@@ -220,7 +231,13 @@ class ArtworkWorkQueue {
       }
       // A file completion can trigger a decoder and texture upload. Full
       // glass uses one shared start slot per frame across the cold phases.
-      if ((viewport.fullGlass && started.isNotEmpty) || !started.add(phase)) {
+      // Give decodes and pixel publication one shared slot on a moving list,
+      // while file and metadata I/O retain their separate non-raster slots.
+      if ((viewport.fullGlass && started.isNotEmpty) ||
+          (phase.rasterWork &&
+              started.any((phase) => phase.rasterWork) &&
+              viewport.scrolling) ||
+          !started.add(phase)) {
         more = true;
         continue;
       }

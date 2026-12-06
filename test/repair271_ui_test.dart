@@ -223,7 +223,7 @@ void main() {
           find.byKey(const ValueKey('quality-option-flac')),
           findsOneWidget,
         );
-        expect(find.text('高清臻音  VIP'), findsOneWidget);
+        expect(find.text('高清环绕声  VIP'), findsOneWidget);
         expect(find.text('Hi-Res  VIP'), findsOneWidget);
         await _capture(tester, 'official-quality-$dark');
         await tester.tap(find.byKey(const ValueKey('quality-option-flac')));

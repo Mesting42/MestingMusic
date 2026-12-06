@@ -1,13 +1,140 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/features/experience/presentation/beta_bottom_bar.dart';
+import 'package:mesting_music/features/themes/glass_interaction.dart';
+import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_rendering.dart';
 import 'package:mesting_music/shared/widgets/beta_text_editing.dart';
 
 void main() {
   setUpAll(LiquidGlassWidgets.initialize);
+
+  testWidgets('anchored menu motion matches full glass with Lite material', (
+    tester,
+  ) async {
+    final engineWasLite = easy.LiquidGlassEngine.liteGlassOnSkia;
+    easy.LiquidGlassEngine.liteGlassOnSkia = false;
+    addTearDown(() => easy.LiquidGlassEngine.liteGlassOnSkia = engineWasLite);
+    const anchor = Rect.fromLTWH(96, 128, 103, 44);
+    final lens = find.byType(easy.LiquidGlassLens);
+
+    Future<List<({Rect bounds, double contentOpacity})>> sample(
+      GlassRenderingMode mode, {
+      bool inlineStatus = false,
+    }) async {
+      final control = BetaMenuController()..value = false;
+      final activity = mode == GlassRenderingMode.adaptive
+          ? GlassInteraction()
+          : null;
+      try {
+        await tester.pumpWidget(
+          GlassRenderingModeScope(
+            mode: mode,
+            child: GlassRendererScope(
+              performance: mode == GlassRenderingMode.performance,
+              interaction: activity,
+              child: GlassInteractionScope(
+                controller: activity,
+                child: MaterialApp(
+                  home: Scaffold(
+                    body: Builder(
+                      builder: (context) => BetaLiquidMenu(
+                        controller: control,
+                        layout: BetaMenuLayout(
+                          anchor: anchor,
+                          media: MediaQuery.of(context),
+                          width: 220,
+                          coverAnchor: true,
+                        ),
+                        sourceForeground: const Text('状态'),
+                        boundMotionToContent: true,
+                        continuousOutline: inlineStatus,
+                        matchFullGlassMotion: inlineStatus,
+                        child: const SizedBox(height: 160, child: Text('状态选项')),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final frames = <({Rect bounds, double contentOpacity})>[];
+        Future<void> sampleMotion(int count) async {
+          await tester.pump();
+          for (var frame = 0; frame < count; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final fades = find.ancestor(
+              of: find.text('状态选项'),
+              matching: find.byType(Opacity),
+            );
+            frames.add((
+              bounds: tester.getRect(lens),
+              contentOpacity: tester
+                  .widgetList<Opacity>(fades)
+                  .fold(1.0, (alpha, opacity) => alpha * opacity.opacity),
+            ));
+          }
+        }
+
+        control.reopen();
+        await sampleMotion(10);
+        expect(
+          tester.widget<easy.LiquidGlassLens>(lens).style.liteGlass,
+          mode != GlassRenderingMode.fullGlass,
+        );
+        final closing = control.close();
+        await sampleMotion(5);
+        control.reopen();
+        await closing;
+        await sampleMotion(10);
+        await tester.pumpAndSettle();
+        await tester.pump(GlassInteraction.quietPeriod);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<easy.LiquidGlassLens>(lens).style.liteGlass,
+          mode == GlassRenderingMode.performance,
+        );
+        expect(tester.getSize(lens), const Size(220, 160));
+        return frames;
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        control.dispose();
+        activity?.dispose();
+      }
+    }
+
+    final reference = await sample(GlassRenderingMode.fullGlass);
+    expect(reference[9].bounds.height, greaterThan(reference[0].bounds.height));
+    expect(reference[9].contentOpacity, greaterThan(0));
+    expect(reference[14].bounds.height, lessThan(reference[9].bounds.height));
+    expect(
+      reference.last.bounds.height,
+      greaterThan(reference[14].bounds.height),
+    );
+    expect(await sample(GlassRenderingMode.performance), reference);
+    expect(await sample(GlassRenderingMode.adaptive), reference);
+
+    // The embedded status control keeps its own attached motion, including
+    // a reversal, while switching between a live backdrop and Lite glass.
+    final status = await sample(
+      GlassRenderingMode.performance,
+      inlineStatus: true,
+    );
+    expect(
+      await sample(GlassRenderingMode.fullGlass, inlineStatus: true),
+      status,
+    );
+    expect(
+      await sample(GlassRenderingMode.adaptive, inlineStatus: true),
+      status,
+    );
+  });
 
   testWidgets('rapid re-entry never stacks two complete glass menus', (
     tester,

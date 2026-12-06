@@ -66,7 +66,7 @@ void main() {
     expect(find.text('注册 / 登录'), findsNothing);
     expect(find.text('登录后收藏你的音乐'), findsOneWidget);
     expect(find.text('正在恢复账号'), findsNothing);
-    expect(find.textContaining('已统一放在“设置”'), findsOneWidget);
+    expect(find.text('从「设置」管理主题、账号和播放偏好。'), findsOneWidget);
     final panel = tester.widget<LiquidGlassSurface>(
       find.byKey(liquidGlassSidePanelSurfaceKey),
     );
@@ -207,53 +207,79 @@ void main() {
     expect(darkDecoration.gradient, isNull);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('设置入口打开独立设置页', (tester) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  for (final embedded in [true, false]) {
+    testWidgets('设置入口打开${embedded ? '我的页内设置' : '独立设置页'}', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final router = GoRouter(
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, state) => const Scaffold(
-            body: SafeArea(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: MusicHubTopBar(title: '发现音乐', subtitle: '探索歌单、新歌与在线音乐'),
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const Scaffold(
+              body: SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: MusicHubTopBar(
+                    title: '发现音乐',
+                    subtitle: '探索歌单、新歌与在线音乐',
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-        GoRoute(
-          path: '/music/settings',
-          builder: (context, state) => const Scaffold(body: SettingsPage()),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(preferences),
-          platformAccountProvider.overrideWith(_GuestSidebar175.new),
+          GoRoute(
+            path: '/music/settings',
+            builder: (context, state) => const Scaffold(body: SettingsPage()),
+          ),
+          GoRoute(
+            path: '/profile',
+            builder: (context, state) => Scaffold(
+              body: Text(
+                state.uri.queryParameters['section'] == 'settings'
+                    ? '页内设置'
+                    : '我的',
+              ),
+            ),
+          ),
         ],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.menu_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('设置'));
-    await tester.pumpAndSettle();
+      );
+      addTearDown(router.dispose);
 
-    expect(find.text('装扮'), findsOneWidget);
-    expect(find.text('账号管理'), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-back')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            platformAccountProvider.overrideWith(_GuestSidebar175.new),
+            embeddedPersonalSettingsProvider.overrideWithValue(embedded),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.menu_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('设置'));
+      await tester.pumpAndSettle();
+
+      if (embedded) {
+        expect(find.text('页内设置'), findsOneWidget);
+        expect(find.byType(SettingsPage), findsNothing);
+      } else {
+        expect(find.text('装扮'), findsOneWidget);
+        expect(find.text('账号管理'), findsOneWidget);
+        final back = find.byKey(const ValueKey('settings-back'));
+        expect(back, findsOneWidget);
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsPage), findsNothing);
+        expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'guest sidebar has no retired Mesting social or registration action',

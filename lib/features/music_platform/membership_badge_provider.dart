@@ -77,3 +77,14 @@ final neteaseOfficialMembershipProvider =
       }
       return result;
     }, retry: (_, _) => null);
+
+/// Until the signed-in account's membership is known, use the official source
+/// so a delayed or failed check cannot trigger an automatic source change.
+final neteasePrefersOfficialPlaybackProvider = Provider<bool>((ref) {
+  final status = ref.watch(neteaseOfficialMembershipProvider);
+  if (status.isLoading || status.hasError || status.asData?.value == null) {
+    return true;
+  }
+  final tier = status.asData?.value?.tier;
+  return tier == MembershipBadgeTier.vip || tier == MembershipBadgeTier.svip;
+});

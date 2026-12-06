@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -11,27 +13,48 @@ import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
+import java.util.concurrent.Executors
 
 /** Shared by the activity and headless job. UI capabilities stay ActivityAware;
  * a background engine cannot request permission or start an activity. */
 class MusicNotificationPlugin(private val done: (() -> Unit)? = null) : FlutterPlugin,
     MethodChannel.MethodCallHandler, ActivityAware, PluginRegistry.NewIntentListener,
     PluginRegistry.RequestPermissionsResultListener {
+    private companion object {
+        // Flutter's foreground and headless engines share the store. Serialize
+        // their disk and JSON work here before either reaches the store's lock.
+        val storeQueue = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "MestingNoticeStore").apply { isDaemon = true }
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
     private lateinit var context: android.content.Context
     private lateinit var channel: MethodChannel
+    private var attached = false
     private var activity: Activity? = null
     private var binding: ActivityPluginBinding? = null
     private var permissionResult: MethodChannel.Result? = null
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, "com.mesting.music/notifications")
+        attached = true
         channel.setMethodCallHandler(this)
     }
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        attached = false
         channel.setMethodCallHandler(null)
         permissionResult?.success(false); permissionResult = null
     }
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val replyChannel = channel
+        when (call.method) {
+            "permission", "systemSettings", "finished" -> handle(call, result, replyChannel)
+            else -> storeQueue.execute { handle(call, result, replyChannel) }
+        }
+    }
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result, replyChannel: MethodChannel) {
         try {
             when (call.method) {
                 "state" -> result.success(MusicNoticeStore.state(context))
@@ -40,6 +63,7 @@ class MusicNotificationPlugin(private val done: (() -> Unit)? = null) : FlutterP
                 "settings" -> { MusicNoticeStore.settings(context, call.argument<Map<String, Any?>>("values") ?: emptyMap()); result.success(null) }
                 "begin" -> result.success(MusicNoticeStore.begin(context))
                 "commit" -> result.success(MusicNoticeStore.commit(context, call.arguments as? Map<String, Any?> ?: emptyMap()))
+                "receive" -> result.success(MusicNoticeStore.receive(context, call.arguments as? Map<String, Any?> ?: emptyMap()))
                 "release" -> { MusicNoticeStore.release(call.argument<String>("lease")); result.success(null) }
                 "error" -> { MusicNoticeStore.error(context, call.argument<String>("platform").orEmpty(), call.argument<String>("feed").orEmpty()); result.success(null) }
                 "entry" -> result.success(MusicNoticeStore.entry(context))
@@ -49,8 +73,12 @@ class MusicNotificationPlugin(private val done: (() -> Unit)? = null) : FlutterP
                         .putExtra("scope", call.argument<String>("scope"))
                         .putExtra("notice", call.argument<String>("notice"))
                     MusicNoticeStore.enqueue(context, intent)
-                    channel.invokeMethod("entryAvailable", null)
-                    result.success(true)
+                    main.post {
+                        if (attached && channel === replyChannel) {
+                            replyChannel.invokeMethod("entryAvailable", null)
+                        }
+                        result.success(true)
+                    }
                 }
                 "acknowledge" -> { MusicNoticeStore.acknowledge(context, call.argument<String>("id").orEmpty()); result.success(null) }
                 "lastPlatform" -> result.success(MusicNoticeStore.lastPlatform(context, call.argument<String>("platform")))

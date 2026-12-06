@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
@@ -175,6 +176,192 @@ void main() {
       throwsA(code(RingDownloadError.integrity)),
     );
   });
+
+  StreamController<Uint8List> heldResponse(
+    List<String> events, {
+    bool firstChunk = false,
+  }) {
+    final body = StreamController<Uint8List>();
+    body.onListen = () {
+      events.add('source_listen');
+      if (firstChunk) body.add(payload.sublist(0, 1024));
+    };
+    body.onCancel = () => events.add('source_cancel');
+    addTearDown(() async {
+      // Red runs must release their deliberately unfinished upstream as well.
+      for (final call in transport.calls) {
+        final token = call.cancelToken;
+        if (token != null && !token.isCancelled) token.cancel('fixture_cleanup');
+      }
+      if (!body.isClosed) await body.close();
+    });
+    return body;
+  }
+
+  void expectResponseReleased(
+    StreamController<Uint8List> body,
+    List<String> events,
+  ) {
+    events.add('task_complete');
+    expect(
+      events,
+      ['source_listen', 'source_cancel', 'task_complete'],
+      reason: 'The original source must close before the task releases ownership',
+    );
+    expect(body.hasListener, false);
+    expect(transport.calls.single.cancelToken!.isCancelled, true);
+  }
+
+  String partialPath(RingDownloadRequest selected) {
+    final identity = sha256.convert(
+      utf8.encode(
+        jsonEncode([
+          'lifering',
+          selected.releaseId,
+          selected.version,
+          selected.sha256.trim().toLowerCase(),
+          selected.fileSize,
+          if (!selected.hasExpectedSha256) selected.url.toString(),
+        ]),
+      ),
+    );
+    final extension = Platform.isWindows ? 'exe' : 'apk';
+    return '${directory.path}/ring_download_sdk/lifering/direct-https/'
+        '$identity.$extension.part';
+  }
+
+  test(
+    'direct HTTPS response cleanup: malformed Content-Length closes upstream',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events);
+      transport.respond = (_, _) {
+        final response = reply(stream: body.stream, length: false);
+        response.headers['content-length'] = ['invalid'];
+        return response;
+      };
+      await expectLater(
+        create().download(request()).completed,
+        throwsA(code(RingDownloadError.integrity)),
+      );
+      expectResponseReleased(body, events);
+    },
+  );
+
+  test(
+    'direct HTTPS response cleanup: size mismatch closes upstream',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events);
+      transport.respond = (_, _) => reply(stream: body.stream);
+      await expectLater(
+        create().download(request(size: payload.length + 1)).completed,
+        throwsA(code(RingDownloadError.integrity)),
+      );
+      expectResponseReleased(body, events);
+    },
+  );
+
+  test(
+    'direct HTTPS response cleanup: sidecar write failure closes upstream',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events);
+      final selected = request();
+      transport.respond = (_, _) {
+        // The response has arrived, but no writer or body iterator exists yet.
+        Directory('${partialPath(selected)}.json').createSync();
+        return reply(stream: body.stream);
+      };
+      await expectLater(
+        create().download(selected).completed,
+        throwsA(code(RingDownloadError.storage)),
+      );
+      expectResponseReleased(body, events);
+      expect(await File(partialPath(selected)).exists(), false);
+    },
+  );
+
+  test(
+    'direct HTTPS response cleanup: writer open failure closes upstream',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events);
+      final selected = request();
+      transport.respond = (_, _) {
+        // Create the collision after the pre-request prefix checks have passed.
+        Directory(partialPath(selected)).createSync();
+        return reply(stream: body.stream);
+      };
+      await expectLater(
+        create().download(selected).completed,
+        throwsA(code(RingDownloadError.storage)),
+      );
+      expectResponseReleased(body, events);
+      expect(await File('${partialPath(selected)}.json').exists(), true);
+    },
+  );
+
+  test(
+    'direct HTTPS response cleanup: oversized body releases source and writer',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events, firstChunk: true);
+      final selected = request(size: payload.length);
+      transport.respond = (_, _) => reply(stream: body.stream);
+      final task = create().download(selected);
+      final firstWritten = Completer<void>();
+      final listener = task.progress.listen((progress) {
+        if (progress.receivedBytes >= 1024 && !firstWritten.isCompleted) {
+          firstWritten.complete();
+        }
+      });
+      addTearDown(listener.cancel);
+      final failed = expectLater(
+        task.completed,
+        throwsA(code(RingDownloadError.integrity)),
+      );
+      await firstWritten.future.timeout(const Duration(seconds: 3));
+      body.add(payload);
+      await failed;
+      expectResponseReleased(body, events);
+      final closedPrefix = await File(partialPath(selected)).rename(
+        '${partialPath(selected)}.closed',
+      );
+      expect(await closedPrefix.readAsBytes(), payload.sublist(0, 1024));
+    },
+  );
+
+  test(
+    'direct HTTPS response cleanup: success consumes body before release',
+    () async {
+      final events = <String>[];
+      final body = heldResponse(events, firstChunk: true);
+      transport.respond = (_, _) => reply(stream: body.stream);
+      final task = create().download(request(size: payload.length));
+      final firstWritten = Completer<void>();
+      final listener = task.progress.listen((progress) {
+        if (progress.receivedBytes >= 1024 && !firstWritten.isCompleted) {
+          firstWritten.complete();
+        }
+      });
+      addTearDown(listener.cancel);
+      await firstWritten.future.timeout(const Duration(seconds: 3));
+      expect(transport.calls.single.cancelToken!.isCancelled, false);
+      expect(body.hasListener, true);
+      expect(events, ['source_listen']);
+      body.add(payload.sublist(1024));
+      events.add('source_eof');
+      await body.close();
+      final result = await task.completed;
+      expect(await result.file.readAsBytes(), payload);
+      expect(result.sha256, sha256.convert(payload).toString());
+      final closedFile = await result.file.rename('${result.file.path}.closed');
+      expect(await closedFile.readAsBytes(), payload);
+      expect(body.hasListener, false);
+      expect(events, ['source_listen', 'source_eof', 'source_cancel']);
+    },
+  );
 
   test(
     'chunked unknown-length body reports real bytes and final actual total',

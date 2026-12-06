@@ -1,5 +1,4 @@
 import '../../shared/widgets/music_glass_inputs.dart';
-import '../../shared/widgets/music_glass_material.dart';
 import 'theme_pack/theme_pack_picker.dart';
 import '../../shared/models/track.dart';
 import '../player/presentation/music_rhythm_artwork.dart';
@@ -11,11 +10,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../shared/widgets/music_notice.dart';
-import '../../shared/widgets/beta_glass_action.dart';
-import '../../shared/widgets/liquid_glass_sheet.dart';
+import '../../shared/widgets/beta_glass_controls.dart';
+import '../../shared/widgets/beta_page_motion.dart';
 import '../../core/platform/distribution_channel.dart';
 import '../player/presentation/player_visual_stages.dart';
 import '../player/player_visual_style.dart';
@@ -72,7 +70,7 @@ Future<void> _warmUpDressUpAssets(BuildContext context) async {
       try {
         await precacheImage(image, context);
       } on Object {
-        // A missing optional preview must never block opening the drawer.
+        // A missing optional preview must never block opening the page.
       }
     }),
   );
@@ -102,27 +100,10 @@ class _DressUpAssetWarmupState extends State<DressUpAssetWarmup> {
 
 Future<void> showDressUpCenterSheet(BuildContext context) {
   unawaited(warmUpDressUpAssets(context));
-  return showLiquidGlassBottomSheet<void>(
-    context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    barrierColor: const Color(0x660E0C14),
-    showTopHighlight: false,
-    showShadow: false,
-    showDecorativeGlow: false,
-    blurSigma: 0,
-    // Appearance belongs to the app, not the Theme captured when this route
-    // opened (or the player's local dark palette). Keep the same route/state
-    // and resolve its live theme for both the surface and its descendants.
-    themeBuilder: MusicApplicationTheme.of,
-    surfaceColorBuilder: (sheetContext) =>
-        sheetContext.musicThemeTokens.glassStrong.withValues(alpha: 1),
-    builder: (context) => const FractionallySizedBox(
-      heightFactor: .965,
-      child: _ThemeSettingsPanel(embeddedInGlassSheet: true),
-    ),
-  );
+  return Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(betaContentRoute<void>(const ThemeGalleryPage()));
 }
 
 Future<void> showThemeSettingsSheet(BuildContext context) =>
@@ -133,28 +114,41 @@ class ThemeGalleryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        // Beta reserves inside the scroll content so its surface can continue
-        // painting behind the glass; Stable retains its existing frame.
-        padding: EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          DistributionChannel.isBeta ? 0 : 144,
+    final theme =
+        context
+            .dependOnInheritedWidgetOfExactType<MusicApplicationTheme>()
+            ?.data ??
+        Theme.of(context);
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        key: const ValueKey('theme-gallery-page'),
+        backgroundColor: theme.colorScheme.surface,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 20, 8),
+                child: Row(
+                  children: [
+                    BetaGlassBackButton(),
+                    SizedBox(width: 14),
+                    Expanded(child: _PanelHeader()),
+                  ],
+                ),
+              ),
+              const Expanded(child: _ThemeSettingsPanel()),
+            ],
+          ),
         ),
-        child: _ThemeSettingsPanel(onClose: context.pop),
       ),
     );
   }
 }
 
 class _ThemeSettingsPanel extends ConsumerStatefulWidget {
-  const _ThemeSettingsPanel({this.onClose, this.embeddedInGlassSheet = false});
-
-  final VoidCallback? onClose;
-  final bool embeddedInGlassSheet;
+  const _ThemeSettingsPanel();
 
   @override
   ConsumerState<_ThemeSettingsPanel> createState() =>
@@ -207,11 +201,8 @@ class _ThemeSettingsPanelState extends ConsumerState<_ThemeSettingsPanel> {
         .where((theme) => theme.ip == activeIp && theme.isMotion)
         .toList(growable: false);
     final tokens = context.musicThemeTokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = Theme.of(context).colorScheme.primary;
-    const panelRadius = BorderRadius.vertical(top: Radius.circular(30));
 
-    final content = Material(
+    return Material(
       color: Colors.transparent,
       child: Stack(
         children: [
@@ -226,14 +217,10 @@ class _ThemeSettingsPanelState extends ConsumerState<_ThemeSettingsPanel> {
                     20,
                     22,
                     20,
-                    widget.embeddedInGlassSheet
-                        ? 18
-                        : BetaContentInsets.musicBottomOf(context, 18),
+                    BetaContentInsets.musicBottomOf(context, 18),
                   ),
                   sliver: SliverList.list(
                     children: [
-                      const _PanelHeader(),
-                      const SizedBox(height: 16),
                       const ThemePackEntry(),
                       if (DistributionChannel.isBeta) ...[
                         const _SettingsHeading(
@@ -437,56 +424,7 @@ class _ThemeSettingsPanelState extends ConsumerState<_ThemeSettingsPanel> {
               ],
             ),
           ),
-          Positioned(
-            right: 16,
-            top: 16,
-            child: _FixedCloseButton(
-              onTap: widget.onClose ?? Navigator.of(context).pop,
-            ),
-          ),
         ],
-      ),
-    );
-
-    if (widget.embeddedInGlassSheet) {
-      return RepaintBoundary(
-        key: const ValueKey('theme-gallery-sheet-content'),
-        child: content,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: panelRadius,
-      child: MusicGlassMaterial(
-        key: const ValueKey('theme-gallery-glass-panel'),
-        blurSigma: 22,
-        radius: 28,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: panelRadius,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: dark ? .15 : .5),
-              width: .8,
-            ),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(
-                  Colors.white.withValues(alpha: dark ? .075 : .28),
-                  tokens.glassStrong.withValues(alpha: dark ? .72 : .58),
-                ),
-                tokens.glass.withValues(alpha: dark ? .68 : .5),
-                Color.alphaBlend(
-                  accent.withValues(alpha: dark ? .075 : .04),
-                  tokens.glassSubtle.withValues(alpha: dark ? .7 : .48),
-                ),
-              ],
-              stops: const [0, .5, 1],
-            ),
-          ),
-          child: content,
-        ),
       ),
     );
   }
@@ -499,7 +437,7 @@ class _PanelHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.musicThemeTokens;
     return Padding(
-      padding: const EdgeInsets.only(right: 58),
+      padding: const EdgeInsets.only(right: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -530,22 +468,6 @@ class _PanelHeader extends StatelessWidget {
   }
 }
 
-class _FixedCloseButton extends StatelessWidget {
-  const _FixedCloseButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return BetaGlassAction(
-      label: '关闭装扮',
-      icon: Icons.close_rounded,
-      blue: false,
-      onPressed: onTap,
-    );
-  }
-}
-
 class _ThemePreview extends StatelessWidget {
   const _ThemePreview({required this.preset, required this.effectivePreset});
 
@@ -553,7 +475,20 @@ class _ThemePreview extends StatelessWidget {
   final MusicThemePreset effectivePreset;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    key: const ValueKey('theme-preview-crossfade'),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
+    switchInCurve: Curves.easeInOutCubic,
+    switchOutCurve: Curves.easeInOutCubic,
+    child: KeyedSubtree(
+      key: ValueKey((preset.id, effectivePreset.id, effectivePreset.dark)),
+      child: _preview(context),
+    ),
+  );
+
+  Widget _preview(BuildContext context) {
     if (effectivePreset.ip == MusicThemeIp.classic) {
       return _ClassicThemePreview(
         preset: preset,

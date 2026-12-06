@@ -23,6 +23,7 @@ class VerifiedPlaybackQualities {
     Map<PlatformAudioQuality, Track> values, {
     required this.current,
     Iterable<PlatformAudioQuality>? candidates,
+    this.reloadTier,
   }) : values = Map.unmodifiable(values),
        candidates = Set.unmodifiable(candidates ?? values.keys);
   final Track track;
@@ -32,7 +33,23 @@ class VerifiedPlaybackQualities {
   /// stream. Only [values] may ever be passed to the audio handler.
   final Set<PlatformAudioQuality> candidates;
   final bool Function() current;
+  final Future<Track?> Function(
+    PlatformAudioQuality tier,
+    bool Function() current,
+  )?
+  reloadTier;
   AudioOrigin? get origin => playbackAudioOrigin(track);
+
+  Future<Track?> retry(
+    PlatformAudioQuality tier,
+    bool Function() active,
+  ) async {
+    bool valid() => current() && active();
+    final load = reloadTier;
+    if (load == null || !valid() || !values.containsKey(tier)) return null;
+    final resolved = await load(tier, valid);
+    return valid() && _verifiedTier(track, resolved, tier) ? resolved : null;
+  }
 }
 
 /// Resource metadata is only a candidate list. Two bounded workers verify the
@@ -46,16 +63,7 @@ Future<Map<PlatformAudioQuality, Track>> verifyPlaybackQualities({
 }) async {
   final result = <PlatformAudioQuality, Track>{};
   final actual = PlatformAudioQuality.fromCode(track.playbackQuality);
-  final origin = playbackAudioOrigin(track);
-  bool stream(Track value) {
-    final uri = Uri.tryParse(value.audioAsset);
-    return !value.isPreview &&
-        uri != null &&
-        {'http', 'https'}.contains(uri.scheme) &&
-        uri.host.isNotEmpty;
-  }
-
-  if (actual != null && stream(track)) result[actual] = track;
+  if (actual != null && _stream(track)) result[actual] = track;
   final queue = candidates
       .toSet()
       .where((tier) => !result.containsKey(tier))
@@ -68,10 +76,7 @@ Future<Map<PlatformAudioQuality, Track>> verifyPlaybackQualities({
         final resolved = await resolve(tier);
         if (current() &&
             resolved != null &&
-            resolved.id == track.id &&
-            playbackAudioOrigin(resolved) == origin &&
-            stream(resolved) &&
-            resolved.playbackQuality == tier.code) {
+            _verifiedTier(track, resolved, tier)) {
           result[tier] = resolved;
         }
       } catch (_) {
@@ -83,3 +88,24 @@ Future<Map<PlatformAudioQuality, Track>> verifyPlaybackQualities({
   await Future.wait([worker(), worker()]);
   return current() ? Map.unmodifiable(result) : const {};
 }
+
+bool _stream(Track value) {
+  final uri = Uri.tryParse(value.audioAsset);
+  return !value.isPreview &&
+      uri != null &&
+      {'http', 'https'}.contains(uri.scheme) &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty;
+}
+
+bool _verifiedTier(
+  Track original,
+  Track? candidate,
+  PlatformAudioQuality tier,
+) =>
+    candidate != null &&
+    candidate.id == original.id &&
+    candidate.source == original.source &&
+    playbackAudioOrigin(candidate) == playbackAudioOrigin(original) &&
+    candidate.playbackQuality == tier.code &&
+    _stream(candidate);

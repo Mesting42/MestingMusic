@@ -17,10 +17,13 @@ void openMusicSearchFromProfile(BuildContext context) => context.push(
 /// The same platform profile serves all channels. Its data stays scoped to the
 /// real selected platform; no retired account or social providers are mounted.
 class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
+  const ProfilePage({this.openSettings = false, super.key});
+
+  final bool openSettings;
+
   @override
   Widget build(BuildContext context) => RouteSettledContent(
-    builder: (_) => const PlatformProfile(),
+    builder: (_) => PlatformProfile(openSettings: openSettings),
     placeholder: const Center(child: MusicActivityIndicator()),
   );
 }

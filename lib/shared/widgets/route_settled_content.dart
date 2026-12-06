@@ -10,10 +10,12 @@ class RouteSettledContent extends StatefulWidget {
   const RouteSettledContent({
     required this.builder,
     required this.placeholder,
+    this.showImmediately = false,
     super.key,
   });
   final WidgetBuilder builder;
   final Widget placeholder;
+  final bool showImmediately;
   @override
   State<RouteSettledContent> createState() => _RouteSettledContentState();
 }
@@ -39,10 +41,17 @@ class _RouteSettledContentState extends State<RouteSettledContent> {
     }
     _ready =
         _ready ||
+        widget.showImmediately ||
         (_surfaceReady &&
             (animation == null ||
                 (!route!.offstage &&
                     animation.status == AnimationStatus.completed)));
+  }
+
+  @override
+  void didUpdateWidget(covariant RouteSettledContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ready |= widget.showImmediately;
   }
 
   void _settled(AnimationStatus status) {
@@ -62,6 +71,7 @@ class _RouteSettledContentState extends State<RouteSettledContent> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _ready ? widget.builder(context) : widget.placeholder;
+  Widget build(BuildContext context) => (_ready || widget.showImmediately)
+      ? widget.builder(context)
+      : widget.placeholder;
 }

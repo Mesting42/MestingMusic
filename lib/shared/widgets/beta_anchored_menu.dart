@@ -4,8 +4,122 @@ import 'beta_glass_popover.dart';
 import 'package:flutter/material.dart';
 import '../../features/themes/music_typography.dart';
 
-/// Measures the actual, scaled trigger at open time. Menu width therefore
-/// stays identical in large text as well as the normal 90dp minimum layout.
+/// Keep the platform selector's three-row travel even when another selector
+/// has a longer list. Extra items scroll inside the glass after it lands.
+double betaPlatformSelectorHeight(BuildContext context, {int extraRows = 0}) =>
+    (3 + extraRows) *
+    (56 + (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0, 32));
+
+Future<T?> showBetaPlatformSelector<T>({
+  required BuildContext trigger,
+  required String label,
+  required WidgetBuilder builder,
+  double? width,
+  bool centerHorizontally = false,
+  int extraRows = 0,
+  bool fillAvailableHeight = false,
+  double? maxHeight,
+  bool blurInShader = false,
+  bool continuousOutline = false,
+  bool matchFullGlassMotion = false,
+}) => showBetaAnchoredGlassMenu<T>(
+  trigger: trigger,
+  label: label,
+  maxHeight:
+      maxHeight ??
+      (fillAvailableHeight
+          ? double.infinity
+          : betaPlatformSelectorHeight(trigger, extraRows: extraRows)),
+  width: width,
+  centerHorizontally: centerHorizontally,
+  reopenDuringClose: true,
+  boundMotionToContent: true,
+  blurInShader: blurInShader,
+  continuousOutline: continuousOutline,
+  matchFullGlassMotion: matchFullGlassMotion,
+  builder: builder,
+);
+
+/// Opens the same measured, downward liquid-glass menu used by playback
+/// settings. Keeping the anchor calculation here prevents feature pages from
+/// drifting into slightly different morph, scroll, or dismissal behaviour.
+Future<T?> showBetaAnchoredGlassMenu<T>({
+  required BuildContext trigger,
+  required String label,
+  required WidgetBuilder builder,
+  double? width,
+  double maxHeight = double.infinity,
+  BetaMenuPlacement placement = BetaMenuPlacement.below,
+  bool centerHorizontally = false,
+  bool reopenDuringClose = false,
+  bool boundMotionToContent = false,
+  bool blurInShader = false,
+  bool continuousOutline = false,
+  bool matchFullGlassMotion = false,
+}) async {
+  final renderObject = trigger.findRenderObject();
+  if (renderObject is! RenderBox ||
+      !renderObject.attached ||
+      !renderObject.hasSize) {
+    return null;
+  }
+
+  var anchor = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+  final menuWidth = (width ?? anchor.width).clamp(1.0, 360.0).toDouble();
+  var layout = BetaMenuLayout(
+    anchor: anchor,
+    media: MediaQuery.of(trigger),
+    width: menuWidth,
+    placement: BetaMenuPlacement.below,
+    coverAnchor: true,
+  );
+  if (placement == BetaMenuPlacement.below &&
+      layout.availableBelow < 112 &&
+      Scrollable.maybeOf(trigger) != null) {
+    await Scrollable.ensureVisible(trigger, alignment: .22);
+    if (!trigger.mounted) return null;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!trigger.mounted) return null;
+    final refreshed = trigger.findRenderObject();
+    if (refreshed is! RenderBox || !refreshed.attached || !refreshed.hasSize) {
+      return null;
+    }
+    anchor = refreshed.localToGlobal(Offset.zero) & refreshed.size;
+    layout = BetaMenuLayout(
+      anchor: anchor,
+      media: MediaQuery.of(trigger),
+      width: menuWidth,
+      placement: BetaMenuPlacement.below,
+      coverAnchor: true,
+    );
+  }
+  if (!trigger.mounted || ModalRoute.isCurrentOf(trigger) == false) {
+    return null;
+  }
+  if (placement == BetaMenuPlacement.below && layout.availableBelow <= 0) {
+    return null;
+  }
+  return showBetaGlassPopover<T>(
+    context: trigger,
+    anchor: anchor,
+    width: menuWidth,
+    maxHeight: maxHeight,
+    placement: placement,
+    centerHorizontally: centerHorizontally,
+    reopenDuringClose: reopenDuringClose,
+    boundMotionToContent: boundMotionToContent,
+    blurInShader: blurInShader,
+    continuousOutline: continuousOutline,
+    matchFullGlassMotion: matchFullGlassMotion,
+    // The platform and quality selectors and the centered status menu use
+    // the same source lens, spring, and route dismissal.
+    motion: BetaMenuMotion.standard,
+    label: label,
+    builder: builder,
+  );
+}
+
+/// Common compact filter used by comments and the free audiobook library.
 class BetaAnchoredMenu<T> extends StatefulWidget {
   const BetaAnchoredMenu({
     required this.tooltip,
@@ -26,6 +140,11 @@ class BetaAnchoredMenu<T> extends StatefulWidget {
 
 class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
   final _anchor = GlobalKey();
+
+  // All compact filters share the same 90 dp menu at default text size.
+  double _width(BuildContext context) =>
+      90 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 22) * 4;
+
   Future<void> _open() async {
     final box = _anchor.currentContext!.findRenderObject()! as RenderBox;
     if (DistributionChannel.isBeta) {
@@ -35,21 +154,46 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
         // reopens an IME that Android Back hid while its editor stayed focused.
         requestFocus: false,
         anchor: box.localToGlobal(Offset.zero) & box.size,
-        width: box.size.width,
-        builder: (menu) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in widget.values)
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-                title: Text(widget.label(value), maxLines: 1),
-                trailing: value == widget.value
-                    ? const Icon(Icons.check_rounded, size: 16)
-                    : null,
-                onTap: () => Navigator.pop(menu, value),
-              ),
-          ],
+        width: _width(context).clamp(box.size.width, double.infinity),
+        boundMotionToContent: true,
+        builder: (menu) => SingleChildScrollView(
+          primary: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final value in widget.values)
+                Semantics(
+                  button: true,
+                  selected: value == widget.value,
+                  child: InkWell(
+                    onTap: () => Navigator.pop(menu, value),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.label(value),
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            if (value == widget.value) ...[
+                              const SizedBox(width: 3),
+                              const Icon(Icons.check_rounded, size: 16),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
       if (mounted && selected != null) widget.onSelected(selected);
@@ -66,7 +210,7 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
       context: context,
       requestFocus: false,
       useRootNavigator: true,
-      constraints: BoxConstraints.tightFor(width: box.size.width),
+      constraints: BoxConstraints.tightFor(width: _width(context)),
       position: RelativeRect.fromRect(
         Rect.fromLTWH(
           origin.dx,
@@ -119,7 +263,13 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(widget.label(widget.value)),
+                Flexible(
+                  child: Text(
+                    widget.label(widget.value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 const SizedBox(width: 6),
                 const Icon(Icons.expand_more_rounded, size: 18),
               ],

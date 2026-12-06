@@ -29,6 +29,8 @@ class LiquidGlassShapeBake {
   final int height;
 
   int _refs = 0;
+
+  int get _texels => width * height * images.length;
 }
 
 /// The bakes in use, shared by everything that asks for the same shape.
@@ -40,7 +42,20 @@ class LiquidGlassShapeCache {
 
   /// Whether the shaders read baked shapes at all. `false` evaluates every
   /// shape per pixel, every frame, as before. Read at paint time.
-  static bool enabled = true;
+  static bool _enabled = true;
+  static bool get enabled => _enabled;
+  static set enabled(bool value) {
+    if (_enabled == value) return;
+    _enabled = value;
+    if (value) return;
+    // Active borrowers release normally. Only discard entries held solely
+    // for reuse, so a renderer cannot bind a disposed texture.
+    for (final entry in _warm.values) {
+      _dispose(entry);
+    }
+    _warm.clear();
+    _warmTexels = 0;
+  }
 
   /// A texture larger than this, in fragment px, is not baked: the shape is
   /// evaluated per pixel instead.
@@ -48,6 +63,13 @@ class LiquidGlassShapeCache {
 
   static final Map<Object, LiquidGlassShapeBake> _bakes =
       <Object, LiquidGlassShapeBake>{};
+
+  // Small reusable outlines survive a Lite/full handoff or a route close.
+  // Bound textures as well as entries so animated shapes cannot accumulate.
+  static const _maxWarmTexels = 512 * 1024;
+  static const _maxWarmEntries = 12;
+  static final _warm = <Object, LiquidGlassShapeBake>{};
+  static int _warmTexels = 0;
 
   static ui.Image? _empty;
 
@@ -64,7 +86,7 @@ class LiquidGlassShapeCache {
     return _empty = created;
   }
 
-  /// Whether someone holds a bake for [key], so acquiring it costs nothing.
+  /// Whether [key] has an active or recently released bake ready to reuse.
   static bool holds(Object key) => _bakes.containsKey(key);
 
   /// The bake for [key], baked by [bake] if no one holds it yet. Pair every
@@ -77,15 +99,32 @@ class LiquidGlassShapeCache {
   ) {
     final LiquidGlassShapeBake entry =
         _bakes[key] ??= LiquidGlassShapeBake._(key, bake(), width, height);
+    if (_warm.remove(key) != null) _warmTexels -= entry._texels;
     entry._refs++;
     return entry;
   }
 
-  /// Gives back a bake from [acquire]; the last holder disposes it.
+  /// Gives back a bake from [acquire]. Retain small unused entries in LRU
+  /// order, while active entries keep their existing reference counts.
   static void release(LiquidGlassShapeBake? entry) {
     if (entry == null) return;
+    assert(entry._refs > 0);
     if (--entry._refs > 0) return;
-    if (identical(_bakes[entry.key], entry)) _bakes.remove(entry.key);
+    if (!enabled || entry._texels > _maxWarmTexels) {
+      _dispose(entry);
+      return;
+    }
+    _warm[entry.key] = entry;
+    _warmTexels += entry._texels;
+    while (_warmTexels > _maxWarmTexels || _warm.length > _maxWarmEntries) {
+      final oldest = _warm.remove(_warm.keys.first)!;
+      _warmTexels -= oldest._texels;
+      _dispose(oldest);
+    }
+  }
+
+  static void _dispose(LiquidGlassShapeBake entry) {
+    _bakes.remove(entry.key);
     for (final ui.Image image in entry.images) {
       image.dispose();
     }

@@ -78,6 +78,7 @@ void main() {
     Widget page, {
     bool dark = false,
     bool compact = false,
+    VoidCallback? onDownloadQualities,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -152,14 +153,15 @@ void main() {
                   'noticeCount': 1,
                 }),
         ),
-        downloadSongQualitiesProvider.overrideWith(
-          (ref, id) async => {
+        downloadSongQualitiesProvider.overrideWith((ref, id) async {
+          onDownloadQualities?.call();
+          return {
             PlatformAudioQuality.standard,
             PlatformAudioQuality.higher,
             PlatformAudioQuality.high,
             PlatformAudioQuality.lossless,
-          },
-        ),
+          };
+        }),
       ],
     );
     addTearDown(c.dispose);
@@ -299,6 +301,7 @@ void main() {
     'download picker offers official tiers and alternate requests without playing',
     (tester) async {
       PlatformAudioQuality? choice;
+      var reads = 0;
       await mount(
         tester,
         Builder(
@@ -309,6 +312,7 @@ void main() {
             child: const Text('下载'),
           ),
         ),
+        onDownloadQualities: () => reads++,
       );
       await tester.tap(find.text('下载'));
       await tester.pump();
@@ -326,6 +330,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(choice, PlatformAudioQuality.lossless);
+      expect(reads, 1);
+      await tester.tap(find.text('下载'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('无损'), findsOneWidget);
+      expect(reads, 1);
+      await tester.tap(find.text('取消'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 380));
     },
   );
   testWidgets(

@@ -277,9 +277,15 @@ class LiquidGlassMorph extends StatefulWidget {
     this.height,
     this.alignment = Alignment.center,
     this.motion = LiquidGlassMorphMotion.plain,
+    this.keepSingleLensMotionInLite = false,
     this.style = const LiquidGlassStyle(),
     this.smoothness = 40,
+    this.useEngineBlur = true,
+    this.collapsedColor,
+    this.collapsedDecoration,
     this.onEnd,
+    this.handoffTolerance,
+    this.handoffShadow,
     this.opacity = 1,
     this.touch,
     this.debugClipBounds = false,
@@ -287,11 +293,13 @@ class LiquidGlassMorph extends StatefulWidget {
   })  : assert(width == null || width >= 0),
         assert(height == null || height >= 0),
         assert(smoothness >= 0),
+        assert(handoffTolerance == null || handoffTolerance > 0),
         assert(opacity >= 0 && opacity <= 1),
         assert(
-            child != null || (width != null && height != null),
-            'With no child there is nothing to measure, so both width and '
-            'height have to be given.');
+          child != null || (width != null && height != null),
+          'With no child there is nothing to measure, so both width and '
+          'height have to be given.',
+        );
 
   /// Pins the width instead of measuring it. `null` — the default — takes the
   /// width from [child].
@@ -311,6 +319,10 @@ class LiquidGlassMorph extends StatefulWidget {
   /// or [LiquidGlassMorphMotion.calm].
   final LiquidGlassMorphMotion motion;
 
+  /// Keep a single-lens preset's anchor, spring and content timing in Lite.
+  /// Blended presets still fall back to one lens because Lite cannot fuse them.
+  final bool keepSingleLensMotionInLite;
+
   /// The glass material.
   ///
   /// Its `shape` is the shape of the DESTINATION: the corner curve and radius
@@ -327,8 +339,29 @@ class LiquidGlassMorph extends StatefulWidget {
   /// is never inflated by it.
   final double smoothness;
 
+  /// Run the fused morph's blur in its bounded shader instead of requesting
+  /// a separate engine backdrop pass. Standalone lenses keep their own policy.
+  final bool useEngineBlur;
+
+  /// Optional tint at the small end of the morph. Tie it to the painted
+  /// footprint so close and reversals return continuously to the source lens.
+  final Color? collapsedColor;
+
+  /// The plain fill and border at the small end of a single-lens morph.
+  /// Both materials follow the same outline and settle on the original paint.
+  final BoxDecoration? collapsedDecoration;
+
   /// Called once the springs settle, the way `AnimatedContainer.onEnd` is.
   final VoidCallback? onEnd;
+
+  /// Snap to the destination once both outlines fit within this logical-pixel
+  /// tolerance and the departing content is gone. An owning overlay can then
+  /// return interaction and paint to the underlying control on the same frame.
+  final double? handoffTolerance;
+
+  /// The returning control's exterior shadow. The fused shader has no
+  /// contact-shadow pass, so paint this ring on the same moving outline.
+  final LiquidGlassShadow? handoffShadow;
 
   /// How much of the morph is drawn, from `0` to `1` (the default): the
   /// glass by `LiquidGlassLens.opacity` (it keeps refracting as it fades,
@@ -441,8 +474,10 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
   /// and what it holds.
   void _shareReport(Key childKey, Object tag, Rect rect, Widget child) {
     if (!mounted) return;
-    final Map<Object, _SharedEntry> m =
-        _shared.putIfAbsent(childKey, () => <Object, _SharedEntry>{});
+    final Map<Object, _SharedEntry> m = _shared.putIfAbsent(
+      childKey,
+      () => <Object, _SharedEntry>{},
+    );
     final _SharedEntry? was = m[tag];
     m[tag] = _SharedEntry(rect, child);
     if (was == null || was.rect != rect) setState(() {});
@@ -488,22 +523,30 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
   /// the outline — all of which the blender would otherwise cut at the
   /// field's edge. Set per morph off the larger of its two rects.
   double _overflow = 24;
+  double? _liteContentBlur;
+  LiquidGlassMorphMotion _liteMotion = LiquidGlassMorphMotion.plain;
 
-  /// The motion this morph runs. Under lite glass — the engine switch or
-  /// this style's own flag — it is always [LiquidGlassMorphMotion.plain]:
-  /// the blender cannot merge two lite blobs into one surface, so a blended
-  /// preset would show two separate frosted outlines pulling apart. One lens
-  /// on one spring is the only kind that reads.
-  LiquidGlassMorphMotion get _m =>
-      LiquidGlassEngine.liteGlass || widget.style.liteGlass
-          // Keep the native single-lens Lite motion, while respecting the
-          // host's foreground blur budget. No spring/optical math changes.
-          ? LiquidGlassMorphMotion.plain.copyWith(
-              advanced: LiquidGlassMorphMotion.plain.advanced.copyWith(
-                contentBlur: widget.motion.advanced.contentBlur,
-              ),
-            )
-          : widget.motion;
+  /// Lite draws one outline. By default it uses the plain spring, but an
+  /// explicitly single-lens preset can keep its authored movement.
+  LiquidGlassMorphMotion get _m {
+    if ((!LiquidGlassEngine.liteGlass && !widget.style.liteGlass) ||
+        (widget.keepSingleLensMotionInLite && !widget.motion.blended)) {
+      return widget.motion;
+    }
+    // One Lite configuration is shared by physics, layout and content fades
+    // until the host changes its foreground blur setting.
+    final double blur = widget.motion.advanced.contentBlur;
+    if (blur != _liteContentBlur) {
+      final plain = LiquidGlassMorphMotion.plain;
+      _liteContentBlur = blur;
+      _liteMotion = blur == plain.advanced.contentBlur
+          ? plain
+          : plain.copyWith(
+              advanced: plain.advanced.copyWith(contentBlur: blur));
+    }
+    return _liteMotion;
+  }
+
   LiquidGlassMorphAdvanced get _a => _m.advanced;
 
   /// The point the new shape grows around: the motion's, or the corner that
@@ -636,8 +679,12 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
     _target = to;
     final double fromArea = from.width * from.height;
     final double toArea = to.width * to.height;
-    _smallArea = math.min(_smallArea, math.min(fromArea, toArea));
-    _bigArea = math.max(_bigArea, math.max(fromArea, toArea));
+    // A reversal can start during overshoot. The plain surface must still
+    // reach its exact opacity at the measured trigger size.
+    final double materialArea =
+        widget.collapsedDecoration == null ? fromArea : toArea;
+    _smallArea = math.min(_smallArea, math.min(materialArea, toArea));
+    _bigArea = math.max(_bigArea, math.max(materialArea, toArea));
     final bool growing = toArea >= fromArea * 0.999;
 
     final double leadMul = 1 + 2.2 * _m.stretch;
@@ -719,11 +766,13 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
       _src.anchorDelay = a.followDelay;
 
       _dst.anchor = Alignment.center;
-      _dst.snapTo(_inside(
-        to,
-        to.center,
-        Size(to.width * a.seedScale, to.height * a.seedScale),
-      ));
+      _dst.snapTo(
+        _inside(
+          to,
+          to.center,
+          Size(to.width * a.seedScale, to.height * a.seedScale),
+        ),
+      );
       _dst.aim(to);
       _dst.anchorMul = _dst.sizeMul = 3;
       _dst.anchorZeta = _dst.sizeZeta = 1;
@@ -813,24 +862,31 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
     // screen in a single integration.
     if (dt > 1 / 30) dt = 1 / 30;
 
-    _src.step(dt, _m.stiffness, _m.damping);
-    _dst.step(dt, _m.stiffness, _m.damping);
+    final motion = _m;
+    _src.step(dt, motion.stiffness, motion.damping);
+    _dst.step(dt, motion.stiffness, motion.damping);
     _elapsed += dt;
-    for (final _Blob f in _flights.values) {
-      f.step(dt, _m.stiffness, _m.damping);
+    if (_flights.isNotEmpty) {
+      for (final _Blob f in _flights.values) {
+        f.step(dt, motion.stiffness, motion.damping);
+      }
+      // A flight ends after landing once the new original is fully visible.
+      final double landed = math.min(motion.advanced.contentInEnd, 1.0);
+      if (_t >= landed) _flights.removeWhere((_, _Blob f) => !f.moving);
     }
-    // A flight ends once it has landed AND the new original is fully there
-    // to take over; before that the hand-over would show the original
-    // still fading in.
-    final double landed = math.min(_a.contentInEnd, 1.0);
-    _flights.removeWhere((_, _Blob f) => !f.moving && _t >= landed);
 
     // The content swap can outlast the springs on a calm motion, so the
     // ticker runs until both are done, and the flights with them.
-    if (_src.moving ||
-        _dst.moving ||
-        _elapsed < _m.duration ||
-        _flights.isNotEmpty) {
+    final tolerance = widget.handoffTolerance;
+    final readyForHandoff = tolerance != null &&
+        _t >= motion.advanced.contentOutEnd &&
+        _flights.isEmpty &&
+        _reachedTarget(tolerance);
+    if (!readyForHandoff &&
+        (_src.moving ||
+            _dst.moving ||
+            _elapsed < motion.duration ||
+            _flights.isNotEmpty)) {
       setState(() {});
       return;
     }
@@ -839,9 +895,20 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
     // frames rather than waking the engine every vsync to find nothing to do.
     _dst.snapTo(_target);
     _src.copyFrom(_dst);
+    _elapsed = math.max(_elapsed, motion.duration);
     _ticker.stop();
     setState(() {});
     widget.onEnd?.call();
+  }
+
+  bool _reachedTarget(double tolerance) {
+    final target = _target;
+    bool aligned(Rect rect) =>
+        (rect.left - target.left).abs() <= tolerance &&
+        (rect.top - target.top).abs() <= tolerance &&
+        (rect.right - target.right).abs() <= tolerance &&
+        (rect.bottom - target.bottom).abs() <= tolerance;
+    return aligned(_dst.rect) && aligned(_src.rect);
   }
 
   /// The neck radius this frame, from how far APART the two blobs are:
@@ -873,29 +940,37 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
 
   /// The group's material this frame: the caller's, with blur and refraction
   /// thickened by how large the glass currently is.
-  LiquidGlassStyle _material() {
+  LiquidGlassStyle _material({double glassProgress = 1}) {
     final LiquidGlassMorphAdvanced a = _a;
     final double f = _thickness;
-    final LiquidGlassStyle s = widget.style;
+    final Color? collapsed = widget.collapsedColor;
+    final LiquidGlassStyle s = collapsed == null
+        ? widget.style
+        : widget.style.copyWith(
+            color: Color.lerp(collapsed, widget.style.color, f),
+          );
+    final double opacity = widget.opacity * glassProgress;
     if (f <= 0 || (a.thickenBlur <= 0 && a.thickenRefraction <= 0)) {
-      return _faded(s);
+      return _faded(s, opacity);
     }
 
     final double bm = 1 + a.thickenBlur * f;
     final double rm =
         a.thickenRefraction > 0 ? 1 + a.thickenRefraction * f : 1.0;
-    return _faded(s.copyWith(
-      blur: s.blur * bm,
-      refractionIndex: 1.0 + (s.refractionIndex - 1.0) * rm,
-      refractionWidth: s.refractionWidth * rm,
-    ));
+    return _faded(
+      s.copyWith(
+        blur: s.blur * bm,
+        refractionIndex: 1.0 + (s.refractionIndex - 1.0) * rm,
+        refractionWidth: s.refractionWidth * rm,
+      ),
+      opacity,
+    );
   }
 
   /// [s] at the morph's opacity. The engine's blur and the shadow are drawn
   /// apart from the shader, so they fade here, as values; the shader's own
   /// output fades in the lens.
-  LiquidGlassStyle _faded(LiquidGlassStyle s) {
-    final double o = widget.opacity;
+  LiquidGlassStyle _faded(LiquidGlassStyle s, double o) {
     if (o >= 1) return s;
     final LiquidGlassShadow? shadow = s.shadow;
     return s.copyWith(
@@ -922,6 +997,63 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
     final double o = widget.opacity;
     if (child == null || o >= 1) return child;
     return Opacity(opacity: o, child: child);
+  }
+
+  Widget _singleLens(Rect rect, Widget? content) {
+    final BoxDecoration? collapsed = widget.collapsedDecoration;
+    final double progress = collapsed == null ? 1 : _thickness;
+    final Widget lens = LiquidGlassLens(
+      style: _material(glassProgress: progress).copyWith(
+        shape: _shapeFor(_dst, rect),
+      ),
+      opacity: widget.opacity * progress,
+      touch: widget.touch,
+      child: content,
+    );
+    if (collapsed == null) return lens;
+
+    // Fade the two materials in the moving lens' bounds. The flat fill and
+    // border exactly match the original trigger once the optics reach zero.
+    final double plainOpacity = (1 - progress) * widget.opacity;
+    return DecoratedBox(
+      decoration: BoxDecoration.lerp(null, collapsed, plainOpacity)
+              ?.copyWith(borderRadius: collapsed.borderRadius) ??
+          const BoxDecoration(),
+      child: lens,
+    );
+  }
+
+  Widget _returningShadow(_Blob outline) {
+    final shadow = widget.handoffShadow!;
+    final bounds = outline.rect;
+    // Match the button's contact shadow only near the end of the original
+    // spring. A shadow that follows the menu from its full size makes the
+    // first half of the dismissal look heavier even at the same speed.
+    final distance = math.max(
+      math.max(
+          (bounds.left - _target.left).abs(), (bounds.top - _target.top).abs()),
+      math.max((bounds.right - _target.right).abs(),
+          (bounds.bottom - _target.bottom).abs()),
+    );
+    final settled = widget.handoffTolerance ?? 1.5;
+    final ramp = settled * 6;
+    final progress = Curves.easeOut.transform(
+      (1 - (distance - settled) / ramp).clamp(0.0, 1.0),
+    );
+    return Positioned.fromRect(
+      rect: bounds,
+      child: IgnorePointer(
+        child: LiquidGlassShadow(
+          key: const ValueKey('liquid-glass-morph-handoff-shadow'),
+          blur: shadow.blur,
+          opacity: shadow.opacity * progress * widget.opacity,
+          color: shadow.color,
+          offset: shadow.offset,
+          cornerRadius: liquidGlassClipCornerRadius(_shapeFor(outline, bounds)),
+          insideGlass: false,
+        ),
+      ),
+    );
   }
 
   @override
@@ -963,132 +1095,148 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
         final Offset shift = Offset(_overflow, _overflow);
         // The old child sits in the source blob, the new one in the
         // destination — or both in the one lens when there is no blending.
-        final Rect srcBlob = _m.blended ? srcRect : dstRect;
-        _updateFlights(
-          srcOrigin: _contentOrigin(srcBlob, _srcPin),
-          dstOrigin: _contentOrigin(dstRect, _target),
-        );
-        _inFlight = Set<Object>.of(_flights.keys);
+        final bool blended = _m.blended;
+        if (_shared.isNotEmpty || _flights.isNotEmpty) {
+          final Rect srcBlob = blended ? srcRect : dstRect;
+          _updateFlights(
+            srcOrigin: _contentOrigin(srcBlob, _srcPin),
+            dstOrigin: _contentOrigin(dstRect, _target),
+          );
+        }
+        _inFlight =
+            _flights.isEmpty ? const <Object>{} : Set<Object>.of(_flights.keys);
 
-        if (!_m.blended) {
+        if (!blended) {
           // One lens at the travelling outline, both children inside it:
           // the new one pinned to where the glass is going, the old one to
           // where it came from, each clipped by the outline as it passes;
           // a shared element flies between them inside the glass.
           final Widget? incoming = _dstContent(c, dstRect, t);
           final Widget? outgoing = _srcContent(c, dstRect, t);
-          return _framed(c, field, dstRect, SizedBox.fromSize(
-            size: field,
-            child: Opacity(
-              opacity: _seeded ? 1 : 0,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  Positioned.fromRect(
-                    rect: dstRect,
-                    child: LiquidGlassLens(
-                      style: _material().copyWith(
-                        shape: _shapeFor(_dst, dstRect),
+          return _framed(
+            c,
+            field,
+            dstRect,
+            SizedBox.fromSize(
+              size: field,
+              child: Opacity(
+                opacity: _seeded ? 1 : 0,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    Positioned.fromRect(
+                      rect: dstRect,
+                      child: _singleLens(
+                        dstRect,
+                        _fadedContent(
+                          Stack(
+                            fit: StackFit.expand,
+                            clipBehavior: Clip.none,
+                            children: <Widget>[
+                              if (incoming != null) incoming,
+                              if (outgoing != null) outgoing,
+                              ..._flightWidgets(-dstRect.topLeft),
+                            ],
+                          ),
+                        ),
                       ),
-                      opacity: widget.opacity,
-                      touch: widget.touch,
-                      child: _fadedContent(Stack(
-                        fit: StackFit.expand,
-                        clipBehavior: Clip.none,
-                        children: <Widget>[
-                          if (incoming != null) incoming,
-                          if (outgoing != null) outgoing,
-                          ..._flightWidgets(-dstRect.topLeft),
-                        ],
-                      )),
                     ),
-                  ),
-                ],
+                    if (widget.handoffShadow != null) _returningShadow(_dst),
+                  ],
+                ),
               ),
             ),
-          ));
+          );
         }
 
         // The old blob counts while it is still there to see.
         final Rect extent = srcRect.width > 1 && srcRect.height > 1
             ? dstRect.expandToInclude(srcRect)
             : dstRect;
-        return _framed(c, field, extent, SizedBox.fromSize(
-          size: field,
-          child: Opacity(
-            // Not painted until the first measurement lands, one frame after
-            // mount. `Opacity` rather than removing it, because the child has
-            // to be in the tree to be measured at all.
-            opacity: _seeded ? 1 : 0,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: <Widget>[
-                Positioned(
-                  left: -_overflow,
-                  top: -_overflow,
-                  right: -_overflow,
-                  bottom: -_overflow,
-                  child: LiquidGlassBlender(
-                    style: _material(),
-                    smoothness: _smoothness,
-                    // No group opacity: each blob carries the morph's own,
-                    // and the blender multiplies the two.
-                    debugClipBounds: widget.debugClipBounds,
-                    // Both blobs opt OUT of adaptivity, and that is load
-                    // bearing. A lens with a verdict of its own publishes
-                    // it to the blender as a member tint, which OVERRIDES
-                    // the group's — so two members left adaptive would
-                    // paint an enclosing `LiquidGlassAdaptiveArea`'s
-                    // palette and silently discard the one the caller put
-                    // in `style`. A morph is one surface: the group holds
-                    // the verdict, the blobs are only its geometry.
-                    // Content still adapts — the group publishes the ink
-                    // as an ambient IconTheme/DefaultTextStyle.
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: <Widget>[
-                        // The destination blob, underneath: its content is
-                        // the new child, pinned to where the glass will
-                        // finally be.
-                        Positioned.fromRect(
-                          rect: dstRect.shift(shift),
-                          child: LiquidGlassLens(
-                            style: LiquidGlassStyle(
-                              shape: _shapeFor(_dst, dstRect),
-                              adaptivity: LiquidGlassAdaptivity.none,
+        return _framed(
+          c,
+          field,
+          extent,
+          SizedBox.fromSize(
+            size: field,
+            child: Opacity(
+              // Not painted until the first measurement lands, one frame after
+              // mount. `Opacity` rather than removing it, because the child has
+              // to be in the tree to be measured at all.
+              opacity: _seeded ? 1 : 0,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Positioned(
+                    left: -_overflow,
+                    top: -_overflow,
+                    right: -_overflow,
+                    bottom: -_overflow,
+                    child: LiquidGlassBlender(
+                      style: _material(),
+                      smoothness: _smoothness,
+                      useEngineBlur: widget.useEngineBlur,
+                      // No group opacity: each blob carries the morph's own,
+                      // and the blender multiplies the two.
+                      debugClipBounds: widget.debugClipBounds,
+                      // Both blobs opt OUT of adaptivity, and that is load
+                      // bearing. A lens with a verdict of its own publishes
+                      // it to the blender as a member tint, which OVERRIDES
+                      // the group's — so two members left adaptive would
+                      // paint an enclosing `LiquidGlassAdaptiveArea`'s
+                      // palette and silently discard the one the caller put
+                      // in `style`. A morph is one surface: the group holds
+                      // the verdict, the blobs are only its geometry.
+                      // Content still adapts — the group publishes the ink
+                      // as an ambient IconTheme/DefaultTextStyle.
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: <Widget>[
+                          // The destination blob, underneath: its content is
+                          // the new child, pinned to where the glass will
+                          // finally be.
+                          Positioned.fromRect(
+                            rect: dstRect.shift(shift),
+                            child: LiquidGlassLens(
+                              style: LiquidGlassStyle(
+                                shape: _shapeFor(_dst, dstRect),
+                                adaptivity: LiquidGlassAdaptivity.none,
+                              ),
+                              // The merged pass draws each blob at its own
+                              // opacity, as does a lens of its own when the
+                              // blobs cannot blend.
+                              opacity: widget.opacity,
+                              touch: widget.touch,
+                              child: _fadedContent(_dstContent(c, dstRect, t)),
                             ),
-                            // The merged pass draws each blob at its own
-                            // opacity, as does a lens of its own when the
-                            // blobs cannot blend.
-                            opacity: widget.opacity,
-                            touch: widget.touch,
-                            child: _fadedContent(_dstContent(c, dstRect, t)),
                           ),
-                        ),
-                        // The source blob, on top: the old child, in the
-                        // blob that is carrying it away.
-                        Positioned.fromRect(
-                          rect: srcRect.shift(shift),
-                          child: LiquidGlassLens(
-                            style: LiquidGlassStyle(
-                              shape: _shapeFor(_src, srcRect),
-                              adaptivity: LiquidGlassAdaptivity.none,
+                          // The source blob, on top: the old child, in the
+                          // blob that is carrying it away.
+                          Positioned.fromRect(
+                            rect: srcRect.shift(shift),
+                            child: LiquidGlassLens(
+                              style: LiquidGlassStyle(
+                                shape: _shapeFor(_src, srcRect),
+                                adaptivity: LiquidGlassAdaptivity.none,
+                              ),
+                              opacity: widget.opacity,
+                              child: _fadedContent(_srcContent(c, srcRect, t)),
                             ),
-                            opacity: widget.opacity,
-                            child: _fadedContent(_srcContent(c, srcRect, t)),
                           ),
-                        ),
-                        // Shared elements fly over both blobs: no one lens
-                        // holds both ends of their travel.
-                        ..._flightWidgets(shift, fade: true),
-                      ],
+                          // Shared elements fly over both blobs: no one lens
+                          // holds both ends of their travel.
+                          ..._flightWidgets(shift, fade: true),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  if (widget.handoffShadow != null)
+                    _returningShadow(_idle ? _dst : _src),
+                ],
+              ),
             ),
           ),
-        ));
+        );
       },
     );
   }
@@ -1127,10 +1275,7 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
   /// own offset, without the slide.
   Offset _contentOrigin(Rect blob, Rect pin) {
     final Offset riding = blob.topLeft +
-        Offset(
-          (blob.width - pin.width) / 2,
-          (blob.height - pin.height) / 2,
-        );
+        Offset((blob.width - pin.width) / 2, (blob.height - pin.height) / 2);
     return Offset.lerp(pin.topLeft, riding, _a.contentFollow)!;
   }
 
@@ -1213,9 +1358,9 @@ class _LiquidGlassMorphState extends State<LiquidGlassMorph>
   LiquidGlassShape _shapeFor(_Blob b, Rect r) {
     final LiquidGlassShape s = b.shape ?? const LiquidGlassShape();
     final double half = math.min(r.width, r.height) / 2;
-    return s.copyWith(
-      cornerRadius: b.shape == null ? half : math.min(s.cornerRadius, half),
-    );
+    final double radius =
+        b.shape == null ? half : math.min(s.cornerRadius, half);
+    return radius == s.cornerRadius ? s : s.copyWith(cornerRadius: radius);
   }
 
   /// Direction of travel, unit length, for the content slide.
@@ -1372,7 +1517,18 @@ class _RenderMorphMeasure extends RenderShiftedBox {
   set offset(Offset? v) {
     if (v == _offset) return;
     _offset = v;
-    markNeedsLayout();
+    // Position is paint data. If layout is already clean, the measured
+    // child keeps its size and the new offset is ready for hit testing too.
+    final c = child;
+    if (!hasSize || c == null || !c.hasSize) return;
+    _position(c);
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  void _position(RenderBox box) {
+    (box.parentData! as BoxParentData).offset = _offset ??
+        Alignment.center.inscribe(box.size, Offset.zero & size).topLeft;
   }
 
   ValueChanged<Size>? onMeasured;
@@ -1395,8 +1551,7 @@ class _RenderMorphMeasure extends RenderShiftedBox {
     c.layout(_measure, parentUsesSize: true);
     final Size natural = c.size;
 
-    (c.parentData! as BoxParentData).offset = _offset ??
-        Alignment.center.inscribe(natural, Offset.zero & size).topLeft;
+    _position(c);
 
     final ValueChanged<Size>? report = onMeasured;
     if (report != null && natural != _reported) {
@@ -1505,8 +1660,7 @@ class LiquidGlassMorphShared extends StatefulWidget {
   final Widget child;
 
   @override
-  State<LiquidGlassMorphShared> createState() =>
-      _LiquidGlassMorphSharedState();
+  State<LiquidGlassMorphShared> createState() => _LiquidGlassMorphSharedState();
 }
 
 class _LiquidGlassMorphSharedState extends State<LiquidGlassMorphShared> {

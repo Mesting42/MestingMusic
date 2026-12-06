@@ -48,6 +48,9 @@ class _Service implements NeteaseRewardService {
   }
 
   @override
+  Future<Uri?> readOfficialFreeListenEntry() async => null;
+
+  @override
   Future<NeteaseRewardResult> claimAd({bool Function()? stillCurrent}) async {
     ads++;
     return adPending?.future ??

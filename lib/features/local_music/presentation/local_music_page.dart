@@ -331,15 +331,9 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
                                     padding: const EdgeInsets.only(bottom: 12),
                                     child: Row(
                                       children: [
-                                        CupertinoButton(
-                                          padding: EdgeInsets.zero,
-                                          minimumSize: const Size(44, 44),
+                                        BetaGlassBackButton(
                                           onPressed: () =>
                                               setState(() => _folderId = null),
-                                          child: const Icon(
-                                            CupertinoIcons.chevron_back,
-                                            size: 21,
-                                          ),
                                         ),
                                         Expanded(
                                           child: Text(

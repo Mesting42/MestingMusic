@@ -241,7 +241,7 @@ void main() {
       await _waitUntil(
         () => harness.paths.where((p) => p == 'session').length == before + 1,
       );
-      expect(harness.paths.where((p) => p == 'manifest').length, 1);
+      expect(harness.manifestRequests, hasLength(2));
     },
   );
 
@@ -255,7 +255,7 @@ void main() {
       harness.client = harness.makeClient(sharingDuration: null);
       expect(await restoreCache(), true);
       expect(harness.paths.where((p) => p == 'session').length, 2);
-      expect(harness.paths.where((p) => p == 'manifest').length, 2);
+      expect(harness.manifestRequests, hasLength(4));
       expect(harness.paths, isNot(contains('server-offer')));
     },
   );
@@ -338,7 +338,12 @@ void main() {
     },
   );
 
-  test('main HTTPS source uses backup P2P endpoints and STUN', () async {
+  test('main P2P endpoints use the backend STUN order', () async {
+    const orderedStun = [
+      'stun:z-primary.example:3479',
+      'stun:a-backup.example:3479',
+    ];
+    harness.manifestOverride['stun_urls'] = orderedStun;
     expect(await harness.downloadPrefix(), harness.bytes.length);
     await _settle();
     expect(harness.part.readAsBytesSync(), harness.bytes);
@@ -347,27 +352,24 @@ void main() {
       containsAll(['manifest', 'session', 'server-offer', 'outcome', 'leave']),
     );
     expect(
-      harness.requests.every(
-        (r) => r.uri.origin == 'https://download1.csnas.asia',
+      harness.controlRequests.every(
+        (r) => r.uri.origin == 'https://download.csnas.asia',
       ),
       isTrue,
     );
     final manifest = harness.parsedManifest();
     expect(
       manifest.apiBase,
-      'https://download1.csnas.asia/api/app/lifering/p2p',
+      'https://download.csnas.asia/api/app/lifering/p2p',
     );
     expect(
       manifest.serverSeedUrl,
-      'https://download1.csnas.asia/api/app/lifering/p2p/server-offer',
+      'https://download.csnas.asia/api/app/lifering/p2p/server-offer',
     );
-    expect(manifest.stunUrls, [
-      'stun:download.csnas.asia:3479',
-      'stun:download1.csnas.asia:3479',
-    ]);
+    expect(manifest.stunUrls, orderedStun);
     expect(harness.peerConfigurations.single['iceServers'], [
-      {'urls': 'stun:download.csnas.asia:3479'},
-      {'urls': 'stun:download1.csnas.asia:3479'},
+      {'urls': orderedStun[0]},
+      {'urls': orderedStun[1]},
     ]);
     expect(harness.info.downloadUrl, _url);
     expect(
@@ -375,6 +377,136 @@ void main() {
       'https://download.csnas.asia',
     );
   });
+
+  test('main manifest failure leaves the winner on backup', () async {
+    harness.primaryManifestStatus = 503;
+    harness.manifestOverride['stun_urls'] = ['stun:healthy.example:3480'];
+    expect(await harness.downloadPrefix(), harness.bytes.length);
+    await _settle();
+    expect(
+      harness.manifestRequests.map((r) => r.uri.host),
+      unorderedEquals(['download.csnas.asia', 'download1.csnas.asia']),
+    );
+    expect(
+      harness.controlRequests.every(
+        (r) => r.uri.host == 'download1.csnas.asia',
+      ),
+      isTrue,
+    );
+    expect(
+      harness.paths,
+      containsAllInOrder([
+        'manifest',
+        'manifest',
+        'session',
+        'server-offer',
+        'outcome',
+        'leave',
+      ]),
+    );
+    expect(harness.peerConfigurations.single['iceServers'], [
+      {'urls': 'stun:healthy.example:3480'},
+    ]);
+    expect(harness.part.readAsBytesSync(), harness.bytes);
+  });
+
+  test(
+    'faster valid backup wins while main manifest is still pending',
+    () async {
+      final slowMain = Completer<void>();
+      harness.mainManifestGate = slowMain.future;
+      try {
+        expect(await harness.downloadPrefix(), harness.bytes.length);
+        await _settle();
+        expect(harness.manifestRequests, hasLength(2));
+        expect(
+          harness.controlRequests.every(
+            (r) => r.uri.host == 'download1.csnas.asia',
+          ),
+          isTrue,
+        );
+        expect(
+          harness.controlRequests.where(
+            (r) => r.uri.pathSegments.last == 'session',
+          ),
+          hasLength(1),
+        );
+        expect(
+          harness.manifestRequests
+              .firstWhere((r) => r.uri.host == 'download.csnas.asia')
+              .cancelToken
+              ?.isCancelled,
+          isTrue,
+        );
+      } finally {
+        slowMain.complete();
+      }
+    },
+  );
+
+  test('fast manifest with stale SHA cannot win', () async {
+    final slowerBackup = Completer<void>();
+    harness.backupManifestGate = slowerBackup.future;
+    harness.mainManifestOverride['sha256'] = '0' * 64;
+    final download = harness.downloadPrefix();
+    try {
+      await _waitUntil(() => harness.manifestRequests.length == 2);
+      expect(harness.controlRequests, isEmpty);
+    } finally {
+      slowerBackup.complete();
+    }
+    expect(await download, harness.bytes.length);
+    await _settle();
+    expect(
+      harness.controlRequests.every(
+        (r) => r.uri.host == 'download1.csnas.asia',
+      ),
+      isTrue,
+    );
+  });
+
+  test('cache sharing uses the same manifest race', () async {
+    harness.primaryManifestStatus = 502;
+    harness.client = harness.makeClient(sharingDuration: null);
+    await harness.part.writeAsBytes(harness.bytes);
+    expect(await restoreCache(), isTrue);
+    expect(
+      harness.controlRequests.every(
+        (r) => r.uri.host == 'download1.csnas.asia',
+      ),
+      isTrue,
+    );
+    expect(
+      harness.paths,
+      containsAllInOrder(['manifest', 'manifest', 'session']),
+    );
+  });
+
+  test(
+    'cancelling the manifest race stops both reads before session creation',
+    () async {
+      final gate = Completer<void>();
+      harness.mainManifestGate = harness.backupManifestGate = gate.future;
+      final cancel = CancelToken();
+      final download = harness.downloadPrefix(cancelToken: cancel);
+      final cancelled = expectLater(download, throwsA(isA<DioException>()));
+      try {
+        await _waitUntil(() => harness.manifestRequests.length == 2);
+        cancel.cancel();
+        await cancelled;
+        expect(
+          harness.manifestRequests.every(
+            (r) => r.cancelToken?.isCancelled == true,
+          ),
+          isTrue,
+        );
+      } finally {
+        gate.complete();
+      }
+      await _settle();
+      expect(harness.controlRequests, isEmpty);
+    },
+  );
 
   test(
     'receive buffer ownership does not await signalling and retires before native RTC reuse',
@@ -454,8 +586,8 @@ void main() {
       );
       await _settle();
       expect(
-        harness.requests.every(
-          (r) => r.uri.origin == 'https://download1.csnas.asia',
+        harness.controlRequests.every(
+          (r) => r.uri.origin == 'https://download.csnas.asia',
         ),
         isTrue,
       );
@@ -800,7 +932,11 @@ void main() {
         harness.manifestOverride = change;
         harness.requests.clear();
         await harness.downloadPrefix();
-        expect(harness.paths, ['manifest']);
+        expect(harness.controlRequests, isEmpty);
+        expect(
+          harness.manifestRequests.map((r) => r.uri.host),
+          unorderedEquals(['download.csnas.asia', 'download1.csnas.asia']),
+        );
         expect(harness.logs.last.code, isNot('p2p_complete'));
       }
     },
@@ -2385,7 +2521,7 @@ void main() {
       expect(refreshed, 1);
       // Installation is freshly reauthorized and health-checked by the
       // coordinator; the donor's in-memory metadata shortcut is not adopted.
-      expect(harness.paths.where((p) => p == 'manifest').length, 2);
+      expect(harness.manifestRequests, hasLength(4));
       expect(harness.paths.where((p) => p == 'session').length, 1);
     },
   );
@@ -2422,7 +2558,7 @@ void main() {
       expect(refreshes, 1);
       expect(await file.readAsBytes(), harness.bytes);
       expect(harness.paths.where((p) => p == 'session').length, 1);
-      expect(harness.paths.where((p) => p == 'manifest').length, 2);
+      expect(harness.manifestRequests, hasLength(4));
     },
   );
 
@@ -4250,12 +4386,40 @@ class _Harness {
     expect(paths, contains(path));
   }
 
-  late Uint8List bytes;
+  late Uint8List _bytes;
+  late String _payloadSha;
+  late List<String> _pieceHashes;
+  Uint8List get bytes => _bytes;
+  set bytes(Uint8List value) {
+    _bytes = value;
+    _payloadSha = sha256.convert(value).toString();
+    const pieceSize = AppUpgradeP2PManifest.chunkSize;
+    _pieceHashes = [
+      for (var offset = 0; offset < value.length; offset += pieceSize)
+        sha256
+            .convert(
+              Uint8List.sublistView(
+                value,
+                offset,
+                (offset + pieceSize).clamp(0, value.length),
+              ),
+            )
+            .toString(),
+    ];
+  }
+
   late AppUpgradeV40P2PClient client;
   AppUpgradeP2PNetwork network = AppUpgradeP2PNetwork.wifiUnmetered;
   Future<void>? networkReadGate;
   int networkReadCount = 0;
   Map<String, dynamic> manifestOverride = {};
+  final mainManifestOverride = <String, dynamic>{};
+  Future<void>? mainManifestGate, backupManifestGate;
+  int primaryManifestStatus = 200;
+  Iterable<RequestOptions> get manifestRequests =>
+      requests.where((r) => r.uri.pathSegments.last == 'manifest');
+  Iterable<RequestOptions> get controlRequests =>
+      requests.where((r) => r.uri.pathSegments.last != 'manifest');
   int? artifactBuild;
   bool advertisePeer = false,
       rejectSignal = false,
@@ -4292,26 +4456,9 @@ class _Harness {
     'app_slug': 'lifering',
     'version': 'test',
     'file_size': bytes.length,
-    'sha256': sha256.convert(bytes).toString(),
+    'sha256': _payloadSha,
     'chunk_size': AppUpgradeP2PManifest.chunkSize,
-    'piece_hashes': [
-      for (
-        var offset = 0;
-        offset < bytes.length;
-        offset += AppUpgradeP2PManifest.chunkSize
-      )
-        sha256
-            .convert(
-              bytes.sublist(
-                offset,
-                (offset + AppUpgradeP2PManifest.chunkSize).clamp(
-                  0,
-                  bytes.length,
-                ),
-              ),
-            )
-            .toString(),
-    ],
+    'piece_hashes': _pieceHashes,
     'stun_urls': [
       'stun:download.csnas.asia:3479',
       'stun:download1.csnas.asia:3479',
@@ -4331,7 +4478,7 @@ class _Harness {
     forceUpdate: false,
     downloadUrl: _url,
     fileSize: bytes.length,
-    sha256: sha256.convert(bytes).toString(),
+    sha256: _payloadSha,
     downloadProtocol: 'APK_SERVICE_V40',
     downloadSlug: 'lifering',
     downloadEtag: '"release-test"',
@@ -4342,7 +4489,7 @@ class _Harness {
     slug: 'lifering',
     version: 'test',
     fileSize: bytes.length,
-    sha256: sha256.convert(bytes).toString(),
+    sha256: _payloadSha,
   );
   Map body(String path) =>
       requests
@@ -4396,7 +4543,7 @@ class _Harness {
     expectedSlug: 'lifering',
     expectedVersion: 'test',
     expectedFileSize: bytes.length,
-    expectedSha256: sha256.convert(bytes).toString(),
+    expectedSha256: _payloadSha,
     partFile: part,
     onProgress: onProgress ?? (_, _) {},
     cancelToken: cancelToken,
@@ -4412,7 +4559,15 @@ class _Harness {
     var status = 200;
     switch (endpoint) {
       case 'manifest':
-        data = manifestJson;
+        final main = request.uri.host == 'download.csnas.asia';
+        final gate = main ? mainManifestGate : backupManifestGate;
+        if (gate != null) await gate;
+        if (main && primaryManifestStatus != 200) {
+          status = primaryManifestStatus;
+          data = {'error': 'manifest_temporarily_unavailable'};
+          break;
+        }
+        data = main ? {...manifestJson, ...mainManifestOverride} : manifestJson;
       case 'session':
         await sessionGate;
         if (sessionTimeouts-- > 0) {

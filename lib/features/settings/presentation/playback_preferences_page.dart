@@ -12,9 +12,13 @@ import '../../../core/audio/playback_providers.dart';
 import '../../../core/platform/distribution_channel.dart';
 import '../../../shared/widgets/beta_glass_scroll_body.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
-import '../../../shared/widgets/beta_glass_popover.dart';
+import '../../../shared/widgets/beta_anchored_menu.dart';
 import '../../music_platform/default_playback_quality.dart';
 import '../../music_platform/presentation/platform_design.dart';
+import '../../lyrics/status_bar_lyrics.dart';
+import '../../lyrics/presentation/status_text_lyrics_settings.dart';
+import '../../../core/platform/lyrics_overlay_bridge.dart';
+import '../../../core/platform/lyric_presentation.dart';
 
 class PlaybackPreferencesPage extends ConsumerStatefulWidget {
   const PlaybackPreferencesPage({super.key});
@@ -43,6 +47,7 @@ class _PlaybackPreferencesPageState
     final order =
         ref.watch(playbackOrderProvider).value ?? const PlaybackOrder();
     final handler = ref.read(audioHandlerProvider);
+    final lyricMode = ref.watch(lyricPresentationProvider);
     Future<void> apply(Future<void> Function() task) async {
       if (_saving) return;
       setState(() => _saving = true);
@@ -79,6 +84,7 @@ class _PlaybackPreferencesPageState
               _PlaybackChoice<TrackSource>(
                 value: _source,
                 label: '音乐平台',
+                platformSelector: true,
                 options: const [
                   (value: TrackSource.netease, label: '网易云'),
                   (value: TrackSource.kugou, label: '酷狗'),
@@ -90,6 +96,7 @@ class _PlaybackPreferencesPageState
               _PlaybackChoice<String>(
                 value: preferences[_source] ?? 'auto',
                 label: '默认音质',
+                platformSelector: true,
                 options: [
                   (value: 'auto', label: '最高可用音质（自动）'),
                   for (final q in DefaultPlaybackQuality.options(_source))
@@ -137,6 +144,76 @@ class _PlaybackPreferencesPageState
                     ? null
                     : (v) => apply(() => handler.setShuffleEnabled(v)),
               ),
+              if (supportsStatusBarLyrics) ...[
+                const SizedBox(height: 22),
+                _PlaybackChoice<LyricPresentation>(
+                  value: lyricMode,
+                  label: '歌词呈现方式',
+                  options: [
+                    for (final mode in LyricPresentation.values)
+                      (value: mode, label: mode.label),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (mode) => apply(() async {
+                          final bridge = ref.read(lyricsOverlayBridgeProvider);
+                          if (mode == LyricPresentation.desktop) {
+                            final track = ref.read(currentTrackProvider);
+                            await ref
+                                .read(lyricsOverlayProvider.notifier)
+                                .show(
+                                  current: track.title,
+                                  next: track.artist,
+                                  playing:
+                                      ref
+                                          .read(playbackStateProvider)
+                                          .value
+                                          ?.playing ??
+                                      false,
+                                );
+                            return;
+                          }
+                          await ref
+                              .read(lyricPresentationProvider.notifier)
+                              .select(mode);
+                          if (mode == LyricPresentation.statusText &&
+                              !await bridge.canDrawOverlays()) {
+                            await bridge.requestPermission();
+                          }
+                          if (mode == LyricPresentation.island &&
+                              !await bridge.notificationPermissionGranted()) {
+                            await bridge.requestNotificationPermission();
+                          }
+                        }),
+                ),
+                if (lyricMode == LyricPresentation.statusText)
+                  const StatusTextLyricsSettings(),
+              ],
+              if (supportsStatusBarLyrics &&
+                  lyricMode == LyricPresentation.island) ...[
+                const SizedBox(height: 14),
+                _PlaybackChoice<int>(
+                  value: ref.watch(statusBarLyricsLeadProvider).value ?? 0,
+                  label: '岛歌词提前量',
+                  options: const [
+                    (value: -1000, label: '延后 1 秒'),
+                    (value: -500, label: '延后 0.5 秒'),
+                    (value: 0, label: '默认'),
+                    (value: 250, label: '提前 0.25 秒'),
+                    (value: 500, label: '提前 0.5 秒'),
+                    (value: 750, label: '提前 0.75 秒'),
+                    (value: 1000, label: '提前 1 秒'),
+                    (value: 1500, label: '提前 1.5 秒'),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => apply(
+                          () => ref
+                              .read(statusBarLyricsLeadProvider.notifier)
+                              .adjust(value),
+                        ),
+                ),
+              ],
               const SizedBox(height: 28),
             ],
           ),
@@ -154,12 +231,14 @@ class _PlaybackChoice<T extends Object> extends StatefulWidget {
     required this.value,
     required this.options,
     required this.onChanged,
+    this.platformSelector = false,
   });
 
   final String label;
   final T value;
   final List<({T value, String label})> options;
   final ValueChanged<T>? onChanged;
+  final bool platformSelector;
 
   @override
   State<_PlaybackChoice<T>> createState() => _PlaybackChoiceState<T>();
@@ -168,68 +247,31 @@ class _PlaybackChoice<T extends Object> extends StatefulWidget {
 class _PlaybackChoiceState<T extends Object> extends State<_PlaybackChoice<T>> {
   bool _opening = false;
 
-  Rect? _triggerRect(BuildContext context) {
-    final box = context.findRenderObject();
-    return box is RenderBox && box.attached && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : null;
-  }
-
   Future<void> _openMenu(BuildContext trigger, T selected) async {
     if (_opening || widget.onChanged == null) return;
     _opening = true;
     try {
-      var anchor = _triggerRect(trigger);
-      if (anchor == null) return;
-      final width = anchor.width.clamp(1.0, 360.0).toDouble();
-      final layout = BetaMenuLayout(
-        anchor: anchor,
-        media: MediaQuery.of(trigger),
-        width: width,
-        placement: BetaMenuPlacement.below,
-      );
-      if (layout.availableBelow < 112 && Scrollable.maybeOf(trigger) != null) {
-        // Move the trigger before measuring the anchor. The popover itself
-        // remains below it and scrolls within the remaining safe area.
-        await Scrollable.ensureVisible(trigger, alignment: .22);
-        if (!trigger.mounted || !mounted) return;
-        await WidgetsBinding.instance.endOfFrame;
-        if (!trigger.mounted || !mounted) return;
-        anchor = _triggerRect(trigger);
-        if (anchor == null) return;
-      }
-      if (ModalRoute.isCurrentOf(trigger) == false) return;
-      final available = BetaMenuLayout(
-        anchor: anchor,
-        media: MediaQuery.of(trigger),
-        width: width,
-        placement: BetaMenuPlacement.below,
-      ).availableBelow;
-      if (available <= 0) return;
       final options = widget.options;
-      final next = await showBetaGlassPopover<T>(
-        context: trigger,
-        anchor: anchor,
-        width: width,
-        placement: BetaMenuPlacement.below,
+      final open = widget.platformSelector
+          ? showBetaPlatformSelector<T>
+          : showBetaAnchoredGlassMenu<T>;
+      final next = await open(
+        trigger: trigger,
         label: '关闭${widget.label}选项',
-        builder: (menu) => SizedBox(
-          width: width,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final option in options)
-                  ListTile(
-                    selected: option.value == selected,
-                    title: Text(option.label),
-                    trailing: option.value == selected
-                        ? const Icon(Icons.check_rounded)
-                        : null,
-                    onTap: () => Navigator.pop(menu, option.value),
-                  ),
-              ],
-            ),
+        builder: (menu) => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final option in options)
+                ListTile(
+                  selected: option.value == selected,
+                  title: Text(option.label),
+                  trailing: option.value == selected
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  onTap: () => Navigator.pop(menu, option.value),
+                ),
+            ],
           ),
         ),
       );

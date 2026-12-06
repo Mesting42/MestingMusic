@@ -14,6 +14,11 @@ class LibraryCollectionMasthead extends ConsumerWidget {
     this.toolbarActions = const [],
     this.actions = const [],
     this.countLabel,
+    this.showCount = true,
+    this.hidePlaylistPlatformLabel = false,
+    this.onBack,
+    this.search,
+    this.showNavigation = true,
     super.key,
   });
   final String title, cover;
@@ -21,6 +26,11 @@ class LibraryCollectionMasthead extends ConsumerWidget {
 
   /// Streaming sources report the loaded window, never a fabricated total.
   final String? countLabel;
+  final bool showCount;
+  final bool hidePlaylistPlatformLabel;
+  final VoidCallback? onBack;
+  final Widget? search;
+  final bool showNavigation;
   final List<Widget> toolbarActions;
   final List<PlatformCollectionAction> actions;
   @override
@@ -30,11 +40,18 @@ class LibraryCollectionMasthead extends ConsumerWidget {
       title: title,
       platform: session?.platform ?? MusicPlatform.kugou,
       platformLabel: session?.platformLabel ?? '本机音乐库',
+      showPlatformLabel:
+          !hidePlaylistPlatformLabel ||
+          session == null ||
+          session.platform == MusicPlatform.qishui,
       cover: cover,
       period: '',
-      secondary: countLabel ?? '$total 首歌曲',
+      secondary: showCount ? countLabel ?? '$total 首歌曲' : '',
       actions: actions,
       coverOnly: true,
+      onBack: onBack,
+      search: search,
+      showNavigation: showNavigation,
       toolbarActions: toolbarActions,
     );
   }

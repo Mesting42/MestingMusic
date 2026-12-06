@@ -141,13 +141,48 @@ mixin LensTransformTrackingMixin on RenderProxyBox {
 /// in. A null result is the ordinary case and means the window.
 RenderObject? liquidGlassFilterSubpassAncestor(RenderObject from) {
   for (RenderObject? node = from.parent; node != null; node = node.parent) {
-    // The layer is the detector, not the render object's type: it exists
-    // only while the filter is actually enabled, which is what decides
-    // whether the subpass is there at all.
-    // ignore: invalid_use_of_protected_member
-    if (node.layer is ImageFilterLayer) return node;
+    if (_hasImageFilter(node)) return node;
   }
   return null;
+}
+
+// An enabled filter owns a subpass only once its layer exists. An ancestor
+// widget can stay mounted for the whole gesture while this layer comes and goes.
+bool _hasImageFilter(RenderObject node) {
+  // ignore: invalid_use_of_protected_member
+  return node.layer is ImageFilterLayer;
+}
+
+/// Resolves the live effect's subpass and logical transform in one traversal.
+/// The lens owns the scratch space and reads the matrix until its next pack.
+class LiquidGlassBackdropTransform {
+  final Matrix4 matrix = Matrix4.identity();
+  final List<RenderObject> _path = [];
+
+  RenderObject? update(RenderObject lens) {
+    final root = lens.owner?.rootNode;
+    assert(root != null && lens.attached);
+    matrix.setIdentity();
+    if (identical(root, lens)) return null;
+    _path.add(lens);
+    RenderObject? subpass;
+    for (var node = lens.parent; node != null; node = node.parent) {
+      if (_hasImageFilter(node)) {
+        _path.add(node);
+        subpass = node;
+        break;
+      }
+      // Keep the same multiplication order as getTransformTo. A null target
+      // deliberately omits the root's physical-pixel transform.
+      if (identical(node, root)) break;
+      _path.add(node);
+    }
+    for (var index = _path.length - 1; index > 0; index--) {
+      _path[index].applyPaintTransform(_path[index - 1], matrix);
+    }
+    _path.clear();
+    return subpass;
+  }
 }
 
 /// The clip a layer imposes on everything beneath it, in the space its own
@@ -168,9 +203,7 @@ Rect? liquidGlassLayerClipBounds(Layer layer) {
     return layer.clipBehavior == Clip.none ? null : layer.clipRRect?.outerRect;
   }
   if (layer is ClipPathLayer) {
-    return layer.clipBehavior == Clip.none
-        ? null
-        : layer.clipPath?.getBounds();
+    return layer.clipBehavior == Clip.none ? null : layer.clipPath?.getBounds();
   }
   return null;
 }

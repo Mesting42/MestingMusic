@@ -26,7 +26,7 @@ class AppleOutputVolumeSlider extends StatelessWidget {
         disabledActiveTrackColor: ink.withValues(alpha: .25),
         disabledInactiveTrackColor: ink.withValues(alpha: .1),
         thumbColor: Colors.white,
-        thumbShape: const _VolumeThumb(),
+        thumbShape: const AppleRoundedSliderThumb(),
         overlayShape: SliderComponentShape.noOverlay,
         showValueIndicator: ShowValueIndicator.never,
         trackGap: 0,
@@ -41,10 +41,14 @@ class AppleOutputVolumeSlider extends StatelessWidget {
   );
 }
 
-class _VolumeThumb extends SliderComponentShape {
-  const _VolumeThumb();
+/// Rounded thumb shared by the system output dialog and the room's rails.
+class AppleRoundedSliderThumb extends SliderComponentShape {
+  const AppleRoundedSliderThumb({this.width = 20, this.height = 16});
+
+  final double width, height;
+
   @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(20, 16);
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => Size(width, height);
   @override
   void paint(
     PaintingContext context,
@@ -64,13 +68,18 @@ class _VolumeThumb extends SliderComponentShape {
     final rect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: center,
-        width: 20 + 3 * amount,
-        height: 16 + 2 * amount,
+        width: width + 3 * amount,
+        height: height + 2 * amount,
       ),
-      const Radius.circular(10),
+      Radius.circular(height / 2 + amount),
     );
     context.canvas.drawShadow(Path()..addRRect(rect), Colors.black26, 2, true);
-    context.canvas.drawRRect(rect, Paint()..color = Colors.white);
+    final ink = Color.lerp(
+      sliderTheme.disabledThumbColor ?? Colors.white54,
+      sliderTheme.thumbColor ?? Colors.white,
+      enableAnimation.value,
+    )!;
+    context.canvas.drawRRect(rect, Paint()..color = ink);
     context.canvas.drawRRect(
       rect,
       Paint()

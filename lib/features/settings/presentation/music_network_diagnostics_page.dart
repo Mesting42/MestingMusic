@@ -137,6 +137,7 @@ class _MusicNetworkDiagnosticsPageState
     'login' => '登录',
     'qr' => '扫码',
     'restore' => '本机账号恢复',
+    'logout' => '退出登录',
     'storage' => '本机账号保存',
     'rewardBalance' => '免费听余额',
     'rewardProgress' => '领取进度',
@@ -150,6 +151,7 @@ class _MusicNetworkDiagnosticsPageState
     'kugouBiDevice' => '听歌统计设备登记',
     'kugouBiHandshake' => '听歌统计连接',
     'kugouBiEvent' => '同步听歌统计',
+    'kugouMessagePush' => '酷狗实时消息',
     _ => '资料读取',
   };
   static String _phase(Object? name) => switch (name) {
@@ -162,6 +164,10 @@ class _MusicNetworkDiagnosticsPageState
     'storageVerify' => '回读保存结果',
     'recoveryWrite' => '保存恢复资料',
     'accountPublish' => '本机登录确认',
+    'logoutPlaybackSave' => '保存当前播放进度',
+    'logoutRecoverySave' => '保存上次登录账号',
+    'logoutCredentialClear' => '清理当前登录',
+    'logoutPublish' => '返回欢迎页',
     'networkSend' => '请求与响应读取',
     'responseDecode' => '解析服务资料',
     'responseValidate' => '平台资料校验',

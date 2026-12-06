@@ -31,7 +31,7 @@ class PersistentNetworkImageCache {
        _directoryProvider = directoryProvider ?? getApplicationSupportDirectory,
        _requestTimeout = requestTimeout;
 
-  static const _directoryName = 'mesting_network_image_cache';
+  static const directoryName = 'mesting_network_image_cache';
 
   final http.Client _client;
   final PersistentNetworkImageDirectoryProvider _directoryProvider;
@@ -59,7 +59,7 @@ class PersistentNetworkImageCache {
     try {
       final base = await _directoryProvider();
       final root = Directory(
-        '${base.path}${Platform.pathSeparator}$_directoryName',
+        '${base.path}${Platform.pathSeparator}$directoryName',
       );
       await root.create(recursive: true);
       _root = root;
@@ -416,6 +416,30 @@ class PersistentNetworkImageCache {
     } on Object {
       // A cache cleanup failure must never prevent an avatar retry.
     }
+  }
+
+  Future<void> clear() async {
+    await initialize();
+    final removals = <Future<void>>[];
+    for (final key in _memoryFiles.keys.toList()) {
+      if (_pendingLoads.containsKey(key) || _invalidating.containsKey(key)) {
+        continue;
+      }
+      _memoryFiles.remove(key);
+      _validated.remove(key);
+      _forgetDisk(key);
+      final removal = _removeFile(key);
+      _invalidating[key] = removal;
+      removals.add(removal.whenComplete(() => _invalidating.remove(key)));
+    }
+    _contentFiles.removeWhere((owner, key) {
+      if (_memoryFiles.containsKey(key)) return false;
+      _contentEdges.remove(owner);
+      return true;
+    });
+    _contentIndexDirty = true;
+    await Future.wait(removals);
+    await flush();
   }
 
   Future<File?> _load({required String cacheKey, required String url}) async {

@@ -7,9 +7,12 @@ import 'package:ring_download_sdk/compat.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ring_download_sdk/ring_download_sdk.dart';
+import 'package:ring_download_sdk/src/sdk/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _source = 'https://download.csnas.asia/lifering/download';
+const _backup = 'https://download1.csnas.asia/lifering/download';
 const _session = '0123456789abcdef';
 const _taskKey = 'app_upgrade.v40.task.recovery';
 
@@ -22,23 +25,25 @@ void main() {
   late AppUpgradeServiceEvents events;
   late List<Map> reported;
 
+  AppUpgradeInfo releaseFor(Uint8List payload) => AppUpgradeInfo(
+    releaseId: 'recovery',
+    versionName: 'test',
+    versionCode: 8904,
+    releaseNotes: '',
+    forceUpdate: false,
+    downloadUrl: _source,
+    fileSize: payload.length,
+    sha256: sha256.convert(payload).toString(),
+    downloadSlug: 'lifering',
+    downloadEtag: '"release"',
+    downloadProtocol: 'APK_SERVICE_V40',
+  );
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('upgrade-recovery-');
     bytes = Uint8List.fromList(List.generate(64, (index) => index));
-    info = AppUpgradeInfo(
-      releaseId: 'recovery',
-      versionName: 'test',
-      versionCode: 8904,
-      releaseNotes: '',
-      forceUpdate: false,
-      downloadUrl: _source,
-      fileSize: bytes.length,
-      sha256: sha256.convert(bytes).toString(),
-      downloadSlug: 'lifering',
-      downloadEtag: '"release"',
-      downloadProtocol: 'APK_SERVICE_V40',
-    );
+    info = releaseFor(bytes);
     http = Dio();
     reported = [];
     final telemetry = Dio();
@@ -59,18 +64,33 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<File> download() =>
-      AppUpgradeV40DownloadClient(
-        dio: http,
-        p2pClient: AppUpgradeV40P2PClient(isAndroid: false),
-        supportDirectoryLoader: () async => directory,
-        serviceEvents: events,
+  AppUpgradeV40DownloadClient downloader(
+    AppUpgradeV40P2PClient p2p, {
+    bool httpsHeadStart = false,
+  }) => AppUpgradeV40DownloadClient(
+    dio: http,
+    p2pClient: p2p,
+    supportDirectoryLoader: () async => directory,
+    serviceEvents: events,
+    httpsHeadStart: httpsHeadStart,
+  );
+
+  Future<File> download({
+    String? backupUrl,
+    CancelToken? cancelToken,
+    bool httpsHeadStart = false,
+    void Function(AppUpgradeP2PDiagnostic)? diagnostic,
+  }) =>
+      downloader(
+        AppUpgradeV40P2PClient(isAndroid: false, diagnostic: diagnostic),
+        httpsHeadStart: httpsHeadStart,
       ).download(
         info: info,
         url: _source,
-        backupUrl: null,
+        backupUrl: backupUrl,
         refreshRelease: () async => info,
         onProgress: (_, _) {},
+        cancelToken: cancelToken,
       );
 
   void respond(
@@ -131,6 +151,395 @@ void main() {
       expect(await oldPart.exists(), isFalse);
       expect(prefs.getString(_taskKey), isNull);
       expect(prefs.getString('$_taskKey.event_context'), isNull);
+    },
+  );
+
+  for (final httpsHeadStart in [false, true]) {
+    test('a corrupt HTTPS ${httpsHeadStart ? 'bootstrap' : 'resume'} '
+        'restarts the backup from byte zero', () async {
+      final prefixLength = AppUpgradeP2PManifest.chunkSize + 10;
+      bytes = Uint8List(prefixLength + 54);
+      info = releaseFor(bytes);
+      final prefs = await SharedPreferences.getInstance();
+      final part = File(
+        '${directory.path}/app-upgrades/'
+        'recovery-${info.sha256.substring(0, 12)}.apk.part',
+      );
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes(bytes.sublist(0, prefixLength)..[0] = 255);
+      await prefs.setString(
+        _taskKey,
+        jsonEncode({
+          'releaseId': info.releaseId,
+          'slug': info.downloadSlug,
+          'sha256': info.sha256,
+          'fileSize': info.fileSize,
+          'etag': info.downloadEtag,
+          'sessionId': _session,
+          'httpOrigin': Uri.parse(_source).origin,
+        }),
+      );
+      final requests = <String>[];
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests.add(request.uri.toString());
+            if (requests.length == 1) {
+              final end = bytes.length - 1;
+              expect(
+                request.headers['range'],
+                'bytes=$prefixLength-${httpsHeadStart ? end : ''}',
+              );
+              expect(
+                request.headers['X-Download-Session-Id'],
+                httpsHeadStart ? isNull : _session,
+              );
+              respond(
+                request,
+                handler,
+                206,
+                Stream.value(bytes.sublist(prefixLength)),
+                {
+                  'content-range': ['bytes $prefixLength-$end/${bytes.length}'],
+                  'etag': [info.downloadEtag],
+                  'x-download-session-id': [_session],
+                },
+              );
+            } else {
+              expect(request.headers['range'], isNull);
+              expect(request.headers['if-range'], isNull);
+              expect(request.headers['X-Download-Session-Id'], isNull);
+              expect(part.existsSync(), isFalse);
+              respond(request, handler, 200, Stream.value(bytes), {
+                'content-length': ['${bytes.length}'],
+                'etag': [info.downloadEtag],
+              });
+            }
+          },
+        ),
+      );
+
+      final file = await download(
+        backupUrl: _backup,
+        httpsHeadStart: httpsHeadStart,
+      );
+      expect(requests, [_source, _backup]);
+      expect(sha256.convert(await file.readAsBytes()).toString(), info.sha256);
+      expect(await part.exists(), isFalse);
+      expect(prefs.getString(_taskKey), isNull);
+    });
+  }
+
+  test(
+    'two bad HTTPS bodies never publish an APK or retry endlessly',
+    () async {
+      final requests = <String>[];
+      final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests.add(request.uri.toString());
+            expect(request.headers['range'], isNull);
+            respond(request, handler, 200, Stream.value(corrupt), {
+              'content-length': ['${corrupt.length}'],
+              'etag': [info.downloadEtag],
+            });
+          },
+        ),
+      );
+
+      const config = RingDownloadConfig(
+        appId: 'lifering',
+        observeLifecycle: false,
+      );
+      final p2p = AppUpgradeV40P2PClient(isAndroid: false);
+      final sdk = RingDownloadSdk.withEngine(
+        config,
+        DefaultRingTransferEngine.forTesting(
+          config,
+          http: http,
+          signal: Dio(),
+          p2p: p2p,
+          downloadClient: downloader(p2p),
+        ),
+      );
+      addTearDown(sdk.dispose);
+      final task = sdk.download(
+        RingDownloadRequest(
+          releaseId: info.releaseId,
+          version: info.versionName,
+          url: Uri.parse(_source),
+          backupUrl: Uri.parse(_backup),
+          fileSize: info.fileSize,
+          sha256: info.sha256,
+          etag: info.downloadEtag,
+        ),
+      );
+      await expectLater(
+        task.completed,
+        throwsA(
+          isA<RingDownloadException>().having(
+            (error) => error.code,
+            'code',
+            RingDownloadError.integrity,
+          ),
+        ),
+      );
+      expect(task.latest.state, RingDownloadState.failed);
+      expect(requests, [_source, _backup]);
+      expect(
+        await Directory('${directory.path}/app-upgrades').list().toList(),
+        isEmpty,
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getString(_taskKey),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'a backup transport error can still recover from the configured primary',
+    () async {
+      final requests = <String>[];
+      final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            final source = request.uri.toString();
+            requests.add(source);
+            expect(request.headers['range'], isNull);
+            if (source == _backup) {
+              respond(request, handler, 503, const Stream.empty(), {});
+              return;
+            }
+            respond(
+              request,
+              handler,
+              200,
+              Stream.value(requests.length == 1 ? corrupt : bytes),
+              {
+                'etag': [info.downloadEtag],
+              },
+            );
+          },
+        ),
+      );
+
+      expect(await (await download(backupUrl: _backup)).readAsBytes(), bytes);
+      expect(requests, [_source, _backup, _source]);
+    },
+  );
+
+  test('integrity recovery still respects an HTTPS quota rejection', () async {
+    final requests = <String>[];
+    final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+    http.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          requests.add(request.uri.toString());
+          if (requests.length == 1) {
+            respond(request, handler, 200, Stream.value(corrupt), {
+              'etag': [info.downloadEtag],
+            });
+          } else {
+            respond(
+              request,
+              handler,
+              429,
+              Stream.value(
+                Uint8List.fromList(
+                  utf8.encode('{"error":"download_quota_exceeded"}'),
+                ),
+              ),
+              {
+                'retry-after': ['3'],
+                'x-ratelimit-reason': ['ip-window'],
+              },
+            );
+          }
+        },
+      ),
+    );
+    await expectLater(
+      download(backupUrl: _backup),
+      throwsA(
+        isA<AppUpgradeV40RateLimitException>().having(
+          (error) => error.retryAfterSeconds,
+          'retryAfterSeconds',
+          3,
+        ),
+      ),
+    );
+    expect(requests, [_source, _backup]);
+  });
+
+  test(
+    'the last normal attempt still gets one clean integrity retry',
+    () async {
+      var requests = 0;
+      final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests++;
+            expect(request.uri.toString(), _source);
+            expect(request.headers['range'], isNull);
+            if (requests <= 2) {
+              respond(request, handler, 503, const Stream.empty(), {});
+              return;
+            }
+            respond(
+              request,
+              handler,
+              200,
+              Stream.value(requests == 3 ? corrupt : bytes),
+              {
+                'content-length': ['${bytes.length}'],
+                'etag': [info.downloadEtag],
+              },
+            );
+          },
+        ),
+      );
+
+      expect(await (await download()).readAsBytes(), bytes);
+      expect(requests, 4);
+    },
+  );
+
+  test(
+    'a clean retry on the final attempt follows safe redirects to its body',
+    () async {
+      for (final target in [
+        'https://download1.csnas.asia/lifering/download?repair=1',
+        'https://cdn.example.test/recovery.apk?signature=fixture',
+      ]) {
+        var mainRequests = 0, backupRequests = 0, repairedRequests = 0;
+        final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+        http.interceptors.clear();
+        http.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              final source = request.uri.toString();
+              if (source == _source) {
+                mainRequests++;
+                if (mainRequests <= 2) {
+                  respond(request, handler, 503, const Stream.empty(), {});
+                } else {
+                  respond(request, handler, 200, Stream.value(corrupt), {
+                    'etag': [info.downloadEtag],
+                  });
+                }
+              } else if (source == _backup) {
+                backupRequests++;
+                if (mainRequests <= 2) {
+                  respond(request, handler, 503, const Stream.empty(), {});
+                } else {
+                  respond(request, handler, 302, const Stream.empty(), {
+                    'location': [target],
+                  });
+                }
+              } else {
+                expect(source, target);
+                repairedRequests++;
+                expect(request.headers['range'], isNull);
+                expect(request.headers['X-Download-Session-Id'], isNull);
+                if (request.uri.host == 'cdn.example.test') {
+                  expect(request.headers['X-Device-Id'], isNull);
+                  expect(request.headers['if-range'], isNull);
+                }
+                respond(request, handler, 200, Stream.value(bytes), {
+                  'etag': [
+                    request.uri.host == 'cdn.example.test'
+                        ? '"repair"'
+                        : info.downloadEtag,
+                  ],
+                });
+              }
+            },
+          ),
+        );
+        final file = await download(backupUrl: _backup);
+        expect(
+          sha256.convert(await file.readAsBytes()).toString(),
+          info.sha256,
+        );
+        expect(mainRequests, 3);
+        expect(backupRequests, 3);
+        expect(repairedRequests, 1);
+        await file.delete();
+      }
+    },
+  );
+
+  test('integrity recovery bounds a redirect cycle', () async {
+    var requests = 0;
+    final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+    http.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          requests++;
+          if (request.uri.toString() == _source) {
+            respond(request, handler, 200, Stream.value(corrupt), {
+              'etag': [info.downloadEtag],
+            });
+          } else {
+            respond(request, handler, 302, const Stream.empty(), {
+              'location': [_backup],
+            });
+          }
+        },
+      ),
+    );
+    await expectLater(
+      download(backupUrl: _backup),
+      throwsA(isA<HttpException>()),
+    );
+    expect(requests, 7);
+    expect(
+      await Directory('${directory.path}/app-upgrades').list().toList(),
+      isEmpty,
+    );
+  });
+
+  test(
+    'cancellation after detecting corruption stops the clean retry',
+    () async {
+      var requests = 0;
+      final token = CancelToken();
+      final corrupt = Uint8List.fromList(bytes)..[0] = 255;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests++;
+            respond(request, handler, 200, Stream.value(corrupt), {
+              'content-length': ['${corrupt.length}'],
+              'etag': [info.downloadEtag],
+            });
+          },
+        ),
+      );
+
+      await expectLater(
+        download(
+          backupUrl: _backup,
+          cancelToken: token,
+          diagnostic: (event) {
+            if (event.code == 'checksum_retry') {
+              token.cancel('test interrupted');
+            }
+          },
+        ),
+        throwsA(
+          isA<DioException>().having(CancelToken.isCancel, 'cancelled', true),
+        ),
+      );
+      expect(requests, 1);
+      expect(
+        await Directory('${directory.path}/app-upgrades').list().toList(),
+        isEmpty,
+      );
     },
   );
 

@@ -10,6 +10,7 @@ import 'engine.dart';
 import 'models.dart';
 import 'network.dart';
 import 'release_source.dart';
+import 'platform_support.dart';
 
 class RingDownloadTask {
   RingDownloadTask._(this.request)
@@ -74,7 +75,7 @@ class RingDownloadTask {
 
   /// Cancels transfer, retaining resume data. Completion waits for writer cleanup.
   void cancel() {
-    if (!_terminal) {
+    if (!_terminal && !_cancel.isCancelled) {
       _cancel.cancel('client_interrupted');
       _observe(force: true);
     }
@@ -403,7 +404,7 @@ class RingDownloadSdk with WidgetsBindingObserver {
       appId: config.appId,
       platform: Platform.operatingSystem,
       networkType: network.wireName,
-      p2pEnabled: config.enableP2P && Platform.isAndroid,
+      p2pEnabled: config.enableP2P && RingPlatformSupport.current.p2pReceive,
       sharingOptIn: _sharingEnabled,
     );
   }

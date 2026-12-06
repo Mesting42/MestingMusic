@@ -1,7 +1,10 @@
 import '../../../shared/widgets/music_notice.dart';
+import 'kugou_official_effects_home.dart';
+import 'kugou_effect_info_page.dart';
+import '../data/kugou_official_effect_catalog.dart';
+import '../kugou_official_pcm_providers.dart';
 import '../../../shared/widgets/music_glass_segments.dart';
 import '../netease/netease_official_effects.dart';
-import '../../../shared/widgets/beta_selection_controls.dart';
 import '../qishui/qishui_providers.dart';
 import '../qishui/qishui_effects_page.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -10,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../../../core/cache/cached_browse_loader.dart';
 import '../platform_browse_cache.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/audio/music_equalizer.dart';
 import '../../../core/audio/music_equalizer_providers.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_bottom_search.dart';
@@ -17,7 +21,6 @@ import '../../../shared/widgets/beta_page_search_layout.dart';
 import '../../../shared/widgets/beta_glass_scroll_body.dart';
 import '../../../shared/widgets/beta_swipe_pages.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
-import '../../../shared/widgets/beta_page_motion.dart';
 import '../../../shared/widgets/music_feature_page.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../data/platform_effects_repository.dart';
@@ -56,6 +59,11 @@ class _MusicEffectsPageState extends ConsumerState<MusicEffectsPage> {
     if (ref.watch(usesNeteaseProvider) && !widget.localCatalogOnly) {
       return const NeteaseEffectsPage();
     }
+    if (!ref.watch(usesNeteaseProvider)) {
+      return const KugouOfficialEffectsHome(
+        communityPage: _KugouCommunityEffects(),
+      );
+    }
     return BetaPageSearchLayout(
       controller: _search,
       child: MusicFeaturePage(
@@ -73,6 +81,7 @@ class _MusicEffectsPageState extends ConsumerState<MusicEffectsPage> {
                     0: Padding(padding: EdgeInsets.all(10), child: Text('社区')),
                     1: Text('耳机'),
                     2: Text('明星'),
+                    3: Text('本地均衡器'),
                   },
                   onValueChanged: (index) {
                     if (index != null) setState(() => _index = index);
@@ -83,15 +92,17 @@ class _MusicEffectsPageState extends ConsumerState<MusicEffectsPage> {
             Expanded(
               child: BetaSwipePages(
                 index: _index,
-                length: 3,
+                length: 4,
                 onChanged: (index) {
                   if (index != _index) setState(() => _index = index);
                 },
-                itemBuilder: (context, index) => _EffectsCatalogView(
-                  key: ValueKey(MusicEffectsCatalog.values[index]),
-                  catalog: MusicEffectsCatalog.values[index],
-                  query: _search.text.text,
-                ),
+                itemBuilder: (context, index) => index == 3
+                    ? const MusicEqualizerPage(embedded: true)
+                    : _EffectsCatalogView(
+                        key: ValueKey(MusicEffectsCatalog.values[index]),
+                        catalog: MusicEffectsCatalog.values[index],
+                        query: _search.text.text,
+                      ),
               ),
             ),
           ],
@@ -101,8 +112,60 @@ class _MusicEffectsPageState extends ConsumerState<MusicEffectsPage> {
   }
 }
 
-/// NetEase keeps independent local effects. Proprietary official effects are
-/// excluded because they require the official app internal processing engine.
+class _KugouCommunityEffects extends StatefulWidget {
+  const _KugouCommunityEffects({this.includeHeadphones = false});
+  final bool includeHeadphones;
+
+  @override
+  State<_KugouCommunityEffects> createState() => _KugouCommunityEffectsState();
+}
+
+class _KugouCommunityEffectsState extends State<_KugouCommunityEffects> {
+  MusicEffectsCatalog _catalog = MusicEffectsCatalog.community;
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: CupertinoSearchTextField(
+          placeholder: '筛选已加载的音效',
+          onChanged: (value) => setState(() => _query = value),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: MusicGlassSegments<MusicEffectsCatalog>(
+          expand: true,
+          groupValue: _catalog,
+          children: {
+            MusicEffectsCatalog.community: const Text('社区'),
+            if (widget.includeHeadphones)
+              MusicEffectsCatalog.earphone: const Text('耳机'),
+            MusicEffectsCatalog.artist: const Text('明星'),
+          },
+          onValueChanged: (catalog) {
+            if (catalog != null && catalog != _catalog) {
+              setState(() => _catalog = catalog);
+            }
+          },
+        ),
+      ),
+      const SizedBox(height: 8),
+      Expanded(
+        child: _EffectsCatalogView(
+          key: ValueKey(_catalog),
+          catalog: _catalog,
+          query: _query,
+        ),
+      ),
+    ],
+  );
+}
+
+/// The two pages share the same local NetEase audio session and keep the
+/// nine native presets alongside the user's existing equalizer controls.
 class NeteaseEffectsPage extends ConsumerStatefulWidget {
   const NeteaseEffectsPage({super.key});
   @override
@@ -111,6 +174,13 @@ class NeteaseEffectsPage extends ConsumerStatefulWidget {
 
 class _NeteaseEffectsPageState extends ConsumerState<NeteaseEffectsPage> {
   bool _busy = false;
+  int _page = 0;
+
+  void _showPage(int page) {
+    if (page == _page) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _page = page);
+  }
 
   Future<void> _select(NeteaseOfficialEqPreset preset) async {
     if (_busy) return;
@@ -154,47 +224,51 @@ class _NeteaseEffectsPageState extends ConsumerState<NeteaseEffectsPage> {
     return PlatformPageFrame(
       settingsPage: true,
       title: '网易云音效',
-      child: ListenableBuilder(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: MusicGlassSegments<int>(
+              groupValue: _page,
+              expand: true,
+              children: const {
+                0: Text('音效预设'),
+                1: Text('社区与明星'),
+                2: Text('本地均衡器'),
+              },
+              onValueChanged: (value) {
+                if (value != null) _showPage(value);
+              },
+            ),
+          ),
+          Expanded(
+            child: BetaSwipePages(
+              index: _page,
+              length: 3,
+              onChanged: _showPage,
+              itemBuilder: (_, page) => switch (page) {
+                0 => _presets(context, equalizer),
+                1 => const _KugouCommunityEffects(includeHeadphones: true),
+                _ => const MusicEqualizerPage(embedded: true),
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _presets(BuildContext context, MusicEqualizerController equalizer) =>
+      ListenableBuilder(
         listenable: equalizer,
         builder: (context, _) => ListView(
+          key: const PageStorageKey('netease-sound-presets'),
           padding: BetaContentInsets.musicPaddingOf(
             context,
             const EdgeInsets.fromLTRB(22, 12, 22, 190),
           ),
           children: [
-            PlatformPanel(
-              child: Column(
-                children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(CupertinoIcons.waveform),
-                    title: const Text('酷狗音效 · 本机副本'),
-                    subtitle: const Text('社区、耳机、明星音效；与酷狗平台独立保存'),
-                    trailing: const Icon(CupertinoIcons.chevron_forward),
-                    onTap: () => Navigator.of(context).push(
-                      MestingPageRoute<void>(
-                        builder: (_) =>
-                            const MusicEffectsPage(localCatalogOnly: true),
-                      ),
-                    ),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(CupertinoIcons.slider_horizontal_3),
-                    title: const Text('均衡器'),
-                    subtitle: Text(
-                      equalizer.state.effectName ?? equalizer.state.preset,
-                    ),
-                    trailing: const Icon(CupertinoIcons.chevron_forward),
-                    onTap: () => Navigator.of(context).push(
-                      MestingPageRoute<void>(
-                        builder: (_) => const MusicEqualizerPage(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            const _NeteasePcmPresets(),
             const SizedBox(height: 24),
             const Text(
               '本地均衡预设',
@@ -221,6 +295,54 @@ class _NeteaseEffectsPageState extends ConsumerState<NeteaseEffectsPage> {
                 onTap: _busy ? null : () => _select(preset),
               ),
           ],
+        ),
+      );
+}
+
+class _NeteasePcmPresets extends ConsumerWidget {
+  const _NeteasePcmPresets();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final native = ref.watch(kugouOfficialPcmProvider);
+    final catalog = ref.watch(kugouOfficialEffectCatalogProvider);
+    return catalog.when(
+      loading: () => const PlatformFeedbackState(loading: true),
+      error: (_, _) => TextButton(
+        onPressed: () => ref.invalidate(kugouOfficialEffectCatalogProvider),
+        child: const Text('音效预设加载失败，重试'),
+      ),
+      data: (items) => ListenableBuilder(
+        listenable: native,
+        builder: (context, _) => PlatformPanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(CupertinoIcons.speaker),
+                title: const Text('关闭声音预设'),
+                trailing: native.selectedId == null
+                    ? const Icon(CupertinoIcons.check_mark)
+                    : null,
+                onTap: native.busy ? null : () => native.select(null),
+              ),
+              for (final effect in items)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: KugouEffectArtwork(effect.icon),
+                  title: Text(effect.name),
+                  subtitle: Text(effect.description),
+                  selected: native.selectedId == effect.id,
+                  trailing: native.selectedId == effect.id
+                      ? const Icon(CupertinoIcons.check_mark)
+                      : null,
+                  onTap: native.busy ? null : () => native.select(effect.id),
+                ),
+              if (native.failure case final String message)
+                Text(message, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
         ),
       ),
     );
@@ -425,19 +547,24 @@ class _EffectsCatalogViewState extends ConsumerState<_EffectsCatalogView> {
               ),
             ),
           if (_catalog == MusicEffectsCatalog.community)
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final newest in [false, true])
-                  BetaSelectionChip(
-                    label: Text(newest ? '最新' : '热门'),
-                    selected: newest == _newest,
-                    onSelected: (_) {
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SizedBox(
+                  width: 180,
+                  child: MusicGlassSegments<bool>(
+                    expand: true,
+                    groupValue: _newest,
+                    children: const {false: Text('热门'), true: Text('最新')},
+                    onValueChanged: (newest) {
+                      if (newest == null || newest == _newest) return;
                       setState(() => _newest = newest);
                       _load(reset: true);
                     },
                   ),
-              ],
+                ),
+              ),
             ),
           const SizedBox(height: 12),
           if (equalizer.state.effectName != null)

@@ -4,6 +4,7 @@ import '../../../core/platform/distribution_channel.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../music_platform/music_platform_providers.dart';
 import '../../music_platform/platform_profile_provider.dart';
+import '../../settings/presentation/settings_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -397,7 +398,7 @@ class _MusicHubPanelState extends ConsumerState<_MusicHubPanel> {
                           child: Text(
                             platform != null
                                 ? '当前使用酷狗账号，收藏和歌单与酷狗云端同步。'
-                                : '主题、账号绑定与登录安全已统一放在“设置”，收藏和歌单仍在“我的”页面。',
+                                : '从「设置」管理主题、账号和播放偏好。',
                             style: TextStyle(
                               color: tokens.textMuted,
                               fontSize: MusicTypography.smallCaptionSize,
@@ -418,7 +419,11 @@ class _MusicHubPanelState extends ConsumerState<_MusicHubPanel> {
   }
 
   Future<void> _openSettings(BuildContext panelContext) {
-    return _dismissPanelThenOpenRoute(panelContext, '/music/settings');
+    final embedded = ref.read(embeddedPersonalSettingsProvider);
+    return _dismissPanelThenOpenRoute(
+      panelContext,
+      embedded ? '/profile?section=settings' : '/music/settings',
+    );
   }
 
   Future<void> _openLegalDocuments(BuildContext panelContext) {

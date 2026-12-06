@@ -121,7 +121,7 @@ void main() {
     () async {
       const store = SecureQishuiSignerSettingsStore(android: true);
       final config = QishuiSignerConfig.parse(
-        qishuiSelfHostedSignerAddress,
+        'https://nas.example.test/qishui-signer/',
         token168,
       );
       await store.write(config);
@@ -143,7 +143,10 @@ void main() {
       const store = SecureQishuiSignerSettingsStore(android: true);
       await expectLater(
         store.write(
-          QishuiSignerConfig.parse(qishuiSelfHostedSignerAddress, token168),
+          QishuiSignerConfig.parse(
+            'https://nas.example.test/qishui-signer/',
+            token168,
+          ),
         ),
         throwsA(isA<QishuiSignerSettingsFailure>()),
       );

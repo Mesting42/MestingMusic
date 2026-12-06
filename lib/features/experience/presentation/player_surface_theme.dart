@@ -1,8 +1,72 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../player/presentation/milk_tea_artwork.dart';
+import '../../themes/beta_appearance.dart';
 import '../../themes/music_theme_tokens.dart';
 import '../../themes/music_typography.dart';
+import '../../themes/theme_pack/theme_pack.dart';
+
+enum PlayerSurfaceAppearance {
+  milkTea,
+  waterLight,
+  waterDark,
+  waterDarkClassic,
+  classic,
+  dark,
+}
+
+final _playerThemes = Expando<Map<PlayerSurfaceAppearance, ThemeData>>(
+  'player surface themes',
+);
+final _darkPlayerColors = ColorScheme.fromSeed(
+  seedColor: BetaAppearance.blue,
+  brightness: Brightness.dark,
+).copyWith(primary: BetaAppearance.accent(Brightness.dark));
+
+/// Opening a fresh player or changing its track should reuse the derived
+/// theme. The parent ThemeData is the weak cache key for theme/font changes.
+ThemeData playerAppearanceTheme(
+  ThemeData parent,
+  PlayerSurfaceAppearance appearance,
+) {
+  final cache = _playerThemes[parent] ??= {};
+  return cache.putIfAbsent(appearance, () {
+    if (appearance == PlayerSurfaceAppearance.milkTea) {
+      return readablePlayerSurfaceTheme(milkTeaPlayerTheme(parent));
+    }
+    if (appearance == PlayerSurfaceAppearance.waterLight) {
+      return readablePlayerSurfaceTheme(parent);
+    }
+    final classic =
+        appearance == PlayerSurfaceAppearance.classic ||
+        appearance == PlayerSurfaceAppearance.waterDarkClassic;
+    final water =
+        appearance == PlayerSurfaceAppearance.waterDark ||
+        appearance == PlayerSurfaceAppearance.waterDarkClassic;
+    final dark = parent.copyWith(
+      brightness: Brightness.dark,
+      extensions: [
+        for (final extension in parent.extensions.values)
+          if (extension is! MusicThemeTokens) extension,
+        MusicThemeTokens.forBrightness(Brightness.dark),
+      ],
+      colorScheme: _darkPlayerColors,
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: classic
+              ? const Color(0x66000000)
+              : Colors.transparent,
+          minimumSize: const Size(48, 48),
+        ),
+      ),
+    );
+    return readablePlayerSurfaceTheme(
+      water ? applyAppThemePack(dark, AppThemePack.bikiniBottom) : dark,
+    );
+  });
+}
 
 /// Player overlays capture this theme. Changing only brightness/colorScheme
 /// retains light-theme TextTheme/ListTileTheme ink on the dark glass surface.

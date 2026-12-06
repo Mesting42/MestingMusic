@@ -10,6 +10,62 @@ void main() {
     await LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
     await initializeUiFixCapture();
   });
+  testWidgets(
+    'phone tabs keep the track clear while tapping and dragging to the edges',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final text = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      var tab = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GlassRenderingModeScope(
+            mode: GlassRenderingMode.performance,
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: StatefulBuilder(
+                  builder: (context, setState) => BetaMusicBottomBar(
+                    selectedIndex: tab,
+                    onTabSelected: (value) => setState(() => tab = value),
+                    searchConfig: GlassSearchBarConfig(
+                      controller: text,
+                      focusNode: focus,
+                      onSearchToggle: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tabs = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+      expect(tabs.settings!.glassColor, Colors.transparent);
+      expect(tabs.settings!.shadowElevation, 0);
+      expect(tabs.pressScale, 1);
+      expect(tabs.indicatorExpansion.horizontal, 12);
+      final first = tester.getCenter(find.text('发现').hitTestable().first);
+      final last = tester.getCenter(find.text('我的').hitTestable().first);
+      await tester.tapAt(last);
+      await tester.pumpAndSettle();
+      expect(tab, 3);
+      final gesture = await tester.startGesture(last);
+      await tester.pump(const Duration(milliseconds: 500));
+      await gesture.moveTo(first);
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tab, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final mode in GlassRenderingMode.values) {
     for (final soda in [false, true]) {
       testWidgets(

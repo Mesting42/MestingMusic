@@ -45,8 +45,8 @@ class PlatformRewardEntry extends ConsumerWidget {
                     ? '使用网易云账号查看签到与免费听'
                     : neteaseState.action == NeteaseRewardAction.signIn
                     ? '正在签到…'
-                    : neteaseState.action == NeteaseRewardAction.ad
-                    ? '广告领取，本次已确认 ${neteaseState.confirmedAds} 次'
+                    : neteaseState.officialFreeListenBusy
+                    ? neteaseState.officialFreeListenStatus!.message
                     : '打卡记录与免费听时长'
               : state.ownerId == null
               ? '使用酷狗账号查看签到日历'
@@ -109,6 +109,9 @@ class PlatformRewardCalendar extends ConsumerWidget {
               key.startsWith(prefix) && key.compareTo(rewardDateKey(day)) <= 0,
         )
         .toSet();
+    final signedToday = signed.contains(rewardDateKey(day));
+    final listenClaimed =
+        state.snapshot?.listenTask == ListenRewardTask.claimed;
     final enabled =
         state.ownerId != null && state.action == null && !state.loading;
     Widget action(
@@ -117,7 +120,11 @@ class PlatformRewardCalendar extends ConsumerWidget {
       IconData icon,
       Future<RewardOutcome> Function() operation,
     ) => BetaGlassButton(
-      onPressed: () => _act(context, operation),
+      onPressed: switch (kind) {
+        RewardAction.signIn when signedToday => null,
+        RewardAction.listen when listenClaimed => null,
+        _ => () => _act(context, operation),
+      },
       interactionEnabled: enabled,
       height: 48,
       fontSize: MusicTypography.subheadlineSize,
@@ -148,6 +155,7 @@ class PlatformRewardCalendar extends ConsumerWidget {
       appBar: embedded
           ? null
           : AppBar(
+              leading: const Center(child: BetaGlassBackButton()),
               title: const Text(
                 '签到日历',
                 style: TextStyle(
@@ -218,7 +226,7 @@ class PlatformRewardCalendar extends ConsumerWidget {
                             children: [
                               action(
                                 RewardAction.signIn,
-                                '签到',
+                                signedToday ? '已签到' : '签到',
                                 CupertinoIcons.check_mark_circled,
                                 () => controller.signIn(
                                   verify: (challenge) =>
@@ -231,26 +239,29 @@ class PlatformRewardCalendar extends ConsumerWidget {
                               ),
                               action(
                                 RewardAction.listen,
-                                '听歌领取',
+                                listenClaimed ? '听歌已领取' : '听歌领取',
                                 CupertinoIcons.headphones,
                                 controller.listen,
                               ),
                               action(
                                 RewardAction.ad,
-                                '广告领取',
-                                CupertinoIcons.play_rectangle,
+                                state.adDone ? '今日已领完' : '广告领取',
+                                state.adDone
+                                    ? CupertinoIcons.check_mark_circled
+                                    : CupertinoIcons.play_rectangle,
                                 controller.ads,
                               ),
                             ],
                           ),
                           const SizedBox(height: 12),
-                          Text(
-                            '自动签到异常时，可在这里手动重试',
-                            style: TextStyle(
-                              fontSize: MusicTypography.captionSize,
-                              color: muted,
+                          if (!signedToday)
+                            Text(
+                              '自动签到异常时，可在这里手动重试',
+                              style: TextStyle(
+                                fontSize: MusicTypography.captionSize,
+                                color: muted,
+                              ),
                             ),
-                          ),
                           if (state.action == RewardAction.ad)
                             Padding(
                               padding: const EdgeInsets.only(top: 12),

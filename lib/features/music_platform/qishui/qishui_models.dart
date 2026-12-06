@@ -1,3 +1,4 @@
+import '../../../shared/models/playlist_play_count.dart';
 import 'dart:convert';
 import '../../../shared/models/track.dart';
 
@@ -218,6 +219,7 @@ class QishuiPlaylist {
     this.likeCount,
     this.commentCount,
     this.shareCount,
+    this.playCount,
     this.collected,
     this.coverUri = '',
   });
@@ -227,7 +229,7 @@ class QishuiPlaylist {
   final int kind;
   final String ownerId, ownerName, description;
   final bool? isPrivate, collected;
-  final int? likeCount, commentCount, shareCount;
+  final int? likeCount, commentCount, shareCount, playCount;
   static List<QishuiPlaylist> parse(Object? value) {
     final lists = <String, QishuiPlaylist>{};
     void visit(Object? value, int depth) {
@@ -277,6 +279,9 @@ class QishuiPlaylist {
           likeCount: counter(stats['count_collected']),
           commentCount: counter(stats['count_commented']),
           shareCount: counter(stats['count_shared']),
+          playCount: row['is_private'] == true
+              ? null
+              : playlistPlayCount(stats) ?? playlistPlayCount(row),
           collected: flag(state['is_collected']),
         );
       }

@@ -36,20 +36,89 @@ enum NeteaseTrackSource {
 }
 
 final neteaseTrackSourcesProvider =
-    NotifierProvider<NeteaseTrackSources, Map<String, NeteaseTrackSource>>(
+    NotifierProvider<NeteaseTrackSources, NeteaseTrackSourceChoices>(
       NeteaseTrackSources.new,
     );
 
-class NeteaseTrackSources extends Notifier<Map<String, NeteaseTrackSource>> {
+/// Each choice is a separate attempt so an earlier failed switch cannot undo
+/// a newer selection of the same adapter.
+class NeteaseTrackSourceChoice {
+  const NeteaseTrackSourceChoice(this.trackId, this.source);
+
+  final String trackId;
+  final NeteaseTrackSource source;
+}
+
+class NeteaseTrackSourceChoices {
+  const NeteaseTrackSourceChoices([this._remembered = const {}, this._active]);
+
+  final Map<String, NeteaseTrackSourceChoice> _remembered;
+  final NeteaseTrackSourceChoice? _active;
+
+  NeteaseTrackSource forPlayback(
+    String trackId, {
+    required bool officialByDefault,
+  }) {
+    if (!officialByDefault) {
+      return _remembered[trackId]?.source ?? NeteaseTrackSource.automatic;
+    }
+    final active = _active;
+    if (active != null &&
+        active.trackId == trackId &&
+        active.source != NeteaseTrackSource.automatic) {
+      return active.source;
+    }
+    return NeteaseTrackSource.official;
+  }
+
+  bool ownsPlaybackChoice(NeteaseTrackSourceChoice choice) =>
+      identical(_active, choice);
+}
+
+class NeteaseTrackSources extends Notifier<NeteaseTrackSourceChoices> {
   @override
-  Map<String, NeteaseTrackSource> build() {
+  NeteaseTrackSourceChoices build() {
     ref.watch(
       platformAccountProvider.select((a) => (a.value?.ownerId, a.value?.token)),
     );
-    return const {};
+    return const NeteaseTrackSourceChoices();
   }
 
-  void select(String trackId, NeteaseTrackSource source) {
-    state = {...state, trackId: source};
+  NeteaseTrackSourceChoice select(String trackId, NeteaseTrackSource source) {
+    final choice = NeteaseTrackSourceChoice(trackId, source);
+    state = NeteaseTrackSourceChoices({
+      ...state._remembered,
+      trackId: choice,
+    }, choice);
+    return choice;
+  }
+
+  /// An official member may return to a song through history or on repeat.
+  /// Only an explicit choice for the active song follows the audio transport.
+  void leaveTrack(String trackId) {
+    if (state._active?.trackId == trackId) {
+      state = NeteaseTrackSourceChoices(state._remembered);
+    }
+  }
+
+  void restore(
+    NeteaseTrackSourceChoice failed,
+    NeteaseTrackSourceChoices previous, {
+    required String? playingTrackId,
+  }) {
+    if (!identical(state._remembered[failed.trackId], failed)) return;
+    final remembered = {...state._remembered};
+    final oldChoice = previous._remembered[failed.trackId];
+    if (oldChoice == null) {
+      remembered.remove(failed.trackId);
+    } else {
+      remembered[failed.trackId] = oldChoice;
+    }
+    final active = state.ownsPlaybackChoice(failed)
+        ? (previous._active?.trackId == playingTrackId
+              ? previous._active
+              : null)
+        : state._active;
+    state = NeteaseTrackSourceChoices(remembered, active);
   }
 }

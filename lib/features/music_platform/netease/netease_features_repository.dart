@@ -1,9 +1,30 @@
 import '../../../shared/models/track.dart';
+import '../../../shared/models/playlist_play_count.dart';
 import '../../../shared/utils/media_uri.dart';
 import '../../../core/diagnostics/local_music_diagnostics.dart';
 import '../data/music_platform_api.dart';
 import 'netease_music_repository.dart';
 import 'netease_song_metadata.dart';
+
+/// These feeds are defined by the signed-in listener's data.
+const neteaseAccountFeeds = {
+  NeteaseFeed.likedAlbums,
+  NeteaseFeed.likedArtists,
+  NeteaseFeed.likedMvs,
+  NeteaseFeed.cloud,
+  NeteaseFeed.week,
+  NeteaseFeed.allTime,
+  NeteaseFeed.intelligence,
+  NeteaseFeed.recentSongs,
+  NeteaseFeed.recentPlaylists,
+  NeteaseFeed.recentAlbums,
+  NeteaseFeed.recentPodcasts,
+  NeteaseFeed.subscribedPodcasts,
+  NeteaseFeed.podcastPersonal,
+  NeteaseFeed.historyDates,
+  NeteaseFeed.historySongs,
+  NeteaseFeed.artistNewSongs,
+};
 
 enum NeteaseFeed {
   recommended,
@@ -76,10 +97,12 @@ class NeteaseItem {
     this.cover = '',
     this.track,
     this.cursor = 0,
+    this.playCount,
   });
   final String id, name, subtitle, cover;
   final NeteaseEntity kind;
   final Track? track;
+  final int? playCount;
   final int cursor;
 }
 
@@ -93,6 +116,20 @@ class NeteaseBatch {
 class NeteaseFeaturesRepository {
   const NeteaseFeaturesRepository(this.music);
   final NeteaseMusicRepository music;
+
+  static NeteaseItem? _historyDate(Object? row) {
+    final metadata = NeteaseMusicRepository.object(row);
+    final value = row is Map ? metadata['date'] : row;
+    final date = value?.toString().trim() ?? '';
+    if (date.isEmpty) return null;
+    return NeteaseItem(
+      id: date,
+      name: date,
+      kind: NeteaseEntity.date,
+      cover: neteaseArtwork(metadata),
+    );
+  }
+
   static const titles = <NeteaseFeed, String>{
     NeteaseFeed.recommended: '推荐歌单',
     NeteaseFeed.premium: '精品歌单',
@@ -330,15 +367,7 @@ class NeteaseFeaturesRepository {
       final dates = data['dates'] ?? payload['dates'];
       return NeteaseBatch(
         dates is List
-            ? dates
-                  .map(
-                    (d) => NeteaseItem(
-                      id: d is Map ? '${d['date']}' : '$d',
-                      name: d is Map ? '${d['date']}' : '$d',
-                      kind: NeteaseEntity.date,
-                    ),
-                  )
-                  .toList()
+            ? dates.map(_historyDate).whereType<NeteaseItem>().toList()
             : [],
       );
     }
@@ -352,9 +381,15 @@ class NeteaseFeaturesRepository {
       NeteaseFeed.allTime => payload['allData'],
       NeteaseFeed.podcastCategories => payload['categories'],
       NeteaseFeed.podcastPrograms => payload['programs'],
+      NeteaseFeed.podcastTop =>
+        payload['toplist'] ??
+            payload['djRadios'] ??
+            payload['djRadioList'] ??
+            data['list'] ??
+            payload['data'],
       NeteaseFeed.podcastToday => data['list'] ?? payload['data'],
       NeteaseFeed.recommendedPrograms => payload['result'],
-      NeteaseFeed.historySongs => data['songs'],
+      NeteaseFeed.historySongs => data['songs'] ?? payload['songs'],
       NeteaseFeed.artistSongs => payload['songs'],
       NeteaseFeed.artistNewSongs => data['newWorks'] ?? payload['data'],
       NeteaseFeed.follows => payload['follow'],
@@ -389,7 +424,11 @@ class NeteaseFeaturesRepository {
     final items = rows
         .map(
           (r) => parse(
-            recent ? NeteaseMusicRepository.object(r['data']) : r,
+            recent
+                ? NeteaseMusicRepository.object(r['data'])
+                : feed == NeteaseFeed.podcastTop && r['radio'] is Map
+                ? NeteaseMusicRepository.object(r['radio'])
+                : r,
             kind,
             cloud: feed == NeteaseFeed.cloud,
             cloudOwner: music.api.session?.userId ?? '',
@@ -534,6 +573,7 @@ class NeteaseFeaturesRepository {
       kind: kind,
       track: track,
       cover: track?.coverAsset ?? neteaseArtwork(r),
+      playCount: kind == NeteaseEntity.playlist ? playlistPlayCount(r) : null,
       subtitle:
           track?.artist ??
           NeteaseMusicRepository.clean(

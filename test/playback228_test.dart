@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/audio/playback_source_cache.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_fallback.dart';
@@ -13,18 +14,44 @@ import 'package:mesting_music/shared/models/track.dart';
 
 import 'playback_transition_test.dart' show Decoder, tune, until;
 
-Track _remote(String id) => Track(
+Track _remote(String id, {TrackSource source = TrackSource.netease}) => Track(
   id: id,
   title: 'Synthetic recording',
   artist: 'Synthetic artist',
   album: 'Synthetic album',
-  source: TrackSource.netease,
+  source: source,
   audioAsset: 'https://audio.example/$id.mp3',
   coverAsset: '',
   lyricsAsset: '',
   duration: const Duration(minutes: 3),
   playbackQuality: '320',
 );
+
+class _CompletionDecoder extends Decoder {
+  ProcessingState _state = ProcessingState.ready;
+  int stops = 0;
+
+  @override
+  ProcessingState get processingState => _state;
+
+  void completeTrack() {
+    _state = ProcessingState.completed;
+    states.add(_state);
+  }
+
+  @override
+  Future<void> play() {
+    _state = ProcessingState.ready;
+    return super.play();
+  }
+
+  @override
+  Future<void> stop() {
+    _state = ProcessingState.idle;
+    stops++;
+    return super.stop();
+  }
+}
 
 class _MatchingSource implements NeteaseFallbackSource {
   int searches = 0;
@@ -78,6 +105,55 @@ void main() {
       await directory.delete();
     });
   });
+
+  for (final source in [
+    TrackSource.netease,
+    TrackSource.kugou,
+    TrackSource.qishui,
+  ]) {
+    test('completion keeps the live decoder for ${source.name}', () async {
+      final primary = _CompletionDecoder();
+      final prepared = Decoder();
+      final resolved = <String>[];
+      final handler = MestingAudioHandler(
+        tracks: [],
+        player: primary,
+        preparedPlayerFactory: () => prepared,
+      );
+      addTearDown(handler.debugDispose);
+      handler.configureTrackPlaybackResolver((track) async {
+        resolved.add(track.id);
+        return track;
+      });
+      await handler.replaceQueue([
+        _remote('current', source: source),
+        _remote('next', source: source),
+      ]);
+      primary.emit(const Duration(seconds: 1));
+      await until(() => prepared.loads == 1);
+      expect(prepared.released, isFalse);
+      await primary.setVolume(.1);
+      final stopsBeforeCompletion = primary.stops;
+      final loadsBeforeCompletion = primary.loads;
+
+      primary.completeTrack();
+      await until(
+        () =>
+            handler.mediaItem.value?.id == 'next' &&
+            primary.loads > loadsBeforeCompletion &&
+            primary.active,
+      );
+
+      expect(resolved, ['current', 'next']);
+      expect(primary.stops, stopsBeforeCompletion);
+      expect(primary.released, isFalse);
+      expect(primary.gain, .1);
+      await until(() => prepared.released);
+
+      await handler.stop();
+      expect(primary.stops, stopsBeforeCompletion + 1);
+    });
+  }
 
   test(
     'ten upcoming songs roll forward and only the missing tail is warmed',

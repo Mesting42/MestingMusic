@@ -5,16 +5,18 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassRendererScope, GlassAccessibilityScope;
 
 import '../../core/persistence/app_preferences.dart';
+import 'glass_interaction.dart';
 
 enum GlassRenderingMode {
-  performance('performance', '性能版', '优先流畅，使用轻量玻璃材质'),
-  fullGlass('fullGlass', '完整玻璃效果版', '实时模糊、折射与液态融合效果');
+  performance('performance', '性能版', '优先流畅，使用静态底色与阴影'),
+  fullGlass('fullGlass', '完整玻璃效果版', '实时模糊、折射与液态融合效果'),
+  adaptive('adaptive', '动态性能模式', '操作时减轻玻璃渲染，稳定后恢复完整效果');
 
   const GlassRenderingMode(this.id, this.label, this.description);
   final String id, label, description;
 
   static GlassRenderingMode fromSaved(String? value) =>
-      value == fullGlass.id ? fullGlass : performance;
+      values.firstWhere((mode) => mode.id == value, orElse: () => performance);
 }
 
 const glassRenderingModePreferenceKey = 'glass_rendering_mode';
@@ -85,18 +87,41 @@ class GlassRenderingModeScope extends InheritedWidget {
 
 /// Mount above MaterialApp's Navigator so existing pages, popup routes and entry
 /// overlays observe the same saved mode while retaining their current state.
-class GlassRenderingPreferences extends ConsumerWidget {
+class GlassRenderingPreferences extends ConsumerStatefulWidget {
   const GlassRenderingPreferences({required this.child, super.key});
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GlassRenderingPreferences> createState() =>
+      _GlassRenderingPreferencesState();
+}
+
+class _GlassRenderingPreferencesState
+    extends ConsumerState<GlassRenderingPreferences> {
+  final _interaction = GlassInteraction();
+
+  @override
+  void dispose() {
+    _interaction.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mode = ref.watch(glassRenderingModeProvider);
+    final activity = mode == GlassRenderingMode.adaptive ? _interaction : null;
     return GlassRenderingModeScope(
       mode: mode,
       child: GlassRendererScope(
         performance: mode == GlassRenderingMode.performance,
-        child: child,
+        interaction: activity,
+        child: GlassInteractionScope(
+          controller: activity,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: activity?.observeScroll,
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }

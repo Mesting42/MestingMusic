@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/performance/frame_timing_probe.dart';
 import '../../../shared/widgets/beta_entrance_readiness.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../../shared/widgets/browse_presentation_activity.dart';
@@ -63,6 +64,7 @@ class PlatformHomeVisit extends Notifier<int> {
     if (state != visit || !_pending) return;
     _pending = false;
     _handoff = null;
+    FrameTimingProbe.markTransition('platform_switch_home_settled');
     // Existing frames are already available. Start optional refresh and cold
     // image preparation only after the destination's live entrance settles.
     _lease?.resume(schedule: schedule);
