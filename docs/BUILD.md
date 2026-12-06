@@ -37,3 +37,5 @@ powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1
 ## 开发验证
 
 在目标标签执行 `flutter analyze`。Android 可运行 `flutter test --flavor beta`，Windows 可从目标标签运行 `flutter test` 并在 Windows 主机上验证对应的原生能力。账号授权、音源、音频设备和第三方服务仍需在实际运行环境验证。安装包的发布校验值见[下载与安装](DOWNLOAD.md)。
+
+开发前可查看[架构导读](ARCHITECTURE.md)和[贡献指南](../CONTRIBUTING.md)，确认模块入口、目标分支与验证范围。
