@@ -1,44 +1,136 @@
-# 界面预览
+# Android 界面预览
 
-以下为维护者提供的现有 Android 界面预览。账号状态、在线内容和布局会随版本与设备变化。消息页展示的是网易云音乐。
+以下 23 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
 
-## 日常听歌
-
-<p align="center">
-  <img src="screenshots/discover.jpg" width="240" alt="发现与推荐" />
-  <img src="screenshots/player.jpg" width="240" alt="沉浸封面播放器" />
-  <img src="screenshots/lyrics.jpg" width="240" alt="大字歌词" />
-</p>
-
-发现与推荐 · 沉浸封面播放器 · 大字歌词
-
-## 个性化装扮
+## 发现与播放器
 
 <p align="center">
-  <img src="screenshots/player-styles.jpg" width="240" alt="播放器样式菜单" />
-  <img src="screenshots/appearance.jpg" width="240" alt="启动页与播放器装扮" />
-  <img src="screenshots/progress-characters.jpg" width="240" alt="角色与进度轨道" />
+  <a href="screenshots/android/discover-recommendations.jpg"><img src="screenshots/android/discover-recommendations.jpg" width="220" alt="Android · 发现与液态玻璃导航" /></a>
+  <a href="screenshots/android/now-playing-cover.jpg"><img src="screenshots/android/now-playing-cover.jpg" width="220" alt="Android · 全屏封面播放器" /></a>
+  <a href="screenshots/android/portrait-lyrics.jpg"><img src="screenshots/android/portrait-lyrics.jpg" width="220" alt="Android · 竖屏大字歌词" /></a>
+  <br />
+  <sub>发现与液态玻璃导航 · 全屏封面播放器 · 竖屏大字歌词</sub>
 </p>
 
-播放器样式菜单 · 启动页与播放器装扮 · 角色与进度轨道
+- **发现与液态玻璃导航**　网易云发现页展示推荐、排行榜、精品分类，以及私人 FM 和新碟入口。底部是悬浮胶囊播放器与玻璃标签栏。
+- **全屏封面播放器**　展示专辑封面、收藏、进度、音质、音量，以及歌词、输出设备和待播队列入口。
+- **竖屏大字歌词**　突出当前歌词，弱化前后行，并保留播放、音质和进度控制。
 
-## 统计与账号
+## 横屏歌词与歌词特效
 
 <p align="center">
-  <img src="screenshots/netease-statistics.jpg" width="240" alt="网易云听歌足迹" />
-  <img src="screenshots/kugou-statistics.png" width="240" alt="酷狗听歌统计" />
-  <img src="screenshots/kugou-profile.png" width="240" alt="酷狗个人页" />
-  <img src="screenshots/accounts.png" width="240" alt="多账号与官方授权" />
-  <img src="screenshots/platforms.jpg" width="240" alt="三平台切换" />
+  <a href="screenshots/android/landscape-lyrics.jpg"><img src="screenshots/android/landscape-lyrics.jpg" width="720" alt="Android · 横屏双栏歌词" /></a>
+  <br />
+  <sub>横屏双栏歌词</sub>
 </p>
-
-网易云听歌足迹 · 酷狗听歌统计 · 酷狗个人页 · 多账号与官方授权 · 三平台切换
-
-## 评论与消息
 
 <p align="center">
-  <img src="screenshots/comments.jpg" width="240" alt="歌曲评论" />
-  <img src="screenshots/netease-messages.png" width="240" alt="网易云消息中心" />
+  <a href="screenshots/android/blue-whale-lyrics.jpg"><img src="screenshots/android/blue-whale-lyrics.jpg" width="720" alt="Android · 蓝白粒子鲸歌词特效" /></a>
+  <br />
+  <sub>蓝白粒子鲸歌词特效</sub>
 </p>
 
-歌曲评论 · 网易云消息中心
+- **横屏双栏歌词**　左侧显示专辑封面，右侧显示歌词及当前行时间，支持从歌词行定位播放进度。
+- **蓝白粒子鲸歌词特效**　全屏歌词叠加在粒子鲸场景中，当前行保持突出显示。
+
+<p align="center">
+  <a href="screenshots/android/lyric-effects-picker.jpg"><img src="screenshots/android/lyric-effects-picker.jpg" width="220" alt="Android · 歌词特效选择" /></a>
+  <br />
+  <sub>歌词特效选择</sub>
+</p>
+
+- **歌词特效选择**　可切换场景、字体和参数。场景卡片包含蓝白粒子鲸、五彩琉璃神凤等效果。
+
+## 灵动岛与状态栏歌词
+
+<p align="center">
+  <a href="screenshots/android/island-lyrics.png"><img src="screenshots/android/island-lyrics.png" width="360" alt="Android · 灵动岛歌词" /></a>
+  <a href="screenshots/android/status-bar-lyrics-settings.jpg"><img src="screenshots/android/status-bar-lyrics-settings.jpg" width="220" alt="Android · 状态栏歌词设置" /></a>
+  <br />
+  <sub>灵动岛歌词 · 状态栏歌词设置</sub>
+</p>
+
+- **灵动岛歌词**　兼容设备可在系统胶囊上显示当前歌词，并尝试显示歌曲封面。
+- **状态栏歌词设置**　在播放设置中选择状态栏歌词，调节左右、上下位置、显示宽度和颜色。
+
+## 欢迎页与平台切换
+
+<p align="center">
+  <a href="screenshots/android/welcome-and-sign-in.png"><img src="screenshots/android/welcome-and-sign-in.png" width="220" alt="Android · 欢迎页与三平台登录" /></a>
+  <a href="screenshots/android/switch-music-platform.jpg"><img src="screenshots/android/switch-music-platform.jpg" width="220" alt="Android · 切换音乐平台" /></a>
+  <br />
+  <sub>欢迎页与三平台登录 · 切换音乐平台</sub>
+</p>
+
+- **欢迎页与三平台登录**　可继续使用上次登录的账号，切换至三个平台的登录入口或进入游客体验。
+- **切换音乐平台**　显示当前平台，可切换网易云、酷狗与汽水，也可退出当前登录。
+
+## 个人页、账号与听歌统计
+
+<p align="center">
+  <a href="screenshots/android/netease-profile-light.png"><img src="screenshots/android/netease-profile-light.png" width="220" alt="Android · 网易云「我的」浅色界面" /></a>
+  <a href="screenshots/android/netease-profile-status.jpg"><img src="screenshots/android/netease-profile-status.jpg" width="220" alt="Android · 网易云个人状态选择" /></a>
+  <a href="screenshots/android/netease-listening-footprint.jpg"><img src="screenshots/android/netease-listening-footprint.jpg" width="220" alt="Android · 网易云云村听歌足迹" /></a>
+  <br />
+  <sub>网易云「我的」浅色界面 · 网易云个人状态选择 · 网易云云村听歌足迹</sub>
+</p>
+
+- **网易云「我的」浅色界面**　可查看在听状态、关注、粉丝、等级和时长，并进入最近播放、已下载与网易云专区。
+- **网易云个人状态选择**　可在「我的」选择在听状态和平台提供的其他状态。
+- **网易云云村听歌足迹**　按周、月、年查看平台返回的统计。图中为周视图，包含每日时长和本周唱片墙。
+
+<p align="center">
+  <a href="screenshots/android/kugou-profile.png"><img src="screenshots/android/kugou-profile.png" width="220" alt="Android · 酷狗「我的」" /></a>
+  <a href="screenshots/android/kugou-listening-statistics.png"><img src="screenshots/android/kugou-listening-statistics.png" width="220" alt="Android · 酷狗听歌统计" /></a>
+  <a href="screenshots/android/kugou-account-menu.jpg"><img src="screenshots/android/kugou-account-menu.jpg" width="220" alt="Android · 酷狗账号与玻璃菜单" /></a>
+  <br />
+  <sub>酷狗「我的」 · 酷狗听歌统计 · 酷狗账号与玻璃菜单</sub>
+</p>
+
+- **酷狗「我的」**　展示听歌时长、乐龄、等级和徽章，并提供最近播放、已下载、好友、访客、消息及签到入口。
+- **酷狗听歌统计**　可按日、周、月、年查看平台统计。图中为周视图，包含时长曲线、歌曲数与听歌天数。
+- **酷狗账号与玻璃菜单**　菜单提供资料编辑、切换平台、切换酷狗账号、验证酷狗官方功能和新建歌单入口。
+
+## 网易云消息与一起听
+
+<p align="center">
+  <a href="screenshots/android/netease-message-notification.png"><img src="screenshots/android/netease-message-notification.png" width="360" alt="Android · 网易云消息系统通知" /></a>
+  <a href="screenshots/android/netease-together-invitation-detail.png"><img src="screenshots/android/netease-together-invitation-detail.png" width="360" alt="Android · 网易云一起听邀请卡片" /></a>
+  <br />
+  <sub>网易云消息系统通知 · 网易云一起听邀请卡片</sub>
+</p>
+
+- **网易云消息系统通知**　展示云贝小助手消息的 Android 通知样式，实际显示取决于系统通知权限及类别设置。
+- **网易云一起听邀请卡片**　邀请卡片展示歌曲，并提供接受与拒绝操作。
+
+<p align="center">
+  <a href="screenshots/android/netease-together-invite-friends.png"><img src="screenshots/android/netease-together-invite-friends.png" width="220" alt="Android · 网易云一起听邀请好友" /></a>
+  <a href="screenshots/android/netease-together-foreground-invitation.png"><img src="screenshots/android/netease-together-foreground-invitation.png" width="220" alt="Android · 网易云一起听前台邀请" /></a>
+  <a href="screenshots/android/netease-together-chat-cards.png"><img src="screenshots/android/netease-together-chat-cards.png" width="220" alt="Android · 网易云私信中的一起听卡片" /></a>
+  <br />
+  <sub>网易云一起听邀请好友 · 网易云一起听前台邀请 · 网易云私信中的一起听卡片</sub>
+</p>
+
+- **网易云一起听邀请好友**　从一起听面板查看当前歌曲、搜索好友并发出邀请。
+- **网易云一起听前台邀请**　在深色「我的」页面收到前台邀请，可直接接受或拒绝。
+- **网易云私信中的一起听卡片**　会话内展示一起听邀请、加入入口和一起听时长卡片。
+
+<p align="center">
+  <a href="screenshots/android/netease-together-player.jpg"><img src="screenshots/android/netease-together-player.jpg" width="220" alt="Android · 网易云一起听房间播放器" /></a>
+  <br />
+  <sub>网易云一起听房间播放器</sub>
+</p>
+
+- **网易云一起听房间播放器**　显示双方头像、累计时长和播放控制。距离显示需要用户主动开启。
+
+## 酷狗一起听房间氛围
+
+<p align="center">
+  <a href="screenshots/android/kugou-together-atmosphere.jpg"><img src="screenshots/android/kugou-together-atmosphere.jpg" width="220" alt="Android · 酷狗一起听房间氛围" /></a>
+  <br />
+  <sub>酷狗一起听房间氛围</sub>
+</p>
+
+- **酷狗一起听房间氛围**　可在房间中开启聊天、查看累计时长，并选择听友空间、夏日沙滩、快乐露营或表白时刻。
+
+[返回项目首页](../README.md)

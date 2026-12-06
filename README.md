@@ -21,9 +21,11 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/discover.jpg" width="220" alt="Android 发现页" />
-  <img src="docs/screenshots/player.jpg" width="220" alt="Android 全屏播放器" />
-  <img src="docs/screenshots/lyrics.jpg" width="220" alt="Android 大字歌词" />
+  <a href="docs/screenshots/android/discover-recommendations.jpg"><img src="docs/screenshots/android/discover-recommendations.jpg" width="220" alt="Android · 发现与液态玻璃导航" /></a>
+  <a href="docs/screenshots/android/now-playing-cover.jpg"><img src="docs/screenshots/android/now-playing-cover.jpg" width="220" alt="Android · 全屏封面播放器" /></a>
+  <a href="docs/screenshots/android/portrait-lyrics.jpg"><img src="docs/screenshots/android/portrait-lyrics.jpg" width="220" alt="Android · 竖屏大字歌词" /></a>
+  <br />
+  <sub>发现与液态玻璃导航 · 全屏封面播放器 · 竖屏大字歌词</sub>
 </p>
 
 Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它在统一界面中接入网易云音乐、酷狗音乐和汽水音乐，按平台与账号保留各自的音乐库和播放状态，也支持导入本地音乐。两端提供各自的触屏或桌面布局。
@@ -59,7 +61,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 - **播放体验**　管理待播队列，可设置顺序、循环、随机播放及睡眠定时。查看实际音源并切换可用音质与输出设备。
 - **歌词与装扮**　大字滚动歌词、歌词高亮和偏移微调。支持封面取色、深浅主题，以及黑胶、音乐响应、玩转奶茶、角色进度条等播放器装扮。
 - **音乐库与账号**　按平台和账号管理喜欢的音乐、自建歌单和最近播放。网易云提供云盘、听歌足迹、消息和一起听。酷狗提供听歌统计、有声书入口、好友消息和一起听。汽水提供独立的发现、搜索和账号体验。
-- **Android**　支持手机与平板、浮动标签栏、胶囊播放器、后台媒体控制、悬浮歌词及兼容设备的状态栏歌词。提供完整玻璃效果、性能版与动态性能模式，以及搜索、收藏和听歌识曲快捷入口。酷狗语音对讲需要房间支持与麦克风授权。
+- **Android**　支持手机与平板、浮动标签栏、胶囊播放器、后台媒体控制、悬浮歌词，以及兼容设备上的状态栏歌词和灵动岛歌词。提供完整玻璃效果、性能版与动态性能模式，以及搜索、收藏和听歌识曲快捷入口。酷狗语音对讲需要房间支持与麦克风授权。
 - **Windows**　提供侧栏、桌面曲目表、底部播放栏、窗口按钮样式、右侧歌词栏和独立桌面歌词窗口。支持桌面音效与均衡器、音频设备切换、汽水扫码登录、网易云云盘上传和一起听桌面布局。部分高规格音质和空间音频取决于音源、解码组件和设备。
 
 ---
@@ -101,23 +103,43 @@ flowchart TD
 
 ## 📷 更多界面预览
 
-### Android · 播放器与装扮
+下列图片均来自 Android。点击图片可查看原图。
+
+### Android · 横屏歌词与粒子特效
 
 <p align="center">
-  <img src="docs/screenshots/player-styles.jpg" width="220" alt="播放器样式菜单" />
-  <img src="docs/screenshots/appearance.jpg" width="220" alt="装扮设置" />
-  <img src="docs/screenshots/progress-characters.jpg" width="220" alt="角色与进度轨道" />
+  <a href="docs/screenshots/android/landscape-lyrics.jpg"><img src="docs/screenshots/android/landscape-lyrics.jpg" width="720" alt="Android · 横屏双栏歌词" /></a>
+  <br />
+  <sub>横屏双栏歌词</sub>
 </p>
-
-### Android · 平台账号与听歌统计
 
 <p align="center">
-  <img src="docs/screenshots/platforms.jpg" width="220" alt="三平台切换" />
-  <img src="docs/screenshots/netease-statistics.jpg" width="220" alt="网易云听歌足迹" />
-  <img src="docs/screenshots/kugou-statistics.png" width="220" alt="酷狗听歌统计" />
+  <a href="docs/screenshots/android/blue-whale-lyrics.jpg"><img src="docs/screenshots/android/blue-whale-lyrics.jpg" width="720" alt="Android · 蓝白粒子鲸歌词特效" /></a>
+  <br />
+  <sub>蓝白粒子鲸歌词特效</sub>
 </p>
 
-[完整 Android 界面图集](docs/SCREENSHOTS.md)
+### Android · 灵动岛歌词与状态栏歌词
+
+<p align="center">
+  <a href="docs/screenshots/android/island-lyrics.png"><img src="docs/screenshots/android/island-lyrics.png" width="360" alt="Android · 灵动岛歌词" /></a>
+  <br />
+  <sub>灵动岛歌词</sub>
+</p>
+
+灵动岛歌词适用于兼容设备。[查看状态栏歌词的布局与颜色设置](docs/SCREENSHOTS.md#灵动岛与状态栏歌词)。
+
+### Android · 平台切换、听歌统计与一起听
+
+<p align="center">
+  <a href="docs/screenshots/android/switch-music-platform.jpg"><img src="docs/screenshots/android/switch-music-platform.jpg" width="220" alt="Android · 切换音乐平台" /></a>
+  <a href="docs/screenshots/android/netease-listening-footprint.jpg"><img src="docs/screenshots/android/netease-listening-footprint.jpg" width="220" alt="Android · 网易云云村听歌足迹" /></a>
+  <a href="docs/screenshots/android/kugou-together-atmosphere.jpg"><img src="docs/screenshots/android/kugou-together-atmosphere.jpg" width="220" alt="Android · 酷狗一起听房间氛围" /></a>
+  <br />
+  <sub>切换音乐平台 · 网易云云村听歌足迹 · 酷狗一起听房间氛围</sub>
+</p>
+
+[查看全部 23 张 Android 界面预览](docs/SCREENSHOTS.md)
 
 ---
 
