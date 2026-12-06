@@ -10,3 +10,5 @@
 当前版本的产品文件与 SHA-256 见各标签内的 `SOURCE-SNAPSHOT.json`。第三方代码及二进制的来源和许可随组件保留，另见 [NOTICE](../NOTICE.md) 和[致谢](ACKNOWLEDGEMENTS.md)。
 
 GitHub 的源码归档取自发布标签。预编译安装包在各自的 Release 中，自行构建受本地 SDK、构建参数和签名影响。参阅[下载与安装](DOWNLOAD.md)及[构建指南](BUILD.md)。
+
+开发时可从[架构导读](ARCHITECTURE.md)定位模块。已发布版本及说明见[版本历史](../CHANGELOG.md)。

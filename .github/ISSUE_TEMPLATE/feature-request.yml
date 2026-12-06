@@ -1,0 +1,38 @@
+name: 功能建议
+description: 建议新增功能或改善现有体验
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: 提交前请查看 [已有 Issues](https://github.com/Mesting42/MestingMusic/issues)。
+  - type: dropdown
+    id: client
+    attributes:
+      label: 适用客户端
+      options:
+        - Android
+        - Windows
+        - Android 与 Windows
+        - 仓库文档或发布页
+        - 未确定
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你正在尝试完成什么？目前在哪一步遇到困难？
+    validations:
+      required: true
+  - type: textarea
+    id: desired-result
+    attributes:
+      label: 希望实现的效果
+      description: 描述希望用户能完成的操作，涉及特定平台、账号条件或设备时请一并说明。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 补充信息
+      description: 可附现有做法、参考链接或脱敏截图。

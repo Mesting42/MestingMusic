@@ -39,3 +39,7 @@ Android 1.2.5 会保留已保存的地址，没有配置过时地址为空。按
 ## 为什么截图和我看到的内容不同？
 
 目前图集是现有 Android 截图。页面内容会随账号、设备、主题和音乐平台变化。图中的消息页来自网易云。
+
+## 如何报告 Bug 或提出功能建议？
+
+在 [Issue 入口](https://github.com/Mesting42/MestingMusic/issues/new/choose) 选择相应表单。Bug 报告请附应用版本、系统和复现步骤。提供截图或日志前请移除个人信息。参阅[贡献指南](../CONTRIBUTING.md)。

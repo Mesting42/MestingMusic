@@ -25,3 +25,5 @@
 两个发布页均提供各自的 `SHA256SUMS.txt`。下载后在 PowerShell 用 `Get-FileHash -Algorithm SHA256 -LiteralPath '实际文件路径'` 计算摘要，并与同一发布页中对应文件名的值比较。
 
 发布页的 **Source code** 归档用于阅读源码和自行构建。详见[构建指南](BUILD.md)。
+
+遇到安装或升级问题可查阅[常见问题](FAQ.md)。过往正式包见[版本历史](../CHANGELOG.md)。

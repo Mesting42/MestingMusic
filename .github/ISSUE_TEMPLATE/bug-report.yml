@@ -1,0 +1,71 @@
+name: Bug 报告
+description: 报告可复现的应用故障
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索 [已有 Issues](https://github.com/Mesting42/MestingMusic/issues)，并查看 [常见问题](https://github.com/Mesting42/MestingMusic/blob/main/docs/FAQ.md)。
+        提交前请遮挡账号标识、手机号、验证码、Cookie、Token、私信和本机路径。
+  - type: dropdown
+    id: client
+    attributes:
+      label: 客户端
+      options:
+        - Android
+        - Windows 安装版
+        - Windows 便携版
+        - 两端均可复现
+        - 自行构建
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: 应用版本与构建号
+      placeholder: 例如 Android 1.2.5（233）
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 系统版本与设备型号
+      placeholder: 例如 Android 15 和手机型号，或 Windows 11 24H2 和电脑型号
+    validations:
+      required: true
+  - type: dropdown
+    id: music-platform
+    attributes:
+      label: 音乐平台
+      options:
+        - 网易云音乐
+        - 酷狗音乐
+        - 汽水音乐
+        - 本地音乐
+        - 多个平台
+        - 与平台无关或无法判断
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 写明从哪个页面开始、依次执行的操作及出现问题的频率。
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 等待……
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 实际结果与预期结果
+      description: 分别描述发生了什么，以及原本预期发生什么。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 补充信息
+      description: 可附脱敏截图或日志片段。界面问题可注明外观模式，播放问题可注明播放来源和输出设备。
