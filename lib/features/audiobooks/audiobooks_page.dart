@@ -1,4 +1,3 @@
-import '../../shared/widgets/beta_selection_controls.dart';
 import '../../shared/widgets/beta_content_insets.dart';
 import '../../shared/widgets/beta_page_motion.dart';
 import 'dart:async';
@@ -8,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/playback_providers.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../shared/widgets/beta_bottom_search.dart';
+import '../../shared/widgets/beta_anchored_menu.dart';
 import '../../shared/widgets/beta_page_search_layout.dart';
 import '../../shared/widgets/artwork_image.dart';
 import '../../shared/widgets/beta_glass_controls.dart';
@@ -16,6 +17,7 @@ import '../music_platform/data/music_platform_api.dart';
 import '../music_platform/presentation/platform_design.dart';
 import '../music_platform/presentation/platform_feedback.dart';
 import '../player/presentation/beta_playback_actions.dart';
+import '../music_platform/presentation/platform_comments_page.dart';
 import 'audiobook_models.dart';
 import 'audiobook_playback.dart';
 import 'audiobook_repository.dart';
@@ -23,7 +25,14 @@ import 'audiobook_resume.dart';
 import '../themes/music_typography.dart';
 
 class AudiobooksPage extends ConsumerStatefulWidget {
-  const AudiobooksPage({super.key});
+  const AudiobooksPage({
+    this.freeLibrary = false,
+    this.initialCategory,
+    super.key,
+  }) : assert(!freeLibrary || initialCategory == null);
+
+  final bool freeLibrary;
+  final BookCategory? initialCategory;
   @override
   ConsumerState<AudiobooksPage> createState() => _AudiobooksPageState();
 }
@@ -43,10 +52,17 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
       _loadingMore = false,
       _hasMore = false,
       _resuming = false;
-  String _category = '906', _query = '';
-  String? _error, _categoryError;
+  late String _category = widget.initialCategory?.id ?? '906';
+  String _query = '';
+  int _sort = 0, _gender = 0, _status = 0;
+  BookRecommendation _recommendation = BookRecommendation.daily;
+  String? _error;
   List<BookAlbum> _albums = const [];
-  List<BookCategory> _categories = const [];
+
+  // Category pages share pagination and album navigation with the library.
+  bool get _home =>
+      _query.isEmpty && !widget.freeLibrary && widget.initialCategory == null;
+  BookCategory _featuredCategory = _homeGenres.first.category;
   @override
   void initState() {
     super.initState();
@@ -78,25 +94,18 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
   }
 
   Future<void> _refreshAll() async {
-    await Future.wait([_load(), _loadCategories()]);
-  }
-
-  Future<void> _loadCategories() async {
-    final repo = _repository, generation = _generation;
-    if (repo == null) return;
-    try {
-      final result = await repo.categories();
-      if (mounted && repo == _repository && generation == _generation) {
-        setState(() {
-          _categories = result;
-          _categoryError = null;
-        });
+    if (_home) {
+      for (final section in BookRecommendation.values) {
+        ref.invalidate(bookRecommendationsProvider(section));
       }
-    } catch (_) {
-      if (mounted && repo == _repository && generation == _generation) {
-        setState(() => _categoryError = '分类暂未加载');
+      if (isWindowsDesktop) {
+        ref.invalidate(bookCategoriesProvider);
+        ref.invalidate(bookCategoryShelfProvider(_featuredCategory.id));
       }
+      return;
     }
+    if (widget.freeLibrary) ref.invalidate(bookCategoriesProvider);
+    await _load();
   }
 
   Future<void> _load({bool reset = true}) async {
@@ -107,6 +116,15 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
     if (reset) {
       _generation++;
       _cancel();
+    }
+    if (_home) {
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _hasMore = false;
+        _error = null;
+      });
+      return;
     }
     final generation = _generation, requestedPage = reset ? 1 : _page + 1;
     setState(() {
@@ -121,6 +139,10 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
       final result = _query.isEmpty
           ? await repo.albums(
               category: _category,
+              freeOnly: widget.freeLibrary,
+              sort: _sort,
+              gender: _gender,
+              status: _status,
               page: requestedPage,
               abortTrigger: _abort?.future,
             )
@@ -159,18 +181,28 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
     // The root binding persists chapter progress outside this page as well.
     ref.watch(audiobookProgressBindingProvider);
     final store = ref.watch(audiobookResumeStoreProvider);
+    final categoryState = widget.freeLibrary
+        ? ref.watch(bookCategoriesProvider)
+        : null;
+    // Discard previous-account values on a dependency reload. A refresh of
+    // the current account may keep its last successful category list visible.
+    final categories = categoryState?.isReloading == true
+        ? const <BookCategory>[]
+        : categoryState?.value ?? const <BookCategory>[];
     if (_repository != repository) {
       _generation++;
       _cancel();
       _repository = repository;
       _albums = const [];
-      _categories = const [];
-      _loading = true;
+      _loading = !_home;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _repository == repository) unawaited(_refreshAll());
+        if (mounted && _repository == repository && !_home) {
+          unawaited(_load());
+        }
       });
     }
     final width = MediaQuery.sizeOf(context).width;
+    final home = _home;
     final columns = width >= 700
         ? 4
         : width < 350 || MediaQuery.textScalerOf(context).scale(14) > 21
@@ -179,8 +211,9 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
     return BetaPageSearchLayout(
       controller: _bottomSearch,
       child: PlatformPageFrame(
-        title: '听书',
-        subtitle: '把故事听进日常',
+        title: widget.freeLibrary
+            ? '免费听书库'
+            : widget.initialCategory?.name ?? '听书',
         actions: [
           BetaGlassButton(
             label: '刷新听书',
@@ -199,98 +232,84 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ListenableBuilder(
-                      listenable: store,
-                      builder: (context, _) {
-                        final entries = store.entries.take(3).toList();
-                        if (entries.isEmpty) return const SizedBox.shrink();
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 24),
-                            const PlatformSectionTitle('接着听'),
-                            for (final entry in entries)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: PlatformPanel(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Row(
+                    if (home) ...[
+                      if (!isWindowsDesktop)
+                        _BookSearchEntry(
+                          onTap: () {
+                            _bottomSearch.setActive(true);
+                            _bottomSearch.focus.requestFocus();
+                          },
+                        ),
+                      ListenableBuilder(
+                        listenable: store,
+                        builder: (context, _) {
+                          final entries = store.entries.take(3).toList();
+                          if (entries.isEmpty) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const PlatformSectionTitle('继续收听'),
+                                _BookResumeCard(
+                                  entry: entries.first,
+                                  busy: _resuming,
+                                  onResume: _resume,
+                                ),
+                                if (entries.length > 1)
+                                  ExpansionTile(
+                                    title: const Text('更多续听'),
+                                    tilePadding: EdgeInsets.zero,
                                     children: [
-                                      _BookCover(album: entry.album, size: 58),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              entry.album.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight:
-                                                    MusicTypography.titleWeight,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 5),
-                                            Text(
-                                              entry.track.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(
-                                                context,
-                                              ).textTheme.bodySmall,
-                                            ),
-                                            Text(
-                                              '已听 ${_bookTime(entry.position)}',
-                                              style: Theme.of(
-                                                context,
-                                              ).textTheme.bodySmall,
-                                            ),
-                                          ],
+                                      for (final entry in entries.skip(1))
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: _BookResumeCard(
+                                            entry: entry,
+                                            busy: _resuming,
+                                            onResume: _resume,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      BetaGlassButton(
-                                        label: '继续收听${entry.album.name}',
-                                        width: 46,
-                                        height: 46,
-                                        loading: _resuming,
-                                        onPressed: _resuming
-                                            ? null
-                                            : () => _resume(entry),
-                                        child: const Icon(
-                                          CupertinoIcons.play_fill,
-                                          size: 19,
-                                        ),
-                                      ),
                                     ],
                                   ),
-                                ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 24),
-                    PlatformSectionTitle(
-                      _query.isEmpty ? '挑一本，慢慢听' : '“$_query”的搜索结果',
-                      subtitle: _query.isEmpty ? '酷狗免费书库' : null,
-                    ),
-                    if (_categories.isNotEmpty)
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      _FreeLibraryEntry(
+                        onTap: () => Navigator.of(context).push(
+                          mestingCupertinoRoute<void>(
+                            const AudiobooksPage(freeLibrary: true),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (!home) const SizedBox(height: 18),
+                    if (_query.isNotEmpty)
+                      PlatformSectionTitle('“$_query”的搜索结果'),
+                    if (widget.freeLibrary && _query.isEmpty) _freeFilters(),
+                    if (widget.freeLibrary &&
+                        _query.isEmpty &&
+                        categories.isNotEmpty)
                       SizedBox(
-                        height: 46,
+                        height:
+                            46 +
+                            (MediaQuery.textScalerOf(context).scale(16) - 16)
+                                .clamp(0, 30),
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
-                          itemCount: _categories.length,
+                          itemCount: categories.length,
                           separatorBuilder: (_, _) => const SizedBox(width: 8),
                           itemBuilder: (context, index) {
-                            final category = _categories[index];
-                            return BetaSelectionChip(
-                              label: Text(category.name),
-                              selected:
-                                  _query.isEmpty && _category == category.id,
-                              onSelected: (_) {
+                            final category = categories[index];
+                            return _BookCategoryButton(
+                              label: category.name,
+                              selected: _category == category.id,
+                              onTap: () {
                                 FocusScope.of(context).unfocus();
                                 _search.clear();
                                 _query = '';
@@ -302,9 +321,12 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
                           },
                         ),
                       ),
-                    if (_categoryError != null)
+                    if (widget.freeLibrary &&
+                        categories.isEmpty &&
+                        categoryState?.hasError == true &&
+                        categoryState?.isLoading != true)
                       TextButton(
-                        onPressed: _loadCategories,
+                        onPressed: () => ref.invalidate(bookCategoriesProvider),
                         child: const Text('重新加载分类'),
                       ),
                     if (_query.isNotEmpty)
@@ -312,18 +334,81 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
                         onPressed: _bottomSearch.clearResults,
                         child: const Text('返回书库'),
                       ),
-                    if (_loading)
+                    if (!home && _loading)
                       const Padding(
                         padding: EdgeInsets.all(35),
                         child: Center(child: BetaActivityIndicator()),
                       ),
-                    if (!_loading && _albums.isEmpty && _error == null)
+                    if (!home && !_loading && _albums.isEmpty && _error == null)
                       const _BookMessage('暂未找到相关听书内容，换一个关键词或分类试试。'),
                   ],
                 ),
               ),
             ),
-            if (!_loading)
+            if (home) ...[
+              if (isWindowsDesktop)
+                SliverToBoxAdapter(
+                  child: _HomeBookGenreShortcuts(
+                    onOpen: _openCategory,
+                    onMore: _openCategoryDirectory,
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const PlatformSectionTitle('为你推荐'),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final section in BookRecommendation.values)
+                            _BookCategoryButton(
+                              label: switch (section) {
+                                BookRecommendation.daily => '每日精选',
+                                BookRecommendation.rank => '排行榜',
+                                BookRecommendation.week => '每周',
+                                BookRecommendation.vip => '会员',
+                              },
+                              selected: section == _recommendation,
+                              onTap: () =>
+                                  setState(() => _recommendation = section),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: _RecommendationShelf(
+                  key: ValueKey(_recommendation),
+                  section: _recommendation,
+                  showTitle: false,
+                  onOpen: _openAlbum,
+                ),
+              ),
+              if (isWindowsDesktop)
+                SliverToBoxAdapter(
+                  child: _HomeBookCategoryShelf(
+                    category: _featuredCategory,
+                    onSelect: _selectFeaturedCategory,
+                    onOpen: _openAlbum,
+                    onOpenCategory: () => _openCategory(_featuredCategory),
+                  ),
+                ),
+              if (_recommendation == BookRecommendation.daily)
+                SliverToBoxAdapter(
+                  child: _RecommendationShelf(
+                    section: BookRecommendation.rank,
+                    title: '热门推荐',
+                    onOpen: _openAlbum,
+                  ),
+                ),
+            ],
+            if (!home && !_loading)
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 22),
                 sliver: SliverGrid(
@@ -384,7 +469,7 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
               sliver: SliverToBoxAdapter(
                 child: Column(
                   children: [
-                    if (_error != null)
+                    if (!home && _error != null)
                       _BookMessage(
                         _error!,
                         retry: () => _load(reset: _albums.isEmpty),
@@ -408,6 +493,60 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
     );
   }
 
+  Widget _freeFilters() {
+    Widget field(
+      String title,
+      int current,
+      List<String> options,
+      ValueChanged<int> change,
+    ) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 10, bottom: 6),
+            child: Text(title, style: Theme.of(context).textTheme.labelMedium),
+          ),
+          BetaAnchoredMenu<int>(
+            tooltip: title,
+            value: current,
+            values: List.generate(options.length, (index) => index),
+            label: (index) => options[index],
+            onSelected: (next) {
+              if (next == current) return;
+              change(next);
+              unawaited(_load());
+            },
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          field('排序', _sort, const [
+            '默认',
+            '播放量',
+            '更新时间',
+          ], (value) => _sort = value),
+          const SizedBox(width: 6),
+          field('频道', _gender, const [
+            '不限',
+            '男频',
+            '女频',
+          ], (value) => _gender = value),
+          const SizedBox(width: 6),
+          field('状态', _status, const [
+            '全部',
+            '连载',
+            '完结',
+          ], (value) => _status = value),
+        ],
+      ),
+    );
+  }
+
   void _submit() {
     FocusScope.of(context).unfocus();
     _query = _search.text.trim();
@@ -423,6 +562,17 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
   void _openAlbum(BookAlbum album) => Navigator.of(
     context,
   ).push(mestingCupertinoRoute<void>(AudiobookAlbumPage(album: album)));
+
+  void _selectFeaturedCategory(BookCategory category) =>
+      setState(() => _featuredCategory = category);
+
+  void _openCategory(BookCategory category) => Navigator.of(context).push(
+    mestingCupertinoRoute<void>(AudiobooksPage(initialCategory: category)),
+  );
+
+  void _openCategoryDirectory() => Navigator.of(
+    context,
+  ).push(mestingCupertinoRoute<void>(const _BookCategoryDirectory()));
   Future<void> _resume(BookResume entry) async {
     setState(() => _resuming = true);
     try {
@@ -432,6 +582,523 @@ class _AudiobooksPageState extends ConsumerState<AudiobooksPage> {
     } finally {
       if (mounted) setState(() => _resuming = false);
     }
+  }
+}
+
+/// The top search shortcut hands focus to the same mounted glass editor.
+class _BookSearchEntry extends StatelessWidget {
+  const _BookSearchEntry({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: Color.alphaBlend(
+        colors.onSurface.withValues(alpha: .05),
+        colors.surface,
+      ),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: const ValueKey('audiobook-home-search'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(
+                CupertinoIcons.search,
+                color: colors.onSurfaceVariant,
+                size: 17,
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  '搜索书名、作者',
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FreeLibraryEntry extends StatelessWidget {
+  const _FreeLibraryEntry({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: Color.alphaBlend(
+        colors.onSurface.withValues(alpha: .05),
+        colors.surface,
+      ),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: const ValueKey('audiobook-free-library'),
+        leading: Icon(CupertinoIcons.book, color: colors.primary, size: 22),
+        title: const Text('免费听书库'),
+        subtitle: const Text('按分类、频道和连载状态找书'),
+        trailing: const Icon(CupertinoIcons.chevron_right, size: 15),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _BookResumeCard extends StatelessWidget {
+  const _BookResumeCard({
+    required this.entry,
+    required this.busy,
+    required this.onResume,
+  });
+
+  final BookResume entry;
+  final bool busy;
+  final ValueChanged<BookResume> onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final duration = entry.track.duration;
+    final progress = duration > Duration.zero
+        ? (entry.position.inMilliseconds / duration.inMilliseconds).clamp(
+            0.0,
+            1.0,
+          )
+        : null;
+    final time = _bookTime(entry.position);
+    return DecoratedBox(
+      key: const ValueKey('audiobook-resume-card'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          colors: [
+            Color.alphaBlend(const Color(0x267B4BA1), colors.surface),
+            Color.alphaBlend(const Color(0x14AA6196), colors.surface),
+          ],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            _BookCover(album: entry.album, size: 70),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.album.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: MusicTypography.titleWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    entry.track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  if (progress != null) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: progress,
+                      color: colors.primary,
+                      backgroundColor: colors.onSurface.withValues(alpha: .11),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ],
+                  const SizedBox(height: 5),
+                  Text(
+                    duration > Duration.zero
+                        ? '已听 $time / ${_bookTime(duration)}'
+                        : '已听 $time',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 9),
+            BetaGlassButton(
+              label: '继续收听${entry.album.name}',
+              width: 46,
+              height: 46,
+              castShadow: false,
+              loading: busy,
+              onPressed: busy ? null : () => onResume(entry),
+              child: const Icon(CupertinoIcons.play_fill, size: 17),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BookCategoryButton extends StatelessWidget {
+  const _BookCategoryButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      child: Material(
+        color: selected
+            ? colors.primary.withValues(alpha: .10)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(26),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(26),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  Icon(
+                    CupertinoIcons.check_mark,
+                    size: 13,
+                    color: colors.primary,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? colors.primary : colors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// IDs match the category URLs of the public Kugou audiobook charts. Other
+// categories come from the tagged catalogue so their order can evolve.
+const _homeGenres = [
+  (
+    category: BookCategory('906', '有声小说'),
+    icon: CupertinoIcons.book,
+    accent: CupertinoColors.systemPurple,
+  ),
+  (
+    category: BookCategory('932', '相声评书'),
+    icon: CupertinoIcons.mic,
+    accent: CupertinoColors.systemOrange,
+  ),
+  (
+    category: BookCategory('931', '儿童天地'),
+    icon: CupertinoIcons.smiley,
+    accent: CupertinoColors.systemYellow,
+  ),
+  (
+    category: BookCategory('933', '人文'),
+    icon: Icons.account_balance_outlined,
+    accent: CupertinoColors.systemTeal,
+  ),
+  (
+    category: BookCategory('1070', '助眠解压'),
+    icon: CupertinoIcons.moon_zzz,
+    accent: CupertinoColors.systemIndigo,
+  ),
+];
+
+class _HomeBookGenreShortcuts extends StatelessWidget {
+  const _HomeBookGenreShortcuts({required this.onOpen, required this.onMore});
+
+  final ValueChanged<BookCategory> onOpen;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final minTileWidth = MediaQuery.textScalerOf(context).scale(138);
+        final count = ((bounds.maxWidth + 8) / (minTileWidth + 8))
+            .floor()
+            .clamp(1, 6);
+        final width = (bounds.maxWidth - (count - 1) * 8) / count;
+        Widget tile(
+          String title,
+          IconData icon,
+          VoidCallback open, {
+          Color? accent,
+        }) => SizedBox(
+          width: width,
+          child: FilledButton.tonalIcon(
+            onPressed: open,
+            icon: Icon(icon, size: 19, color: accent),
+            label: Text(title),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              minimumSize: const Size(0, 46),
+              backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        );
+
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final genre in _homeGenres)
+              tile(
+                genre.category.name,
+                genre.icon,
+                () => onOpen(genre.category),
+                accent: genre.accent.resolveFrom(context),
+              ),
+            tile('更多分类', CupertinoIcons.square_grid_2x2, onMore),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _BookCategoryDirectory extends ConsumerWidget {
+  const _BookCategoryDirectory();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(bookCategoriesProvider);
+    final categories = {
+      for (final genre in _homeGenres) genre.category.id: genre.category,
+      if (!value.isReloading)
+        for (final category in value.value ?? const <BookCategory>[])
+          category.id: category,
+    };
+    return PlatformPageFrame(
+      title: '听书分类',
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
+          22,
+          12,
+          22,
+          BetaContentInsets.musicBottomOf(context, 36),
+        ),
+        children: [
+          for (final category in categories.values)
+            ListTile(
+              title: Text(category.name),
+              trailing: const Icon(CupertinoIcons.chevron_right, size: 15),
+              onTap: () => Navigator.of(context).push(
+                mestingCupertinoRoute<void>(
+                  AudiobooksPage(initialCategory: category),
+                ),
+              ),
+            ),
+          if (value.isLoading)
+            const Center(child: BetaActivityIndicator())
+          else if (value.hasError)
+            TextButton(
+              onPressed: () => ref.invalidate(bookCategoriesProvider),
+              child: const Text('重新加载其他分类'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HomeBookCategoryShelf extends ConsumerWidget {
+  const _HomeBookCategoryShelf({
+    required this.category,
+    required this.onSelect,
+    required this.onOpen,
+    required this.onOpenCategory,
+  });
+
+  final BookCategory category;
+  final ValueChanged<BookCategory> onSelect;
+  final ValueChanged<BookAlbum> onOpen;
+  final VoidCallback onOpenCategory;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = bookCategoryShelfProvider(category.id);
+    return _BookShelf(
+      key: ValueKey(category.id),
+      albums: ref.watch(provider),
+      onRetry: () => ref.invalidate(provider),
+      onOpen: onOpen,
+      emptyLabel: '此分类暂无书目',
+      heading: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const PlatformSectionTitle('分类精选'),
+                for (final genre in _homeGenres)
+                  _BookCategoryButton(
+                    label: genre.category.name,
+                    selected: genre.category.id == category.id,
+                    onTap: () => onSelect(genre.category),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onOpenCategory, child: const Text('查看全部')),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecommendationShelf extends ConsumerWidget {
+  const _RecommendationShelf({
+    required this.section,
+    required this.onOpen,
+    this.showTitle = true,
+    this.title,
+    super.key,
+  });
+  final BookRecommendation section;
+  final bool showTitle;
+  final String? title;
+  final ValueChanged<BookAlbum> onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _BookShelf(
+    albums: ref.watch(bookRecommendationsProvider(section)),
+    onRetry: () => ref.invalidate(bookRecommendationsProvider(section)),
+    onOpen: onOpen,
+    heading: showTitle ? PlatformSectionTitle(title ?? section.title) : null,
+  );
+}
+
+class _BookShelf extends StatelessWidget {
+  const _BookShelf({
+    required this.albums,
+    required this.onOpen,
+    required this.onRetry,
+    this.heading,
+    this.emptyLabel = '暂无推荐',
+    super.key,
+  });
+
+  final AsyncValue<List<BookAlbum>> albums;
+  final ValueChanged<BookAlbum> onOpen;
+  final VoidCallback onRetry;
+  final Widget? heading;
+  final String emptyLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final available = MediaQuery.sizeOf(context).width - 44;
+    final columns = available < 300
+        ? 2
+        : available < 590
+        ? 3
+        : 4;
+    final cover = ((available - (columns - 1) * 10) / columns).clamp(
+      94.0,
+      154.0,
+    );
+    // Two title lines and the author stay legible at large font sizes.
+    final height = cover + 16 + MediaQuery.textScalerOf(context).scale(62);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 3, 22, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ?heading,
+          albums.when(
+            skipLoadingOnReload: false,
+            loading: () => const SizedBox(
+              height: 112,
+              child: Center(child: BetaActivityIndicator()),
+            ),
+            error: (error, _) =>
+                _BookMessage(_bookError(error), retry: onRetry),
+            data: (items) => items.isEmpty
+                ? Text(emptyLabel)
+                : SizedBox(
+                    height: height,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, index) {
+                        final album = items[index];
+                        return Semantics(
+                          button: true,
+                          label: '打开${album.name}',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => onOpen(album),
+                            child: SizedBox(
+                              width: cover,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _BookCover(album: album, size: cover),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    album.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (album.author.isNotEmpty)
+                                    Text(
+                                      album.author,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -673,7 +1340,20 @@ class _AudiobookAlbumPageState extends ConsumerState<AudiobookAlbumPage> {
                     ],
                   ),
                   const SizedBox(height: 26),
-                  const PlatformSectionTitle('章节'),
+                  Row(
+                    children: [
+                      const Expanded(child: PlatformSectionTitle('章节')),
+                      TextButton(
+                        onPressed: () => openPlatformAudiobookComments(
+                          context,
+                          ref,
+                          id: _album.id,
+                          name: _album.name,
+                        ),
+                        child: const Text('听书评论'),
+                      ),
+                    ],
+                  ),
                   if (_loading)
                     const Center(
                       child: Padding(

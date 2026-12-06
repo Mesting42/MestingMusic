@@ -15,13 +15,13 @@ class QishuiProfileRepository extends PlatformProfileRepository {
         session.token != music.credential) {
       throw const QishuiException('汽水账号已变化');
     }
-    final user = sodaMap((await music.profile())['my_info']);
+    final user = qishuiProfileUser(await music.profile());
     if ('${user['id'] ?? ''}' != session.userId) {
       throw const QishuiException('汽水账号资料不匹配');
     }
     return PlatformProfileInfo(
       '${user['nickname'] ?? session.nickname}',
-      sodaPicture(user['larger_avatar_url'] ?? user['medium_avatar_url']),
+      qishuiAvatarUrls(user, session.avatarUrl).firstOrNull ?? '',
       signature: user['signature'] as String?,
     );
   }

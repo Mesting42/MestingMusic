@@ -41,6 +41,7 @@ void main() {
     bool coordinator = false,
     bool emptyHistory = false,
     Completer<bool>? detect,
+    ValueChanged<NeteaseTrackSource>? onPlaybackProbe,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -72,9 +73,15 @@ void main() {
               : s == NeteaseTrackSource.lxFish ||
                     s == NeteaseTrackSource.lxHuibq,
         ),
-        neteaseSourceAvailabilityProvider.overrideWithValue(
-          (t, s, current, abort) async => s == NeteaseTrackSource.lxFish,
-        ),
+        neteaseSourceAvailabilityProvider.overrideWithValue((
+          t,
+          s,
+          current,
+          abort,
+        ) async {
+          onPlaybackProbe?.call(s);
+          return s == NeteaseTrackSource.lxFish;
+        }),
       ],
     );
     await c.read(platformAccountProvider.future);
@@ -116,6 +123,42 @@ void main() {
     expect(tester.takeException(), isNull);
     return c;
   }
+
+  testWidgets('reopening an identical source picker reuses completed probes', (
+    tester,
+  ) async {
+    final show = ValueNotifier(true);
+    addTearDown(show.dispose);
+    final probes = <NeteaseTrackSource>[];
+    final container = await mount(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: show,
+        builder: (context, visible, _) => visible
+            ? NeteaseSourcePicker(recording())
+            : const SizedBox.shrink(),
+      ),
+      onPlaybackProbe: probes.add,
+    );
+    final expected = NeteaseTrackSource.values.length - 1;
+    expect(probes, hasLength(expected));
+    show.value = false;
+    await tester.pump();
+    show.value = true;
+    await tester.pump();
+    expect(probes, hasLength(expected));
+
+    show.value = false;
+    await tester.pump();
+    (container.read(platformAccountProvider.notifier) as TestAccount).replace(
+      '8',
+    );
+    await tester.pump();
+    show.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(probes, hasLength(expected * 2));
+  });
 
   for (final dark in [false, true]) {
     for (final large in [false, true]) {

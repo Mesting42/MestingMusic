@@ -1,8 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
 import 'package:mesting_music/shared/widgets/beta_root_tab_viewport.dart';
 
 void main() {
+  testWidgets(
+    'performance tab uses the short motion budget without dropping its page',
+    (tester) async {
+      var selected = 0;
+      late StateSetter update;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PlayerMotionPolicy(
+            systemDisabled: false,
+            performance: true,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                update = setState;
+                return BetaRootTabViewport(
+                  index: selected,
+                  children: const [Text('One'), Text('Two')],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final viewport = tester.state<BetaRootTabViewportState>(
+        find.byType(BetaRootTabViewport),
+      );
+      update(() => selected = 1);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(viewport.motionSettled, isFalse);
+      await tester.pump(const Duration(milliseconds: 55));
+      expect(viewport.motionSettled, isTrue);
+      expect(find.text('Two').hitTestable(), findsOneWidget);
+    },
+  );
+
   for (final reduced in [false, true]) {
     testWidgets(
       'retained root viewport animates and respects reduced motion reduced=$reduced',

@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -37,8 +38,8 @@ class DiscoverPage extends StatelessWidget {
             sliver: SliverToBoxAdapter(
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: '返回上一页',
+                  BetaGlassBackButton(
+                    label: '返回上一页',
                     onPressed: () {
                       if (context.canPop()) {
                         context.pop();
@@ -46,7 +47,6 @@ class DiscoverPage extends StatelessWidget {
                         context.go('/music');
                       }
                     },
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

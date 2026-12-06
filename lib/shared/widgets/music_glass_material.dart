@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import '../../app/windows/desktop_glass.dart';
+import '../../core/platform/windows_desktop.dart';
 
 import 'beta_glass_rendering.dart';
 
@@ -19,17 +21,20 @@ class MusicGlassMaterial extends StatelessWidget {
   final Color? tint;
 
   @override
-  Widget build(BuildContext context) => GlassContainer(
-    useOwnLayer: true,
-    quality: BetaGlassRendering.chromeOf(context),
-    shape: LiquidRoundedRectangle(borderRadius: radius),
-    settings: LiquidGlassSettings(
-      glassColor:
-          tint ?? Theme.of(context).colorScheme.surface.withValues(alpha: .12),
-      blur: blurSigma,
-      thickness: 20,
-      lightIntensity: .3,
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? DesktopGlass(radius: radius, tint: tint, child: child)
+      : GlassContainer(
+          useOwnLayer: true,
+          quality: BetaGlassRendering.chromeOf(context),
+          shape: LiquidRoundedRectangle(borderRadius: radius),
+          settings: LiquidGlassSettings(
+            glassColor:
+                tint ??
+                Theme.of(context).colorScheme.surface.withValues(alpha: .12),
+            blur: blurSigma,
+            thickness: 20,
+            lightIntensity: .3,
+          ),
+          child: child,
+        );
 }

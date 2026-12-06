@@ -7,6 +7,9 @@ import '../search/search_providers.dart';
 import 'music_platform_providers.dart';
 import 'data/platform_category_search.dart';
 import 'data/music_platform_api.dart';
+import 'data/kugou_user_search_repository.dart';
+import 'data/kugou_official_api.dart';
+import 'domain/platform_session.dart';
 
 final platformCategorySearchRepositoryProvider = Provider((ref) {
   final api = ref.watch(musicPlatformApiProvider);
@@ -24,9 +27,11 @@ class CategorySearchSlice {
     this.loading = false,
     this.error,
     this.stale = false,
+    this.nextPage,
   });
   final List<PlatformSearchHit> items;
   final int page;
+  final int? nextPage;
   final int? total;
   final bool more, loading, stale;
   final String? error;
@@ -72,7 +77,14 @@ class CategorySearchController extends Notifier<CategorySearchState> {
       (_, query) => reset(query),
     );
     ref.listen(
-      platformAccountProvider.select((s) => (s.value?.ownerId, s.value?.token)),
+      platformAccountProvider.select(
+        (s) => (
+          s.value?.ownerId,
+          s.value?.token,
+          s.value?.kugouStandardToken,
+          s.value?.kugouBiCredential,
+        ),
+      ),
       (before, after) {
         if (before != after) reset(state.query, retainResults: false);
       },
@@ -90,7 +102,8 @@ class CategorySearchController extends Notifier<CategorySearchState> {
       selected:
           query.isEmpty ||
               previous.selected == PlatformSearchKind.users &&
-                  !ref.read(usesNeteaseProvider)
+                  ref.read(platformAccountProvider).value?.platform ==
+                      MusicPlatform.qishui
           ? PlatformSearchKind.songs
           : previous.selected,
       pages: {
@@ -143,6 +156,7 @@ class CategorySearchController extends Notifier<CategorySearchState> {
       CategorySearchSlice(
         items: old.items,
         page: old.page,
+        nextPage: old.nextPage,
         total: old.total,
         more: old.more,
         loading: true,
@@ -151,15 +165,27 @@ class CategorySearchController extends Notifier<CategorySearchState> {
     );
     try {
       final repository = ref.read(platformCategorySearchRepositoryProvider);
-      final page = old.page + 1;
+      final page = old.nextPage ?? old.page + 1;
       final result = await _browse.load(
         key: (kind, page),
-        request: () => repository.search(
-          query,
-          kind,
-          page: page,
-          abortTrigger: abort.future,
-        ),
+        request: () {
+          if (kind == PlatformSearchKind.users &&
+              !ref.read(usesNeteaseProvider)) {
+            final owner = ref.read(platformAccountProvider).value;
+            if (owner == null || owner.platform != MusicPlatform.kugou) {
+              throw const MusicPlatformException('请先登录酷狗后搜索用户');
+            }
+            return ref
+                .read(kugouUserSearchRepositoryProvider)
+                .search(owner, query, page: page, abortTrigger: abort.future);
+          }
+          return repository.search(
+            query,
+            kind,
+            page: page,
+            abortTrigger: abort.future,
+          );
+        },
         onUpdate: (previous, current) {
           if (!ref.mounted ||
               generation != _generation ||
@@ -180,6 +206,7 @@ class CategorySearchController extends Notifier<CategorySearchState> {
             CategorySearchSlice(
               items: items,
               page: slice.page,
+              nextPage: page == slice.page ? current.nextPage : slice.nextPage,
               total: current.total,
               more: page == slice.page ? current.hasMore : slice.more,
               loading: slice.loading,
@@ -192,7 +219,8 @@ class CategorySearchController extends Notifier<CategorySearchState> {
       put(
         CategorySearchSlice(
           items: [...retained, ...added],
-          page: old.page + 1,
+          page: page,
+          nextPage: result.nextPage,
           total: result.total,
           more: result.hasMore && added.isNotEmpty,
         ),
@@ -202,9 +230,14 @@ class CategorySearchController extends Notifier<CategorySearchState> {
         CategorySearchSlice(
           items: old.items,
           page: old.page,
+          nextPage: old.nextPage,
           total: old.total,
           more: old.more,
-          error: error is MusicPlatformException ? error.message : '加载未完成，请重试',
+          error: switch (error) {
+            MusicPlatformException(:final message) => message,
+            KugouOfficialException(:final message) => message,
+            _ => '加载未完成，请重试',
+          },
           stale: old.stale,
         ),
       );

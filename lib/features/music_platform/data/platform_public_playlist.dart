@@ -2,6 +2,7 @@ import '../domain/platform_session.dart';
 import '../netease/netease_music_repository.dart';
 import 'music_platform_api.dart';
 import 'platform_explore.dart';
+import 'platform_artwork.dart';
 
 /// Public collection identity is independent of the user's cloud-list ID.
 /// Kugou's creator/list IDs are retained for real subscription, never guessed
@@ -24,6 +25,25 @@ class PublicPlaylistInfo {
   final String description, cover, creator, creatorId, creatorListId;
   final int? total, collections, comments, shares;
   final bool subscribed;
+
+  // An empty primary key must not mask a valid cover from the same playlist.
+  static String _kugouCover(Map<String, dynamic> row, String fallback) {
+    for (final candidate in [
+      row['coverImgUrl'],
+      row['sizable_cover'],
+      row['pic'],
+      row['imgurl'],
+      row['img'],
+      row['cover'],
+      row['cover_pic'],
+      row['union_cover'],
+      fallback,
+    ]) {
+      final url = PlatformArtwork.normalize(candidate);
+      if (url.isNotEmpty) return url;
+    }
+    return '';
+  }
 
   static PublicPlaylistInfo parse(
     PlatformExploreItem item,
@@ -61,13 +81,15 @@ class PublicPlaylistInfo {
     return PublicPlaylistInfo(
       item: item,
       description: '${data['description'] ?? data['intro'] ?? ''}',
-      cover: PlatformSession.picture(
-        data['coverImgUrl'] ??
-            data['sizable_cover'] ??
-            data['pic'] ??
-            data['imgurl'] ??
-            item.cover,
-      ),
+      cover: netease
+          ? PlatformSession.picture(
+              data['coverImgUrl'] ??
+                  data['sizable_cover'] ??
+                  data['pic'] ??
+                  data['imgurl'] ??
+                  item.cover,
+            )
+          : _kugouCover(data, item.cover),
       creator:
           '${author['nickname'] ?? author['user_name'] ?? data['list_create_username'] ?? data['create_user_name'] ?? ''}',
       creatorId:

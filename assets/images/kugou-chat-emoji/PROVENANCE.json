@@ -1,0 +1,783 @@
+{
+  "sourceVersion": "Kugou 20.8.8",
+  "sourceApkSha256": "6ec20f38d1d9a03a8f38bade8554901f3ba5ad0c103200b25ab6e2d2e547f45d",
+  "mappingEvidence": "ev_0c0a6a03ee3fdb219c5da5aadab53c7767667283d9efa0bc7e074595bfc6cc99",
+  "resources": [
+    {
+      "name": "微笑",
+      "resourceId": "0x7f080676",
+      "sourceMember": "res/f/ly.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-000.webp",
+      "bytes": 1594,
+      "sha256": "92b164f6a11aab932da4294a8bc2264b3057922bfbe370fd391a2a54b9339d2b"
+    },
+    {
+      "name": "撇嘴",
+      "resourceId": "0x7f080681",
+      "sourceMember": "res/f/m9.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-001.webp",
+      "bytes": 1646,
+      "sha256": "5d60e1f0340b2446990527469a9723d8a0baa6922249f4bf5688a1bbc410c71e"
+    },
+    {
+      "name": "色",
+      "resourceId": "0x7f08068c",
+      "sourceMember": "res/f/mj.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-002.webp",
+      "bytes": 1616,
+      "sha256": "fc19148291ab842091c387a617d010228e53e539d90f4a60aa0190c9dd96dd97"
+    },
+    {
+      "name": "发呆",
+      "resourceId": "0x7f080697",
+      "sourceMember": "res/f/mu.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-003.webp",
+      "bytes": 1696,
+      "sha256": "56c0fe421045d36463e061e98c9d397d9378d882a26d76a0fdaee0cb88a4f466"
+    },
+    {
+      "name": "得意",
+      "resourceId": "0x7f0806a2",
+      "sourceMember": "res/f/n5.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-004.webp",
+      "bytes": 1664,
+      "sha256": "d887c8cd1eeb87366934af58702c3f8b0f87190c89be85491faee9002d30a759"
+    },
+    {
+      "name": "流泪",
+      "resourceId": "0x7f0806ad",
+      "sourceMember": "res/f/nf.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-005.webp",
+      "bytes": 1694,
+      "sha256": "855b311367176dffd4f3fc0c7d77641bd048269f515559adf433a60cb7edb29c"
+    },
+    {
+      "name": "害羞",
+      "resourceId": "0x7f0806b8",
+      "sourceMember": "res/f/nq.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-006.webp",
+      "bytes": 1614,
+      "sha256": "a2a37557e3e3bd36a7b30b271f72334dbd9a48115d9f03f012b326a1da6cf22a"
+    },
+    {
+      "name": "闭嘴",
+      "resourceId": "0x7f0806c3",
+      "sourceMember": "res/f/o1.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-007.webp",
+      "bytes": 1852,
+      "sha256": "ecde2b9ea5446998f3402e642cacb3c17dc17439fb593cc241d608b442e0c6f7"
+    },
+    {
+      "name": "睡",
+      "resourceId": "0x7f0806ce",
+      "sourceMember": "res/f/ob.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-008.webp",
+      "bytes": 1778,
+      "sha256": "1129d72ba6bc1bfa85a261818998be3176ae27d1e935b17ceb72c3f9d5154cc7"
+    },
+    {
+      "name": "大哭",
+      "resourceId": "0x7f080677",
+      "sourceMember": "res/f/lz.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-009.webp",
+      "bytes": 1734,
+      "sha256": "5cd15065403de0eb94469ed93dc89f02c5adaf5aa72063f56772187d8fe48fc0"
+    },
+    {
+      "name": "尴尬",
+      "resourceId": "0x7f080678",
+      "sourceMember": "res/f/m0.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-010.webp",
+      "bytes": 1402,
+      "sha256": "8f976c6d719662e409ac288612ced758ec7edac1c0601ca3d38911221d7672ff"
+    },
+    {
+      "name": "发怒",
+      "resourceId": "0x7f080679",
+      "sourceMember": "res/f/m1.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-011.webp",
+      "bytes": 1616,
+      "sha256": "75968aaf5c0e17cb364f5015c66f432412c2fcaa9076ba1bb16374593eb8ca63"
+    },
+    {
+      "name": "调皮",
+      "resourceId": "0x7f08067a",
+      "sourceMember": "res/f/m2.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-012.webp",
+      "bytes": 1592,
+      "sha256": "d17546534652be01919ec982dc1c02d60c27b7e4df2b77abbace7e8631c0a837"
+    },
+    {
+      "name": "呲牙",
+      "resourceId": "0x7f08067b",
+      "sourceMember": "res/f/m3.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-013.webp",
+      "bytes": 1860,
+      "sha256": "6bed5515865be8902726c2319b85486c9b9a04f922aac3f959229610be85c528"
+    },
+    {
+      "name": "惊讶",
+      "resourceId": "0x7f08067c",
+      "sourceMember": "res/f/m4.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-014.webp",
+      "bytes": 1668,
+      "sha256": "44773ee501a6b8d89f6003c488ba98150341d0a1fb1516dfb894bd9e0bcff8b2"
+    },
+    {
+      "name": "难过",
+      "resourceId": "0x7f08067d",
+      "sourceMember": "res/f/m5.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-015.webp",
+      "bytes": 1574,
+      "sha256": "025486e769bced8cfa9975436ed2d60565926694c3136011141c31c20b3beeb4"
+    },
+    {
+      "name": "酷",
+      "resourceId": "0x7f08067e",
+      "sourceMember": "res/f/m6.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-016.webp",
+      "bytes": 1716,
+      "sha256": "4eb37035eeaf31c7902efb62df469fc35900271c2237935b534b4aaaa582c9f9"
+    },
+    {
+      "name": "冷汗",
+      "resourceId": "0x7f08067f",
+      "sourceMember": "res/f/m7.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-017.webp",
+      "bytes": 1712,
+      "sha256": "bc4096481fa0d9e7db01e66658b8ec95747d9836c4281227eb62576708fac556"
+    },
+    {
+      "name": "抓狂",
+      "resourceId": "0x7f080680",
+      "sourceMember": "res/f/m8.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-018.webp",
+      "bytes": 1868,
+      "sha256": "0e3f345b41f8a3c481403d5c67551d30aaab85f8dfcc52c010b8df2a8bd9c1bb"
+    },
+    {
+      "name": "撅嘴",
+      "resourceId": "0x7f080682",
+      "sourceMember": "res/f/m_.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-019.webp",
+      "bytes": 1476,
+      "sha256": "5a1a58d1a3a22b60ff1a20d815b7cd84131b2dc9a01a9c73a640e7eeadda9953"
+    },
+    {
+      "name": "偷笑",
+      "resourceId": "0x7f080683",
+      "sourceMember": "res/f/ma.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-020.webp",
+      "bytes": 1844,
+      "sha256": "2ffc653d8c86bd5379cbe0143028ac51e3c4ac07ea3379b495d9b1871feb5a52"
+    },
+    {
+      "name": "可爱",
+      "resourceId": "0x7f080684",
+      "sourceMember": "res/f/mb.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-021.webp",
+      "bytes": 1520,
+      "sha256": "c01e0bb62383273060bf80220de16bbffe4d7d49ec3803c399b5f178fc95d8bc"
+    },
+    {
+      "name": "白眼",
+      "resourceId": "0x7f080685",
+      "sourceMember": "res/f/mc.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-022.webp",
+      "bytes": 1654,
+      "sha256": "b968a9cae9560840233b3dbcc2f7355141be3978c07f511e49382162157b89be"
+    },
+    {
+      "name": "傲慢",
+      "resourceId": "0x7f080686",
+      "sourceMember": "res/f/md.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-023.webp",
+      "bytes": 1608,
+      "sha256": "d0417f04cbc7fe970a27005ddfa0a3b994c7e52f84a429eb18bb94f61b08496c"
+    },
+    {
+      "name": "饥饿",
+      "resourceId": "0x7f080687",
+      "sourceMember": "res/f/me.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-024.webp",
+      "bytes": 1610,
+      "sha256": "df2280c05b0875f4b80fe9ec377279a3659f46583714fe8c973214f042b6e088"
+    },
+    {
+      "name": "困",
+      "resourceId": "0x7f080688",
+      "sourceMember": "res/f/mf.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-025.webp",
+      "bytes": 1516,
+      "sha256": "526c60635bab915fe9e502ad8c890a1952a9c1cffa297bf0329b92ccfa42dae3"
+    },
+    {
+      "name": "惊恐",
+      "resourceId": "0x7f080689",
+      "sourceMember": "res/f/mg.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-026.webp",
+      "bytes": 1794,
+      "sha256": "decbd32715544ca4623de1d3fabdd1577a22e60dce453adcd01b305193c9700b"
+    },
+    {
+      "name": "流汗",
+      "resourceId": "0x7f08068a",
+      "sourceMember": "res/f/mh.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-027.webp",
+      "bytes": 1622,
+      "sha256": "608ff950801d4c2f91c1103eb1dfd26c6f126543b08d040a02ecacc0bf8808db"
+    },
+    {
+      "name": "憨笑",
+      "resourceId": "0x7f08068b",
+      "sourceMember": "res/f/mi.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-028.webp",
+      "bytes": 1732,
+      "sha256": "86cbe34840f84b7034de64e85849000809f621cff121302a1cd9623168633982"
+    },
+    {
+      "name": "大兵",
+      "resourceId": "0x7f08068d",
+      "sourceMember": "res/f/mk.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-029.webp",
+      "bytes": 1272,
+      "sha256": "77723ba08a8f941384c154d2242e487df7a3d08abe60cfc5357171f9d874d50c"
+    },
+    {
+      "name": "奋斗",
+      "resourceId": "0x7f08068e",
+      "sourceMember": "res/f/ml.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-030.webp",
+      "bytes": 1806,
+      "sha256": "7521b05ac6c90c407bfb6737b7d7e2abaa4cc04e80a8866067ef970468f9cb8d"
+    },
+    {
+      "name": "咒骂",
+      "resourceId": "0x7f08068f",
+      "sourceMember": "res/f/mm.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-031.webp",
+      "bytes": 1632,
+      "sha256": "c8c1bc0a5c75323c3c8003d52f0563b9c6ede5a993727f2a1ac21b7869813959"
+    },
+    {
+      "name": "疑问",
+      "resourceId": "0x7f080690",
+      "sourceMember": "res/f/mn.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-032.webp",
+      "bytes": 2122,
+      "sha256": "a88fe261ccb344a8329aa4325b4ee9840e6ddfb6a568e0c98314abd4439b8744"
+    },
+    {
+      "name": "嘘",
+      "resourceId": "0x7f080691",
+      "sourceMember": "res/f/mo.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-033.webp",
+      "bytes": 1728,
+      "sha256": "d5e7e2b4a831eb89981f8b82130ff291d11f67d528254aa98c40dc25e3a36c42"
+    },
+    {
+      "name": "晕",
+      "resourceId": "0x7f080692",
+      "sourceMember": "res/f/mp.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-034.webp",
+      "bytes": 1722,
+      "sha256": "a0e72c2fab54a7dc3a84db9b6a0307a8b1ca81881a72ee4c6bfdf40705b59d31"
+    },
+    {
+      "name": "折磨",
+      "resourceId": "0x7f080693",
+      "sourceMember": "res/f/mq.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-035.webp",
+      "bytes": 1762,
+      "sha256": "8e59f6c35f5103ece7ba69048e779221566f01c194c6093f762479682694aa95"
+    },
+    {
+      "name": "衰",
+      "resourceId": "0x7f080694",
+      "sourceMember": "res/f/mr.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-036.webp",
+      "bytes": 1364,
+      "sha256": "b56d18714ea6abda31537022d275580ad0948673c7a1cb3cfdf295d6835470de"
+    },
+    {
+      "name": "骷髅",
+      "resourceId": "0x7f080695",
+      "sourceMember": "res/f/ms.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-037.webp",
+      "bytes": 1272,
+      "sha256": "d09d034518d6ae62ddd94b6d84d9d31e58647ebcf05dc8ce7230200d32b8e523"
+    },
+    {
+      "name": "敲打",
+      "resourceId": "0x7f080696",
+      "sourceMember": "res/f/mt.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-038.webp",
+      "bytes": 2092,
+      "sha256": "8f139b30ae74d0f6b9565a67378b189a430d2762b90946eea2556252fd93151e"
+    },
+    {
+      "name": "再见",
+      "resourceId": "0x7f080698",
+      "sourceMember": "res/f/mv.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-039.webp",
+      "bytes": 1764,
+      "sha256": "ef04802c6762d25ea1c319ca5807ebf7308db5e7f5726b0ac045239f444f41c3"
+    },
+    {
+      "name": "擦汗",
+      "resourceId": "0x7f080699",
+      "sourceMember": "res/f/mw.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-040.webp",
+      "bytes": 1632,
+      "sha256": "6596777de0f56bc6b4b336e41211d023003f57e9f8cb0735f3e0623e6fc71b5d"
+    },
+    {
+      "name": "抠鼻",
+      "resourceId": "0x7f08069a",
+      "sourceMember": "res/f/mx.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-041.webp",
+      "bytes": 1632,
+      "sha256": "36aa5784ae96b2adfab69203900a61d9880371b2e0968b8a89210400822e9451"
+    },
+    {
+      "name": "鼓掌",
+      "resourceId": "0x7f08069b",
+      "sourceMember": "res/f/my.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-042.webp",
+      "bytes": 1748,
+      "sha256": "3fc2f17f42174776273bb463d281d2b8c69ca7fdef997bd96f0522834005ca6e"
+    },
+    {
+      "name": "糗大了",
+      "resourceId": "0x7f08069c",
+      "sourceMember": "res/f/mz.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-043.webp",
+      "bytes": 1872,
+      "sha256": "b3824229ef77936838aa05257c2b23b619f53b89e61432a205cfdcb55bdeb8b4"
+    },
+    {
+      "name": "坏笑",
+      "resourceId": "0x7f08069d",
+      "sourceMember": "res/f/n0.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-044.webp",
+      "bytes": 1806,
+      "sha256": "cd1f5ea60aa03d5856a3e4655c886fd743b313fabbd8c912c03bdedda18d54f4"
+    },
+    {
+      "name": "左哼哼",
+      "resourceId": "0x7f08069e",
+      "sourceMember": "res/f/n1.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-045.webp",
+      "bytes": 1526,
+      "sha256": "19bc60ef9c731c9fc6a343b37dac96d2ae1221284bb4a1c245a2fa1fd5ecb352"
+    },
+    {
+      "name": "右哼哼",
+      "resourceId": "0x7f08069f",
+      "sourceMember": "res/f/n2.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-046.webp",
+      "bytes": 1486,
+      "sha256": "0091035c968f84cc1d708365c7835abd3d9e14e4a7937fa5d9937033b0c5e30e"
+    },
+    {
+      "name": "哈欠",
+      "resourceId": "0x7f0806a0",
+      "sourceMember": "res/f/n3.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-047.webp",
+      "bytes": 1850,
+      "sha256": "4326f3a81e6883ec539e58046115f77169aff666262d79ecbd0e5586eb778987"
+    },
+    {
+      "name": "鄙视",
+      "resourceId": "0x7f0806a1",
+      "sourceMember": "res/f/n4.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-048.webp",
+      "bytes": 1746,
+      "sha256": "996451935a830f98f369638f959220be2dca09350979325d86e1af4fa846cf56"
+    },
+    {
+      "name": "委屈",
+      "resourceId": "0x7f0806a3",
+      "sourceMember": "res/f/n6.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-049.webp",
+      "bytes": 1734,
+      "sha256": "9ae0d9ce3aa677bf075c64cfab98d5305d98f7dca1b9a79bd5c92db3db2cecc0"
+    },
+    {
+      "name": "快哭了",
+      "resourceId": "0x7f0806a4",
+      "sourceMember": "res/f/n7.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-050.webp",
+      "bytes": 1622,
+      "sha256": "97a31d4579fddde867330c8a17952632364a84947601727654264a14cd60f9c6"
+    },
+    {
+      "name": "阴险",
+      "resourceId": "0x7f0806a5",
+      "sourceMember": "res/f/n8.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-051.webp",
+      "bytes": 1638,
+      "sha256": "e150252526e668fecfad8ca910be1fd888a425dbc65671e016047fccfdc4ffd7"
+    },
+    {
+      "name": "亲亲",
+      "resourceId": "0x7f0806a6",
+      "sourceMember": "res/f/n9.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-052.webp",
+      "bytes": 1548,
+      "sha256": "d7a25dd9337aef3a65aafe4e7fdb9e7a9d38cc3df36534c5b76122f4568b183b"
+    },
+    {
+      "name": "吓",
+      "resourceId": "0x7f0806a7",
+      "sourceMember": "res/f/n_.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-053.webp",
+      "bytes": 1806,
+      "sha256": "54f55c219e72a72f791214970ed8b9c4fca227abab552754e8e27cb62a2c36cd"
+    },
+    {
+      "name": "可怜",
+      "resourceId": "0x7f0806a8",
+      "sourceMember": "res/f/na.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-054.webp",
+      "bytes": 1876,
+      "sha256": "53ffd60d5f3ba118d5468cbde56fdd21d1adcb5f22936a73e6211399f18e8ffc"
+    },
+    {
+      "name": "菜刀",
+      "resourceId": "0x7f0806a9",
+      "sourceMember": "res/f/nb.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-055.webp",
+      "bytes": 1200,
+      "sha256": "8d6e45f65482f12911a80972e8e74289306265b5d5fe9fe7b902f1cdaef716ce"
+    },
+    {
+      "name": "西瓜",
+      "resourceId": "0x7f0806aa",
+      "sourceMember": "res/f/nc.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-056.webp",
+      "bytes": 1234,
+      "sha256": "883829285816b9c83af2ea8aa18b016f1e3dc2ef92e1f828228097e0eace87aa"
+    },
+    {
+      "name": "啤酒",
+      "resourceId": "0x7f0806ab",
+      "sourceMember": "res/f/nd.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-057.webp",
+      "bytes": 1360,
+      "sha256": "a6171a6f48aad98aaae2dabe8031b69dc166d890b963a372359d042f071687fc"
+    },
+    {
+      "name": "篮球",
+      "resourceId": "0x7f0806ac",
+      "sourceMember": "res/f/ne.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-058.webp",
+      "bytes": 1268,
+      "sha256": "8963c85fd7131ee6d546523c84b2821e91fef2821ec9b79f99c2ecf9698dffb1"
+    },
+    {
+      "name": "乒乓",
+      "resourceId": "0x7f0806ae",
+      "sourceMember": "res/f/ng.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-059.webp",
+      "bytes": 1306,
+      "sha256": "ea213a559264955c0987018609543d8a27e979b772bbdae361f416bb0087c583"
+    },
+    {
+      "name": "咖啡",
+      "resourceId": "0x7f0806af",
+      "sourceMember": "res/f/nh.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-060.webp",
+      "bytes": 1174,
+      "sha256": "66dc6ad6d413c34633df3375bcb5fc6bae3095b8b36955653808a367849a37a3"
+    },
+    {
+      "name": "饭",
+      "resourceId": "0x7f0806b0",
+      "sourceMember": "res/f/ni.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-061.webp",
+      "bytes": 1610,
+      "sha256": "4d058d22a157882303138d3924de0cb2f1852b242df677079b69d6d77d429512"
+    },
+    {
+      "name": "猪头",
+      "resourceId": "0x7f0806b1",
+      "sourceMember": "res/f/nj.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-062.webp",
+      "bytes": 1530,
+      "sha256": "ecf4ad6d3567b2c95ea8033a788691aa05cb6f7717e974519fbc03f9d648daf1"
+    },
+    {
+      "name": "玫瑰",
+      "resourceId": "0x7f0806b2",
+      "sourceMember": "res/f/nk.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-063.webp",
+      "bytes": 952,
+      "sha256": "bdd1e6777a838be03048ab57cb86b4ae47e1c9c41a95e21b1cbcb37c1bf6301c"
+    },
+    {
+      "name": "凋谢",
+      "resourceId": "0x7f0806b3",
+      "sourceMember": "res/f/nl.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-064.webp",
+      "bytes": 1290,
+      "sha256": "f3eaa819546ae2754fceded4b820aafc77d8b1107b90d3cf39669bee8d65ca18"
+    },
+    {
+      "name": "示爱",
+      "resourceId": "0x7f0806b4",
+      "sourceMember": "res/f/nm.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-065.webp",
+      "bytes": 962,
+      "sha256": "f2b484a71be32e333636b23bb2be14911328be8c0ef2fefdfd3175a56ac10513"
+    },
+    {
+      "name": "爱心",
+      "resourceId": "0x7f0806b5",
+      "sourceMember": "res/f/nn.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-066.webp",
+      "bytes": 962,
+      "sha256": "0e775898ccf0572bcf8a2ca3e8557023d9a8e19d0feb0ed20dd9f023b1b36dc9"
+    },
+    {
+      "name": "心碎",
+      "resourceId": "0x7f0806b6",
+      "sourceMember": "res/f/no.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-067.webp",
+      "bytes": 1528,
+      "sha256": "fcfca15b5ac57532c9974fb82ea09b8b16193bc1bc21aecae7e8df175abef1d9"
+    },
+    {
+      "name": "蛋糕",
+      "resourceId": "0x7f0806b7",
+      "sourceMember": "res/f/np.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-068.webp",
+      "bytes": 1342,
+      "sha256": "a88bcfde2dcce034a90f60cc4fe0e0ebdaca6f8c8eae005cf160b8a07ef6d140"
+    },
+    {
+      "name": "闪电",
+      "resourceId": "0x7f0806b9",
+      "sourceMember": "res/f/nr.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-069.webp",
+      "bytes": 1024,
+      "sha256": "264ed4adabd0d6885d130029da1a42b31f5615c27b5f54aa7bedc42764d71db2"
+    },
+    {
+      "name": "炸弹",
+      "resourceId": "0x7f0806ba",
+      "sourceMember": "res/f/ns.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-070.webp",
+      "bytes": 1090,
+      "sha256": "4d1d72bc8dc0c97e0405b60a04631b1fabe29e7258767c4031b47e06d9197a9d"
+    },
+    {
+      "name": "刀",
+      "resourceId": "0x7f0806bb",
+      "sourceMember": "res/f/nt.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-071.webp",
+      "bytes": 924,
+      "sha256": "76021f8ae11167559a1d1f36920684836b1ca907f7a9f999f4669859be87a04f"
+    },
+    {
+      "name": "足球",
+      "resourceId": "0x7f0806bc",
+      "sourceMember": "res/f/nu.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-072.webp",
+      "bytes": 1104,
+      "sha256": "f306a16bc2bb47114d4a39361bfef22e5f7b4ca6bdceebcd279601c0ae075eed"
+    },
+    {
+      "name": "瓢虫",
+      "resourceId": "0x7f0806bd",
+      "sourceMember": "res/f/nv.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-073.webp",
+      "bytes": 1886,
+      "sha256": "2a563c239ea32deda76d3bf2cd4a6e78841cd0ee81315e96245b7be2d6190652"
+    },
+    {
+      "name": "手机",
+      "resourceId": "0x7f0806be",
+      "sourceMember": "res/f/nw.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-074.webp",
+      "bytes": 1404,
+      "sha256": "df6416f97e66d5f4aa14b0d6de032f68ffdb57c62383b545f8a8c806379d67fe"
+    },
+    {
+      "name": "月亮",
+      "resourceId": "0x7f0806bf",
+      "sourceMember": "res/f/nx.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-075.webp",
+      "bytes": 1380,
+      "sha256": "cb2add264403041e588ee5d03197ca3b248b9ba64ded950ffaa3221041eb24ce"
+    },
+    {
+      "name": "太阳",
+      "resourceId": "0x7f0806c0",
+      "sourceMember": "res/f/ny.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-076.webp",
+      "bytes": 1392,
+      "sha256": "4c88af56bf2a70ba4cd17a41146073f7592ddf8a471bcc219046352146e35d4b"
+    },
+    {
+      "name": "礼物",
+      "resourceId": "0x7f0806c1",
+      "sourceMember": "res/f/nz.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-077.webp",
+      "bytes": 1302,
+      "sha256": "a3e053a2ecff01a9f5393013e79f5377a1503c4c446defc2cf438f55797a8d9c"
+    },
+    {
+      "name": "抱抱",
+      "resourceId": "0x7f0806c2",
+      "sourceMember": "res/f/o0.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-078.webp",
+      "bytes": 1450,
+      "sha256": "0cea1a42db1003c72521c2bff479c79ed1f5d11d524e6ca73bc6746e81249261"
+    },
+    {
+      "name": "强",
+      "resourceId": "0x7f0806c4",
+      "sourceMember": "res/f/o2.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-079.webp",
+      "bytes": 1252,
+      "sha256": "cd65b62a8c1329f690c3b434cb078f79eeda71ea160c8fa16b7752731f75a824"
+    },
+    {
+      "name": "喝彩",
+      "resourceId": "0x7f0806c5",
+      "sourceMember": "res/f/o3.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-080.webp",
+      "bytes": 1948,
+      "sha256": "da486b46a487f3bff914cd7cc2a1c02ac78a37ef627e1c3ae94c921c84edee5d"
+    },
+    {
+      "name": "握手",
+      "resourceId": "0x7f0806c6",
+      "sourceMember": "res/f/o4.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-081.webp",
+      "bytes": 1186,
+      "sha256": "9d67b7e8afa2121765e26ecb3f6c5ac190c75a68724a6bef484439ae1f605fd8"
+    },
+    {
+      "name": "胜利",
+      "resourceId": "0x7f0806c7",
+      "sourceMember": "res/f/o5.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-082.webp",
+      "bytes": 1252,
+      "sha256": "a6508070b18eb472a5425784c7d3755629c5fd3c6ad6daf2c65886c064bfe75a"
+    },
+    {
+      "name": "抱拳",
+      "resourceId": "0x7f0806c8",
+      "sourceMember": "res/f/o6.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-083.webp",
+      "bytes": 1194,
+      "sha256": "77be35b2fde4a4202ac5b170c0f58c65f98288ea02f4f47b19d6ca5b9012c67d"
+    },
+    {
+      "name": "勾引",
+      "resourceId": "0x7f0806c9",
+      "sourceMember": "res/f/o7.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-084.webp",
+      "bytes": 1132,
+      "sha256": "1bc65961679d41e0938d4cec1055fed122138dd60520ff9ae07b2d028d9170cb"
+    },
+    {
+      "name": "拳头",
+      "resourceId": "0x7f0806ca",
+      "sourceMember": "res/f/o8.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-085.webp",
+      "bytes": 1150,
+      "sha256": "ad48be40f419a1409051a9df8c14d0cd76e03bbf35cdaefb0301df4ba007fb1a"
+    },
+    {
+      "name": "差劲",
+      "resourceId": "0x7f0806cb",
+      "sourceMember": "res/f/o9.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-086.webp",
+      "bytes": 1198,
+      "sha256": "d2e1232caa014747f7b72ceb67459ca1d26a6ccc80a13b4e0023dcefdb24e69a"
+    },
+    {
+      "name": "爱你",
+      "resourceId": "0x7f0806cc",
+      "sourceMember": "res/f/o_.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-087.webp",
+      "bytes": 1414,
+      "sha256": "2cf0a39a6a2de9b0d0752e375079c42f5948f5bd5e64b6c3f616ddaa8ba77756"
+    },
+    {
+      "name": "NO",
+      "resourceId": "0x7f0806cd",
+      "sourceMember": "res/f/oa.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-088.webp",
+      "bytes": 1372,
+      "sha256": "e23ad7529d89777e998a98c8e345829b6f1135ca6ba0fdd870eb5eb2ef7aba41"
+    },
+    {
+      "name": "OK",
+      "resourceId": "0x7f0806cf",
+      "sourceMember": "res/f/oc.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-089.webp",
+      "bytes": 1820,
+      "sha256": "8056d2959c2580c1820c8f3c59d12c566c0721e74654e8d7465702d58bf01d6d"
+    },
+    {
+      "name": "擦鼻血",
+      "resourceId": "0x7f0806d0",
+      "sourceMember": "res/f/od.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-090.webp",
+      "bytes": 1798,
+      "sha256": "048238c13c60917abbfff521ae010ab5dd5eaf1cdec0ee5637aca8e646fd886c"
+    },
+    {
+      "name": "哼哼哼",
+      "resourceId": "0x7f0806d1",
+      "sourceMember": "res/f/oe.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-091.webp",
+      "bytes": 1712,
+      "sha256": "845d2f8d9d9d2af1cf67de6456fbc92cc91c217b92490e279d42a19c8892ac2f"
+    },
+    {
+      "name": "吐舌头",
+      "resourceId": "0x7f0806d2",
+      "sourceMember": "res/f/of.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-092.webp",
+      "bytes": 1794,
+      "sha256": "ad1fb1a7ca6f69554d062879b15b25778f1b2228630663c2428cec251e35cbd8"
+    },
+    {
+      "name": "哇啊啊",
+      "resourceId": "0x7f0806d3",
+      "sourceMember": "res/f/og.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-093.webp",
+      "bytes": 1788,
+      "sha256": "d475340b698d8d91b98d9de12c2bc63f32ba0d345dff246126e296460b18f54f"
+    },
+    {
+      "name": "猥琐笑",
+      "resourceId": "0x7f0806d4",
+      "sourceMember": "res/f/oh.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-094.webp",
+      "bytes": 1954,
+      "sha256": "289bccf942da47bb95898dbe67db51cc02815414ddf0e6232582d4ccf80ab075"
+    },
+    {
+      "name": "呦呦呦",
+      "resourceId": "0x7f0806d5",
+      "sourceMember": "res/f/oi.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-095.webp",
+      "bytes": 1830,
+      "sha256": "970157b746998247300effd6a122967ecb677e72cc8eebb04793af6d8aa90bc2"
+    },
+    {
+      "name": "眨眼",
+      "resourceId": "0x7f0806d6",
+      "sourceMember": "res/f/oj.webp",
+      "asset": "assets/images/kugou-chat-emoji/face-096.webp",
+      "bytes": 1790,
+      "sha256": "e9a1e71d1708481f178df995952aacc39ba52b99ad3d40aba124915949020f5c"
+    }
+  ]
+}

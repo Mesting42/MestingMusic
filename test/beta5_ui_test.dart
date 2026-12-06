@@ -55,6 +55,9 @@ import 'package:mesting_music/features/music_platform/data/platform_search_repos
 import 'package:mesting_music/shared/widgets/music_notice.dart';
 import 'package:mesting_music/shared/widgets/track_artwork.dart';
 import 'package:mesting_music/features/experience/presentation/listening_replay_page.dart';
+import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart'
+    show EditorialCover;
+import 'package:mesting_music/shared/widgets/artwork_image.dart';
 import 'package:mesting_music/features/player/presentation/music_shell.dart';
 import 'package:mesting_music/features/player/player_visual_style.dart';
 import 'package:mesting_music/features/player/presentation/now_playing_page.dart';
@@ -323,6 +326,11 @@ void main() {
         paths.add(request.url.path);
         final Object data = switch (request.url.path) {
           '/user/detail' => {'nickname': '音乐旅行者'},
+          '/import/playlist' => {
+            'id': 42,
+            if (request.url.queryParameters['operation'] == 'query_task_status')
+              'status': 3,
+          },
           '/audio' =>
             (!qualityUnknown &&
                     (metadataReady ||
@@ -720,17 +728,14 @@ void main() {
   }
 
   Future<void> openQuality(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.tap(find.text('音质选择'));
+    await tester.tap(find.byKey(const ValueKey('player-actual-quality-badge')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 400));
   }
 
   testWidgets(
-    'repair271 NetEase player source contrast and effects menu',
+    'NetEase player keeps audio origin out of the stage and quality out of the menu',
     (tester) async {
       viewport(tester);
       await prepare(netease: true);
@@ -757,13 +762,13 @@ void main() {
       ]) {
         await container.read(playerVisualStyleProvider.notifier).select(style);
         await pump(tester, const BetaNowPlayingPage());
-        final source = tester.widget<Text>(
-          find.byKey(const ValueKey('netease-actual-audio-source')),
-        );
-        expect(source.style!.color!.a, greaterThan(.8));
         expect(
-          source.style!.color!.computeLuminance(),
-          style == PlayerVisualStyle.milkTea ? lessThan(.08) : greaterThan(.8),
+          find.byKey(const ValueKey('netease-actual-audio-source')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('player-actual-quality-badge')),
+          findsOneWidget,
         );
         await captureScreenshot(tester, 'repair271-player-${style.name}');
         await tester.tap(find.byTooltip('更多操作'));
@@ -773,6 +778,7 @@ void main() {
         }
         await captureScreenshot(tester, 'repair271-effects-menu-${style.name}');
         expect(find.text('播放来源'), findsNothing);
+        expect(find.text('音质选择'), findsNothing);
         expect(find.text('选择音乐来源'), findsOneWidget);
         expect(find.text('音效').hitTestable(), findsOneWidget);
         await tester.tap(find.text('音效').hitTestable());
@@ -790,12 +796,86 @@ void main() {
           'repair271-effects-destination-${style.name}',
         );
         expect(find.text('网易云音效'), findsOneWidget);
-        expect(find.text('酷狗音效 · 本机副本'), findsOneWidget);
         Navigator.of(tester.element(find.text('网易云音效'))).pop();
         for (var i = 0; i < 24; i++) {
           await tester.pump(const Duration(milliseconds: 32));
         }
       }
+      await disposeFixture(tester);
+    },
+    skip: !DistributionChannel.isBeta,
+  );
+
+  testWidgets(
+    'Kugou library owns collection sections and imports a link through one task',
+    (tester) async {
+      viewport(tester, const Size(390, 873));
+      await prepare();
+      await pump(tester, const MusicLibraryPage());
+      expect(find.text('我喜欢的音乐'), findsOneWidget);
+      expect(find.text('我的歌单'), findsWidgets);
+      expect(find.text('已下载'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('导入歌单'),
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('酷狗听歌统计'), findsOneWidget);
+      await tester.tap(find.text('导入歌单'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'https://example.com/playlist/1',
+      );
+      await tester.tap(find.text('导入到酷狗'));
+      await tester.pumpAndSettle();
+      expect(find.text('查询进度'), findsOneWidget);
+      await tester.tap(find.text('查询进度'));
+      await tester.pumpAndSettle();
+      expect(find.text('导入完成，可以回到音乐库查看'), findsOneWidget);
+      expect(paths.where((path) => path == '/import/playlist'), hasLength(2));
+      expect(tester.takeException(), isNull);
+      await disposeFixture(tester);
+    },
+    skip: !DistributionChannel.isBeta,
+  );
+
+  testWidgets(
+    'artwork shares its geometry and transport stays fixed across queue and lyrics',
+    (tester) async {
+      viewport(tester, const Size(390, 873));
+      await prepare(netease: true);
+      await container
+          .read(playerVisualStyleProvider.notifier)
+          .select(PlayerVisualStyle.cover);
+      await pump(tester, const BetaNowPlayingPage());
+      final artwork = find.byKey(const ValueKey('player-shared-artwork'));
+      final controls = find.byKey(const ValueKey('apple-player-controls'));
+      final cover = tester.getRect(artwork);
+      final transport = tester.getRect(controls);
+      expect(cover.width, greaterThan(160));
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      final during = tester.getRect(artwork);
+      expect(during.width, inExclusiveRange(48, cover.width));
+      expect(during.top, lessThan(cover.top));
+      expect(tester.getRect(controls), transport);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(find.byKey(const ValueKey('player-queue-panel')), findsOneWidget);
+      expect(tester.getSize(artwork), const Size.square(48));
+      await tester.tap(find.byTooltip('显示或隐藏歌词'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 520));
+      expect(find.byKey(const ValueKey('player-queue-panel')), findsNothing);
+      expect(tester.getSize(artwork), const Size.square(48));
+      expect(tester.getRect(controls), transport);
+      await tester.tap(find.byTooltip('显示或隐藏歌词'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 620));
+      expect(tester.getRect(artwork), cover);
+      expect(tester.getRect(controls), transport);
+      expect(tester.takeException(), isNull);
       await disposeFixture(tester);
     },
     skip: !DistributionChannel.isBeta,
@@ -1884,7 +1964,7 @@ void main() {
   );
 
   testWidgets(
-    'beta15 replay excludes future months in the current year',
+    'replay excludes future months and decodes artist covers on one axis',
     (tester) async {
       viewport(tester);
       await prepare();
@@ -1893,6 +1973,16 @@ void main() {
         find.byType(BetaSelectionChip),
       );
       expect(months.length, DateTime.now().month + 1);
+      final artistCover = find.descendant(
+        of: find.byType(EditorialCover),
+        matching: find.byType(ArtworkImage),
+      );
+      final artwork = tester.widget<ArtworkImage>(artistCover);
+      expect(artwork.uri, _track.coverAsset);
+      expect(Size(artwork.width!, artwork.height!), const Size(238, 294));
+      expect(artwork.decodeWidth, 294);
+      expect(artwork.decodeHeight, isNull);
+      expect(artwork.fit, BoxFit.cover);
       await disposeFixture(tester);
     },
     skip: !DistributionChannel.isBeta,

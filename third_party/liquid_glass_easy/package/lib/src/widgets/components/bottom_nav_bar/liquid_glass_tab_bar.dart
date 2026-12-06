@@ -301,6 +301,7 @@ class LiquidGlassTabBar extends StatelessWidget {
     bool? useImpellerBackdrop,
     bool batch = false,
     LiquidGlassBatchMode? batchMode,
+    bool capsuleShaderBlur = false,
     int? foregroundBatchId,
     bool realTimeCapture = true,
     bool outerNeedsRealtime = false,
@@ -321,6 +322,7 @@ class LiquidGlassTabBar extends StatelessWidget {
       useImpellerBackdrop: useImpellerBackdrop,
       batch: batch,
       batchMode: batchMode,
+      capsuleShaderBlur: capsuleShaderBlur,
       foregroundBatchId: foregroundBatchId,
       realTimeCapture: realTimeCapture,
       outerNeedsRealtime: outerNeedsRealtime,
@@ -346,6 +348,7 @@ class LiquidGlassTabBar extends StatelessWidget {
     bool? useImpellerBackdrop,
     bool batch = false,
     LiquidGlassBatchMode? batchMode,
+    bool capsuleShaderBlur = false,
     int? foregroundBatchId,
     bool realTimeCapture = true,
     bool outerNeedsRealtime = false,
@@ -396,6 +399,7 @@ class LiquidGlassTabBar extends StatelessWidget {
         barLiteGlass: barStyle.liteGlass,
         barSwell: swell,
         capsuleJoinsBatch: joinBatch,
+        capsuleShaderBlur: capsuleShaderBlur,
         // The bar capsule's contact shadow rides its style's appearance —
         // the same place every lens carries one.
         barShadow: barStyle.appearance.shadow,

@@ -1,3 +1,4 @@
+import '../../../shared/widgets/music_refresh_indicator.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/music_glass_segments.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
@@ -187,7 +188,8 @@ class _KugouMedalGalleryState extends _OwnerState<KugouMedalGalleryPage> {
       refresh: _loading ? null : _refresh,
       child: !valid
           ? const Center(child: Text('账号已变化，请返回后重新打开'))
-          : RefreshIndicator(
+          : MusicRefreshIndicator(
+              windowsOnly: true,
               onRefresh: _refresh,
               child: CustomScrollView(
                 slivers: [

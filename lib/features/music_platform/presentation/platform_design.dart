@@ -1,5 +1,7 @@
+import '../../../app/windows/desktop_page_frame.dart';
 import '../../../shared/widgets/apple_settings.dart';
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/song_list_tools.dart';
 import '../../../shared/widgets/artwork_reveal_boundary.dart';
@@ -47,8 +49,10 @@ class PlatformStyle extends StatelessWidget {
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18),
             borderSide: BorderSide(
-              color: theme.colorScheme.primary,
-              width: 1.5,
+              color: isWindowsDesktop
+                  ? tokens.borderStrong
+                  : theme.colorScheme.primary,
+              width: isWindowsDesktop ? 1 : 1.5,
             ),
           ),
         ),
@@ -140,9 +144,12 @@ class PlatformPageFrame extends StatelessWidget {
     this.centerTitle = false,
     this.titleWeight = MusicTypography.titleWeight,
     this.titleFontSize = MusicTypography.bodySize,
+    this.backgroundColor,
     this.musicChrome = true,
     this.headerInScroll = false,
+    this.childOwnsSongList = false,
     this.settingsPage = false,
+    this.desktopMaxWidth = 1280,
     super.key,
   });
   final String title;
@@ -152,6 +159,7 @@ class PlatformPageFrame extends StatelessWidget {
   final Key? pageKey;
   final bool centerTitle;
   final bool settingsPage;
+  final double desktopMaxWidth;
 
   /// Composer pages already own a bottom glass input surface. Music navigation
   /// must never be stacked over their send/reply controls.
@@ -160,11 +168,31 @@ class PlatformPageFrame extends StatelessWidget {
   /// Collection mastheads own their navigation and scroll with the artwork.
   /// All other secondary pages retain the established fixed glass header.
   final bool headerInScroll;
+  final bool childOwnsSongList;
   final FontWeight titleWeight;
   final double titleFontSize;
+  final Color? backgroundColor;
   @override
-  Widget build(BuildContext context) =>
-      settingsPage && DistributionChannel.isBeta
+  Widget build(BuildContext context) => isWindowsDesktop && !settingsPage
+      ? PlatformStyle(
+          artworkReadiness: false,
+          child: DesktopPageFrame(
+            title: title,
+            subtitle: subtitle,
+            actions: actions,
+            backgroundColor: backgroundColor,
+            showHeader: !headerInScroll,
+            pageKey: pageKey,
+            maxWidth: desktopMaxWidth,
+            child: childOwnsSongList
+                ? ArtworkRevealBoundary(child: child)
+                : SongListTools(
+                    listId: 'platform-frame:$title:${pageKey ?? ''}',
+                    child: ArtworkRevealBoundary(child: child),
+                  ),
+          ),
+        )
+      : settingsPage && DistributionChannel.isBeta
       ? AppleSettingsPage(
           title: title,
           subtitle: subtitle,
@@ -187,7 +215,8 @@ class PlatformPageFrame extends StatelessWidget {
               child: BetaEdgeBack(
                 child: Scaffold(
                   key: pageKey,
-                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  backgroundColor:
+                      backgroundColor ?? Theme.of(context).colorScheme.surface,
                   body: SafeArea(
                     top: !headerInScroll,
                     child: Column(
@@ -283,10 +312,16 @@ class PlatformPageFrame extends StatelessWidget {
                         Expanded(
                           child: ColoredBox(
                             color: Theme.of(context).colorScheme.surface,
-                            child: SongListTools(
-                              listId: 'platform-frame:$title:${pageKey ?? ''}',
-                              child: ArtworkRevealBoundary(child: child),
-                            ),
+                            // Paged collection details supply a stable list ID
+                            // and their own overlay. Never show the legacy
+                            // frame bookmark over a second collection.
+                            child: childOwnsSongList
+                                ? ArtworkRevealBoundary(child: child)
+                                : SongListTools(
+                                    listId:
+                                        'platform-frame:$title:${pageKey ?? ''}',
+                                    child: ArtworkRevealBoundary(child: child),
+                                  ),
                           ),
                         ),
                       ],

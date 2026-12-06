@@ -55,90 +55,100 @@ class EasyTabBar extends StatelessWidget {
                               tabs[index].icon ??
                               const SizedBox.shrink()))));
         }
-        EasyGlassMaterial.configureEngine(context);
-        final performance = GlassRendererScope.performanceOf(context);
-        final reduced = MediaQuery.disableAnimationsOf(context);
-        final lite = performance || MediaQuery.highContrastOf(context);
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        final bar = easy.LiquidGlassTabBar(
-          width: box.maxWidth,
-          height: height,
-          margin: EdgeInsets.zero,
-          alignment: Alignment.bottomCenter,
-          selectedIndex: index,
-          onChanged: onChanged,
-          items: [
-            for (final tab in tabs)
-              easy.LiquidGlassTabBarItem(
-                label: tab.label,
-                iconBuilder: (_, glyph) => IconTheme(
-                  data: IconThemeData(color: glyph.color, size: glyph.size),
-                  child: glyph.selected
-                      ? tab.activeIcon ?? tab.icon ?? const SizedBox.shrink()
-                      : tab.icon ?? const SizedBox.shrink(),
-                ),
-              )
-          ],
-          itemStyle: easy.LiquidGlassTabItemStyle(
-            selectedColor: selectedColor,
-            unselectedColor: unselectedColor,
-            iconSize: iconSize,
-            underGlassIconSize: iconSize + 2,
-            labelFontSize: labelSize,
-            underGlassLabelFontSize: labelSize,
-            iconLabelGap: 0,
-          ),
-          style:
-              EasyGlassMaterial.style(settings, shadow: !performance).copyWith(
-            liteGlass: lite,
-            blur: lite ? 0 : 2,
-            color: dark ? const Color(0xC41C1C1E) : const Color(0xB3F7F7FA),
-          ),
-          swell: performance || reduced
-              ? null
-              : const easy.LiquidGlassTabBarSwell(),
-          pillStyle: easy.LiquidGlassTabPillStyle(
-            mode: reduced
-                ? easy.LiquidGlassPillMode.none
-                : easy.LiquidGlassPillMode.both,
-            animated: !reduced,
-            // The Lite pill is translucent and above the glyph row, never an
-            // opaque gray patch. Its magnifier must also avoid a backdrop read.
-            glassStyle: const easy.LiquidGlassStyle().copyWith(
-                liteGlass: lite, blur: 0, color: const Color(0x18FFFFFF)),
-            magnifierPill:
-                easy.LiquidGlassTabMagnifierPillStyle(enabled: !lite),
-            behavior: performance
-                ? const easy.LiquidGlassTabPillBehavior(
-                    travelDuration: .18,
-                    travelBounce: 0,
-                    liftDuration: .12,
-                    liftBounce: 0,
-                    dragDuration: .12,
-                    dragBounce: 0,
-                    glassFadeDuration: .14,
-                    landingWobbleStrength: 0,
-                  )
-                : const easy.LiquidGlassTabPillBehavior(),
-          ),
-        );
-        final content = reduced
-            ? bar
-            : bar.buildGlassPillBar(
-                body: const SizedBox.expand(), bottomInset: 0, pixelRatio: .7,
-                useImpellerBackdrop: ui.ImageFilter.isShaderFilterSupported,
-                // Native Impeller reads the live scene. Lite reads nothing. Do not
-                // start a per-frame full-page capture to emulate the Android effect.
-                realTimeCapture: false,
-              );
-        return easy.LiquidGlassBatch.exclude(
-          child: LiquidGlassBlenderScope.exclude(
-            child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                removeBottom: true,
-                child: content),
-          ),
+        return GlassMotionMaterial(
+          builder: (context, quality, _) => _buildBar(context, box, quality),
         );
       });
+
+  Widget _buildBar(BuildContext context, BoxConstraints box, double quality) {
+    EasyGlassMaterial.configureEngine(context);
+    final performance = GlassRendererScope.performanceOf(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final lite =
+        performance || quality == 0 || MediaQuery.highContrastOf(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bar = easy.LiquidGlassTabBar(
+      width: box.maxWidth,
+      height: height,
+      margin: EdgeInsets.zero,
+      alignment: Alignment.bottomCenter,
+      selectedIndex: index,
+      onChanged: onChanged,
+      items: [
+        for (final tab in tabs)
+          easy.LiquidGlassTabBarItem(
+            label: tab.label,
+            iconBuilder: (_, glyph) => IconTheme(
+              data: IconThemeData(color: glyph.color, size: glyph.size),
+              child: glyph.selected
+                  ? tab.activeIcon ?? tab.icon ?? const SizedBox.shrink()
+                  : tab.icon ?? const SizedBox.shrink(),
+            ),
+          )
+      ],
+      itemStyle: easy.LiquidGlassTabItemStyle(
+        selectedColor: selectedColor,
+        unselectedColor: unselectedColor,
+        iconSize: iconSize,
+        underGlassIconSize: iconSize + 2,
+        labelFontSize: labelSize,
+        underGlassLabelFontSize: labelSize,
+        iconLabelGap: 0,
+      ),
+      style: EasyGlassMaterial.style(settings, quality: quality, shadow: !lite)
+          .copyWith(
+        liteGlass: lite,
+        blur: lite ? 0 : 2 * quality,
+        color: GlassMotionMaterial.tint(
+          dark ? const Color(0xC41C1C1E) : const Color(0xB3F7F7FA),
+          quality,
+        ),
+      ),
+      swell:
+          performance || reduced ? null : const easy.LiquidGlassTabBarSwell(),
+      pillStyle: easy.LiquidGlassTabPillStyle(
+        mode: reduced
+            ? easy.LiquidGlassPillMode.none
+            : easy.LiquidGlassPillMode.both,
+        animated: !reduced,
+        // The Lite pill is translucent and above the glyph row, never an
+        // opaque gray patch. Its magnifier must also avoid a backdrop read.
+        glassStyle: const easy.LiquidGlassStyle()
+            .copyWith(liteGlass: lite, blur: 0, color: const Color(0x18FFFFFF)),
+        magnifierPill: easy.LiquidGlassTabMagnifierPillStyle(
+            enabled: !lite && quality >= .85),
+        behavior: performance
+            ? const easy.LiquidGlassTabPillBehavior(
+                travelDuration: .18,
+                travelBounce: 0,
+                liftDuration: .12,
+                liftBounce: 0,
+                dragDuration: .12,
+                dragBounce: 0,
+                glassFadeDuration: .14,
+                landingWobbleStrength: 0,
+              )
+            : const easy.LiquidGlassTabPillBehavior(),
+      ),
+    );
+    final content = reduced
+        ? bar
+        : bar.buildGlassPillBar(
+            body: const SizedBox.expand(), bottomInset: 0, pixelRatio: .7,
+            useImpellerBackdrop: ui.ImageFilter.isShaderFilterSupported,
+            capsuleShaderBlur: true,
+            // Native Impeller reads the live scene. Lite reads nothing. Do not
+            // start a per-frame full-page capture to emulate the Android effect.
+            realTimeCapture: false,
+          );
+    return easy.LiquidGlassBatch.exclude(
+      child: LiquidGlassBlenderScope.exclude(
+        child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            removeBottom: true,
+            child: content),
+      ),
+    );
+  }
 }

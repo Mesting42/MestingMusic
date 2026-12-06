@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,10 @@ mixin QishuiOwnedPage<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   Widget changedAccount() => Scaffold(
-    appBar: AppBar(title: const Text('账号已变化')),
+    appBar: AppBar(
+      leading: const Center(child: BetaGlassBackButton()),
+      title: const Text('账号已变化'),
+    ),
     body: const Center(
       child: Padding(
         padding: EdgeInsets.all(24),

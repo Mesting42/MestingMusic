@@ -41,13 +41,11 @@ if ($normalizedNotes.Count -eq 0) {
 Push-Location -LiteralPath $appRoot
 try {
     if (-not $SkipBuild) {
-        # Public Android releases target physical ARM phones only. Keep both
-        # current 64-bit devices and the 32-bit ARM compatibility fallback,
-        # while excluding emulator-focused x86_64 native libraries.
+        # Match the architecture of the local formal release entry point.
         & flutter build apk `
             --release `
             --flavor 'stable' `
-            --target-platform 'android-arm,android-arm64'
+            --target-platform 'android-arm64'
         if ($LASTEXITCODE -ne 0) {
             throw 'Release APK build failed.'
         }
@@ -60,6 +58,9 @@ try {
     if (-not (Test-Path -LiteralPath $apkPath -PathType Leaf)) {
         throw "Release APK was not found: $apkPath"
     }
+
+    . (Join-Path $PSScriptRoot 'android_release_payload.ps1')
+    Assert-AndroidReleasePayload -Apk $apkPath
 
     $apk = Get-Item -LiteralPath $apkPath
     $sha256 = (

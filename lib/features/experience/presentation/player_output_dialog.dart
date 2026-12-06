@@ -144,11 +144,7 @@ class _PlayerOutputDialogState extends ConsumerState<PlayerOutputDialog> {
                         Row(
                           children: [
                             AppleAudioGlyph(
-                              output.local
-                                  ? AppleAudioGlyphKind.phone
-                                  : output.headphones
-                                  ? AppleAudioGlyphKind.earphones
-                                  : AppleAudioGlyphKind.speakerLoud,
+                              appleGlyphForOutput(output.deviceKind),
                               size: 40,
                               color: blue,
                             ),

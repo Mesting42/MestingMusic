@@ -1,3 +1,4 @@
+import 'collection_track_search.dart';
 import '../../features/music_platform/qishui/qishui_providers.dart';
 import '../../features/music_platform/qishui/qishui_pages.dart';
 import 'beta_page_motion.dart';
@@ -7,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../core/audio/playback_providers.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../features/search/search_providers.dart';
 import '../../features/experience/presentation/beta_bottom_bar.dart';
 import '../../features/experience/presentation/floating_playback_pill.dart';
@@ -17,6 +19,7 @@ import 'beta_glass_action.dart';
 import 'beta_content_insets.dart';
 import 'beta_tab_navigation.dart';
 import 'keyboard_visibility_builder.dart';
+import 'desktop_back_shortcuts.dart';
 
 /// Root-Navigator music pages have no persistent shell ancestor. Compose the
 /// very same glass navigation and playback accessory over their painted content,
@@ -42,12 +45,17 @@ class BetaSecondaryMusicLayout extends ConsumerStatefulWidget {
     Widget child, {
     bool enabled = true,
     int selectedIndex = 1,
-  }) =>
-      enabled &&
-          DistributionChannel.isBeta &&
-          BetaBottomSearchScope.maybeOf(context) == null
-      ? BetaSecondaryMusicLayout(selectedIndex: selectedIndex, child: child)
-      : child;
+  }) {
+    if (isWindowsDesktop) {
+      void back() => Navigator.of(context).maybePop();
+      return DesktopBackShortcuts(onBack: back, onEscape: back, child: child);
+    }
+    return enabled &&
+            DistributionChannel.isBeta &&
+            BetaBottomSearchScope.maybeOf(context) == null
+        ? BetaSecondaryMusicLayout(selectedIndex: selectedIndex, child: child)
+        : child;
+  }
 
   @override
   ConsumerState<BetaSecondaryMusicLayout> createState() =>
@@ -192,6 +200,7 @@ class _SecondaryLayoutState extends ConsumerState<BetaSecondaryMusicLayout> {
                           onTabSelected: (index) =>
                               _navigate(betaMusicRoutes[index]),
                           searchConfig: GlassSearchBarConfig(
+                            searchIcon: const Icon(musicSearchIcon),
                             controller: search.text,
                             focusNode: search.focus,
                             hintText: search.hintText,
@@ -203,7 +212,10 @@ class _SecondaryLayoutState extends ConsumerState<BetaSecondaryMusicLayout> {
                             cursorColor: betaEditingBlue(context),
                             onSearchToggle: (active) {
                               search.setActive(active);
-                              if (!active) search.clearResults();
+                              if (!active) {
+                                search.clearResults();
+                                search.onClosed?.call();
+                              }
                             },
                             onChanged: search.changed,
                             onSubmitted: search.submit,

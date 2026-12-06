@@ -18,5 +18,5 @@ if ($musicReleaseNotes.version -ne $VersionName -or $musicReleaseNotes.versionCo
 # as com.mesting.music by explicit user choice. It cannot replace .beta or
 # automatically migrate that application's private data.
 & (Join-Path $PSScriptRoot 'build_android_md3_beta_apk.ps1') `
-    -VersionName $VersionName -VersionCode $VersionCode -Mode release `
+    -VersionName $VersionName -VersionCode $VersionCode -Mode release -TargetPlatform 'android-arm64' `
     -FlutterSdkRoot $FlutterSdkRoot -TogetherSyncDiagnostics:$TogetherSyncDiagnostics

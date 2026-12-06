@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../shared/widgets/beta_music_chrome_scope.dart';
 import '../../shared/widgets/beta_root_tab_viewport.dart';
+import '../platform/windows_desktop.dart';
 import 'playback_providers.dart';
 
 /// PCM loudness and frequency bands for the audio sink's current position.
@@ -205,9 +206,7 @@ class _MusicRhythmSurfaceState extends ConsumerState<MusicRhythmSurface>
   @override
   void initState() {
     super.initState();
-    _foreground =
-        WidgetsBinding.instance.lifecycleState == null ||
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _foreground = appWindowCanAnimate(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -255,7 +254,7 @@ class _MusicRhythmSurfaceState extends ConsumerState<MusicRhythmSurface>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    _foreground = appWindowCanAnimate(state);
     _sync();
   }
 

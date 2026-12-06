@@ -200,6 +200,18 @@ class _ListeningReplayPageState extends ConsumerState<ListeningReplayPage> {
                               in replay.artists.take(10).indexed)
                             EditorialCover(
                               cover: artist.cover,
+                              coverBuilder: (width, height) => ArtworkImage(
+                                uri: artist.cover,
+                                retryOnNetworkError: true,
+                                persistentNetworkCacheKey:
+                                    'editorial-cover:${artist.cover}',
+                                width: width,
+                                height: height,
+                                // Decode on one axis so the image keeps its
+                                // proportions before filling the tall card.
+                                decodeWidth: height,
+                                fit: BoxFit.cover,
+                              ),
                               title: artist.name,
                               rank: index + 1,
                               subtitle:

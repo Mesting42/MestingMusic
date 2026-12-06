@@ -1,3 +1,4 @@
+import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,8 @@ class SelectionHandler implements MestingAudioHandler {
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async {
     if (togetherGuard?.call() == false) return;

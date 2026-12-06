@@ -1,12 +1,17 @@
+import '../../../shared/widgets/beta_popup_menu_button.dart';
+import '../../../shared/widgets/music_refresh_indicator.dart';
+import '../../../app/windows/desktop_profile_layout.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../experience/presentation/music_library_page.dart';
 import '../../themes/theme_pack/bikini_heading.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import 'qishui_lyrics_page.dart';
 import 'qishui_lyrics_back_scope.dart';
 import '../../themes/music_typography.dart';
-import '../../../shared/widgets/music_feature_page.dart';
 import 'dart:async';
-import 'qishui_page_scope.dart';
 import 'qishui_playlist_grid.dart';
+import 'qishui_desktop_playlist_rail.dart';
+import 'qishui_desktop_sections.dart';
 import '../../auth/beta_account_choice.dart';
 import 'qishui_login_page.dart';
 import 'qishui_now_playing.dart';
@@ -17,14 +22,12 @@ import 'qishui_mine_downloads.dart';
 import 'qishui_account_page.dart';
 import 'qishui_playlist_page.dart';
 import 'qishui_playlist_dialogs.dart';
-import '../presentation/platform_feedback.dart';
 import '../presentation/platform_display_snapshots.dart';
 import '../presentation/platform_home_visit.dart';
 import 'qishui_effects_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/audio/playback_providers.dart';
 import '../../../core/cache/browse_response_cache.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -33,15 +36,19 @@ import '../../../shared/widgets/beta_page_motion.dart';
 import '../../../shared/widgets/beta_entrance_readiness.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../../shared/widgets/music_activity_indicator.dart';
-import '../../../shared/widgets/track_artwork.dart';
+import '../../../shared/widgets/music_skeleton.dart';
 import '../music_platform_providers.dart';
 import '../presentation/platform_login_options_page.dart';
-import '../presentation/song_actions_sheet.dart';
 import 'qishui_models.dart';
 import 'qishui_providers.dart';
+import '../guest_platform.dart';
+import '../guest_catalogue.dart';
+import '../domain/platform_session.dart';
+import '../presentation/guest_music_pages.dart';
 import 'qishui_repository.dart';
 import 'qishui_history_providers.dart';
 import 'qishui_browse_providers.dart';
+import 'qishui_discovery_sections.dart';
 import 'qishui_welfare_page.dart';
 import 'qishui_search_page.dart';
 import 'qishui_social_models.dart';
@@ -49,37 +56,79 @@ import 'qishui_social_providers.dart';
 import 'qishui_social_pages.dart';
 import 'qishui_listening_providers.dart';
 import 'qishui_listening_page.dart';
+import 'qishui_track_widgets.dart';
 
 // Keep historical imports source-compatible after separating catalog pages.
 export 'qishui_search_page.dart';
+export 'qishui_track_widgets.dart';
 
 enum QishuiRoot { discover, music, mine }
 
 /// Keep the existing four retained Navigator branches (and their historical
-/// indices) stable. Soda maps only three visible destinations onto 0/1/3;
-/// an old library-root link remains a safe alias of its own Mine page.
-class QishuiRootSwitch extends ConsumerWidget {
-  const QishuiRootSwitch({required this.root, required this.child, super.key});
+/// indices) stable. Soda maps its mobile destinations onto 0/1/3. The Windows library
+/// keeps its own existing route and account boundary.
+class QishuiRootSwitch extends ConsumerStatefulWidget {
+  const QishuiRootSwitch({
+    required this.root,
+    required this.child,
+    this.library = false,
+    super.key,
+  });
   final QishuiRoot root;
   final Widget child;
+  final bool library;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QishuiRootSwitch> createState() => _QishuiRootSwitchState();
+}
+
+class _QishuiRootSwitchState extends ConsumerState<QishuiRootSwitch> {
+  (PlatformDisplayOwner, int, QishuiRoot, MusicPlatform?)? _mountedVisit;
+
+  @override
+  Widget build(BuildContext context) {
+    final root = widget.root;
     // The real, opaque selector remains above this root until preparation and
     // the destination's first frame finish. Do not mount the next catalog once
     // for credential publication and a second time for its final visit key.
+    Widget covered() =>
+        ColoredBox(color: Theme.of(context).colorScheme.surface);
     if (ref.watch(platformPresentationSwitchProvider)) {
-      return ColoredBox(color: Theme.of(context).colorScheme.surface);
+      _mountedVisit = null;
+      return covered();
     }
     final account = ref.watch(platformAccountProvider);
     final visit = ref.watch(platformHomeVisitProvider);
+    final guest = ref.watch(activeGuestPlatformProvider);
+    final identity = (platformDisplayOwner(account.value), visit, root, guest);
+    if (_mountedVisit != identity && !BetaTabVisibility.selectedOf(context)) {
+      // Navigation retains the branch, but its next owner's page has never
+      // been visited. Mounting all previously visited roots here competes
+      // with the destination's first visible frame and starts hidden reads.
+      return covered();
+    }
+    _mountedVisit = identity;
     Widget surface(Widget child) => PlatformRootSurface(
-      key: ValueKey((platformDisplayOwner(account.value), visit, root)),
+      key: ValueKey(identity),
       home: root == QishuiRoot.discover,
       child: child,
     );
-    if (ref.watch(usesQishuiProvider)) return surface(QishuiRootPage(root));
+    if (guest != null) {
+      return surface(
+        guest == MusicPlatform.qishui && root != QishuiRoot.mine
+            ? QishuiRootPage(root, guest: true)
+            : widget.child,
+      );
+    }
+    if (ref.watch(usesQishuiProvider)) {
+      return surface(
+        isWindowsDesktop && widget.library
+            ? widget.child
+            : QishuiRootPage(root),
+      );
+    }
     if (ref.watch(betaAccountChoiceProvider) != BetaAccountChoice.qishui) {
-      return surface(child);
+      return surface(widget.child);
     }
     // A pending/broken Soda restore must not mount legacy providers, flash
     // another platform's catalog or silently create a guest Kugou transport.
@@ -105,9 +154,12 @@ class QishuiRootSwitch extends ConsumerWidget {
                     ),
                   const SizedBox(height: 12),
                   BetaGlassButton(
-                    onPressed: () => Navigator.of(
-                      context,
-                    ).push(betaContentRoute<bool>(const QishuiLoginPage())),
+                    onPressed: () => Navigator.of(context).push(
+                      betaContentRoute<bool>(
+                        const QishuiLoginPage(),
+                        desktopFullBleed: true,
+                      ),
+                    ),
                     child: const Text('汽水音乐扫码登录'),
                   ),
                   const SizedBox(height: 12),
@@ -128,13 +180,15 @@ class QishuiRootSwitch extends ConsumerWidget {
 /// Each owner/credential gets a fresh page state. Pages never mount the old
 /// two-platform providers or retain a previous user's recommendations.
 class QishuiRootPage extends ConsumerWidget {
-  const QishuiRootPage(this.root, {super.key});
+  const QishuiRootPage(this.root, {this.guest = false, super.key});
   final QishuiRoot root;
+  final bool guest;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(platformAccountProvider).value;
     return _QishuiContent(
       root: root,
+      guest: guest,
       key: ValueKey(
         'qishui:${account?.ownerId}:${account?.token}:${root.name}',
       ),
@@ -143,19 +197,26 @@ class QishuiRootPage extends ConsumerWidget {
 }
 
 class _QishuiContent extends ConsumerStatefulWidget {
-  const _QishuiContent({required this.root, super.key});
+  const _QishuiContent({required this.root, required this.guest, super.key});
   final QishuiRoot root;
+  final bool guest;
   @override
   ConsumerState<_QishuiContent> createState() => _QishuiContentState();
 }
 
 class _QishuiContentState extends ConsumerState<_QishuiContent> {
   final _abort = Completer<void>();
-  late final QishuiRepository _music = ref.read(qishuiRepositoryProvider);
+  late final QishuiRepository _music = ref.read(
+    widget.guest ? guestQishuiRepositoryProvider : qishuiRepositoryProvider,
+  );
+  FutureProvider<Object> get _browseProvider => widget.guest
+      ? guestQishuiBrowseProvider(_browsePage)
+      : qishuiBrowseProvider(_browsePage);
   late Future<Object> _content = _load();
   Object? _lastContent;
   late final _displayOwner = platformDisplayOwner(
     ref.read(platformAccountProvider).value,
+    guest: widget.guest ? MusicPlatform.qishui : null,
   );
   late final _snapshots = ref.read(platformDisplaySnapshotsProvider);
   Object? _homeCandidate;
@@ -233,7 +294,7 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
   Future<Object> _load() =>
       _mineTab == QishuiMineTab.downloads && widget.root == QishuiRoot.mine
       ? Future.value(_mineLists)
-      : ref.read(qishuiBrowseProvider(_browsePage).future);
+      : ref.read(_browseProvider.future);
   @override
   void dispose() {
     _homeGeneration++;
@@ -244,9 +305,13 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
   Future<void> _refresh() async {
     final scope = _music.api.browseScope;
     if (scope != null) _music.api.browseCache.revalidateScope(scope);
-    ref.invalidate(qishuiBrowseProvider(_browsePage));
+    ref.invalidate(_browseProvider);
+    if (isWindowsDesktop && widget.root == QishuiRoot.discover) {
+      refreshQishuiDiscoverySections(ref, widget.guest);
+    }
     if (widget.root == QishuiRoot.mine) {
       ref.invalidate(qishuiBrowseProvider('profile'));
+      if (isWindowsDesktop) ref.invalidate(qishuiBrowseProvider('history'));
       ref.invalidate(qishuiSocialStatsProvider);
       ref.invalidate(qishuiOfficialListeningProvider);
     }
@@ -266,6 +331,9 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
 
   Widget _dataSliver(Object value) {
     if (value is List<Track>) {
+      if (isWindowsDesktop && widget.root == QishuiRoot.music) {
+        return SliverToBoxAdapter(child: _desktopMusicRecommendations(value));
+      }
       if (value.isEmpty) {
         return const SliverToBoxAdapter(
           child: Padding(
@@ -283,6 +351,9 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
     final lists = value as List<QishuiPlaylist>;
     if (widget.root == QishuiRoot.mine) {
       _mineLists = lists;
+      if (isWindowsDesktop && lists.isNotEmpty) {
+        return QishuiPlaylistGrid(lists: lists, open: _openPlaylist);
+      }
       return QishuiMinePlaylistList(playlists: lists, open: _openPlaylist);
     }
     if (lists.isEmpty) {
@@ -293,17 +364,42 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
         ),
       );
     }
+    if (isWindowsDesktop && widget.root == QishuiRoot.discover) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              const QishuiDesktopHeading('推荐歌单'),
+              QishuiDesktopPlaylistRail(playlists: lists, open: _openPlaylist),
+            ],
+          ),
+        ),
+      );
+    }
     return QishuiPlaylistGrid(lists: lists, open: _openPlaylist);
   }
 
   Future<void> _openPlaylist(QishuiPlaylist list) async {
     await Navigator.of(context).push(
       betaContentRoute<void>(
-        QishuiPlaylistPage(
-          playlist: list,
-          owned: list.kind == 1 || list.ownerId == _music.api.session?.userId,
-          navigationIndex: widget.root == QishuiRoot.mine ? 3 : 0,
-        ),
+        widget.guest
+            ? GuestCollectionPage(
+                platform: MusicPlatform.qishui,
+                collection: GuestCollection(
+                  list.name,
+                  () async => (await _music.playlistPage(list.id)).items,
+                ),
+              )
+            : QishuiPlaylistPage(
+                playlist: list,
+                owned:
+                    list.kind == 1 ||
+                    list.ownerId == _music.api.session?.userId,
+                navigationIndex: widget.root == QishuiRoot.mine ? 3 : 0,
+              ),
       ),
     );
     if (mounted && _music.current && widget.root == QishuiRoot.mine) {
@@ -352,19 +448,28 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
       final counts = social.isReloading ? null : social.value;
       final listening = ref.watch(qishuiOfficialListeningProvider);
       final duration = listening.isReloading ? null : listening.value;
-      final user = sodaMap(sodaMap(cachedProfile ?? profile.data)['my_info']);
+      final user = qishuiProfileUser(cachedProfile ?? profile.data);
       final name = '${user['nickname'] ?? account?.nickname ?? ''}';
-      final picture = sodaPicture(
-        user['larger_avatar_url'] ?? user['medium_avatar_url'],
-      );
+      final alternatives = isWindowsDesktop
+          ? ref.watch(qishuiAvatarUrlsProvider)
+          : qishuiAvatarUrls(user, account?.avatarUrl ?? '');
+      final picture = alternatives.firstOrNull ?? '';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FutureBuilder<Object>(
-            future: _content,
+            future: isWindowsDesktop ? null : _content,
             builder: (context, content) => QishuiMineHeader(
               nickname: name,
               avatar: picture.isEmpty ? account?.avatarUrl ?? '' : picture,
+              avatarOwner: account?.ownerId,
+              avatarAlternatives: alternatives,
+              recent: isWindowsDesktop
+                  ? QishuiDesktopRecent(
+                      onOpen: () => context.push('/music/library?view=recent'),
+                    )
+                  : null,
+              avatarFallback: account?.avatarUrl ?? '',
               playlists: content.data is List<QishuiPlaylist>
                   ? content.data! as List<QishuiPlaylist>
                   : _mineLists,
@@ -376,6 +481,9 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
               following: counts?.following,
               followers: counts?.followers,
               likes: counts?.likes,
+              onRetrySocialStats: social.hasError && counts == null
+                  ? () => ref.invalidate(qishuiSocialStatsProvider)
+                  : null,
               listeningLabel: qishuiListeningLabel(duration?.totalSeconds),
               onFollowing: () => _openAccountDetail(
                 const QishuiFollowListPage(
@@ -392,17 +500,6 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
                   _openAccountDetail(const QishuiListeningPage()),
             ),
           ),
-          if (social.hasError || listening.hasError)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: TextButton(
-                onPressed: () {
-                  ref.invalidate(qishuiSocialStatsProvider);
-                  ref.invalidate(qishuiOfficialListeningProvider);
-                },
-                child: const Text('官方统计暂未更新，点击重试'),
-              ),
-            ),
           if (profileError != null &&
               profileError is! BrowseSnapshotUnavailable)
             Padding(
@@ -424,6 +521,11 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
   );
   Widget _rootHeading(BuildContext context, String title, bool themed) {
     final mine = widget.root == QishuiRoot.mine;
+    final discover = widget.root == QishuiRoot.discover;
+    final desktopModes =
+        isWindowsDesktop && !widget.guest && widget.root == QishuiRoot.music
+        ? ref.watch(qishuiDesktopModesProvider(false))
+        : null;
     final heading = Padding(
       padding: EdgeInsets.fromLTRB(24, themed ? 8 : 24, 24, themed ? 8 : 20),
       child: Row(
@@ -440,22 +542,69 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
                 if (widget.root == QishuiRoot.music) ...[
                   const SizedBox(width: 14),
                   Flexible(
-                    child: QishuiFeedModeMenu(
-                      load: _music.modes,
-                      selected: ref.watch(qishuiModeProvider),
-                      isCurrent: () => mounted && _music.current,
-                      onSelected: _selectMode,
-                    ),
+                    child: widget.guest
+                        ? Semantics(
+                            label: '听歌模式',
+                            child: const BetaGlassButton(
+                              height: 46,
+                              onPressed: null,
+                              child: Text('请先登录'),
+                            ),
+                          )
+                        : QishuiFeedModeMenu(
+                            readyOptions: desktopModes?.isReloading == false
+                                ? desktopModes?.value
+                                : null,
+                            load: isWindowsDesktop
+                                ? () => ref.read(
+                                    qishuiDesktopModesProvider(false).future,
+                                  )
+                                : _music.modes,
+                            reload: isWindowsDesktop
+                                ? () => ref.refresh(
+                                    qishuiDesktopModesProvider(false).future,
+                                  )
+                                : null,
+                            selected: ref.watch(qishuiModeProvider),
+                            isCurrent: () => mounted && _music.current,
+                            onSelected: _selectMode,
+                          ),
                   ),
                 ],
               ],
             ),
           ),
+          if (widget.guest &&
+              (!isWindowsDesktop || widget.root != QishuiRoot.discover))
+            IconButton(
+              tooltip: '切换音乐平台',
+              onPressed: () => openMusicPlatformSwitch(context),
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
+          if (isWindowsDesktop && discover)
+            IconButton(
+              tooltip: '刷新发现',
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh),
+            ),
           IconButton(
             tooltip: mine ? '设置' : '搜索汽水音乐',
             onPressed: mine
                 ? () => context.push('/music/settings')
-                : () => _open(const QishuiSearchPage()),
+                : () {
+                    final router = GoRouter.maybeOf(context);
+                    if (isWindowsDesktop && router != null) {
+                      router.push('/music/search');
+                      return;
+                    }
+                    _open(
+                      widget.guest
+                          ? const GuestMusicSearchPage(
+                              platform: MusicPlatform.qishui,
+                            )
+                          : const QishuiSearchPage(),
+                    );
+                  },
             icon: Icon(mine ? Icons.settings_outlined : Icons.search),
           ),
         ],
@@ -469,8 +618,205 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
         : heading;
   }
 
+  Widget _browseSliver() =>
+      widget.root == QishuiRoot.mine && _mineTab == QishuiMineTab.downloads
+      ? const QishuiMineDownloads()
+      : FutureBuilder<Object>(
+          key: ValueKey('qishui-browse-$_browsePage'),
+          future: _content,
+          builder: (context, snapshot) {
+            // Read the same hydrated provider used during startup.
+            // Riverpod keeps its previous value while revalidating;
+            // the completed FutureBuilder must not paint older data
+            // over a newly published cache snapshot.
+            final cached = ref.watch(_browseProvider);
+            // Reloading a dependency (notifying a different identity)
+            // retains AsyncData in Riverpod. The new keyed page may
+            // only use its own Future/local snapshot until it finishes.
+            // Same-owner cache invalidations are refreshes and continue
+            // showing their existing content while work is pending.
+            final currentValue = cached.isReloading ? null : cached.value;
+            final incoming = currentValue ?? snapshot.data;
+            final value = widget.root == QishuiRoot.discover
+                ? _homeValue(incoming)
+                : incoming ?? _lastContent;
+            // The startup Future may have completed with a disk miss
+            // before the same provider starts its normal live read.
+            // Only the provider's current error is authoritative;
+            // a restore-only miss is internal control flow, not a
+            // server refusal or a persistent banner over fresh data.
+            final error =
+                cached.isReloading || cached.error is BrowseSnapshotUnavailable
+                ? null
+                : cached.error;
+            if (value != null && widget.root != QishuiRoot.discover) {
+              _lastContent = value;
+            }
+            if (value == null) {
+              if (error != null) {
+                return SliverToBoxAdapter(
+                  child: QishuiError(
+                    error: error,
+                    retry: () => unawaited(_refresh()),
+                  ),
+                );
+              }
+              return SliverToBoxAdapter(
+                child: MusicSkeletonLoading(
+                  label: '正在加载汽水音乐',
+                  onRetry: () => unawaited(_refresh()),
+                  child: isWindowsDesktop && widget.root == QishuiRoot.discover
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: QishuiDesktopPlaylistRail(
+                            playlists: const [],
+                            open: _openPlaylist,
+                            loading: true,
+                          ),
+                        )
+                      : const MusicSkeletonRows(count: 5),
+                ),
+              );
+            }
+            final body = _dataSliver(value);
+            if (error != null) {
+              return SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: QishuiError(
+                      error: error,
+                      retry: () => unawaited(_refresh()),
+                    ),
+                  ),
+                  body,
+                ],
+              );
+            }
+            return body;
+          },
+        );
+
+  Widget _mineActions() => QishuiMinePlaylistToolbar(
+    onCreate: () async {
+      await showQishuiCreatePlaylist(context, ref);
+      if (mounted && _music.current) await _refresh();
+    },
+    onImport: () async {
+      await showQishuiImportPlaylist(context, ref);
+      if (mounted && _music.current) await _refresh();
+    },
+  );
+
+  Widget _desktopMine() => MusicRefreshIndicator(
+    windowsOnly: true,
+    onRefresh: _refresh,
+    child: CustomScrollView(
+      key: const PageStorageKey('qishui-mine'),
+      slivers: [
+        SliverToBoxAdapter(
+          child: DesktopProfileHeading(
+            actions: [
+              DesktopProfileAction(
+                icon: Icons.swap_horiz_rounded,
+                label: '汽水音乐',
+                onPressed: () => openMusicPlatformSwitch(context),
+              ),
+              const SizedBox(width: 9),
+              BetaPopupMenuButton<String>(
+                tooltip: '更多选项',
+                desktopMenuWidth: 160,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'settings', child: Text('设置')),
+                ],
+                onSelected: (_) => context.push('/music/settings'),
+              ),
+            ],
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _mineHeader(),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: DesktopProfileAction(
+                    icon: Icons.library_music_outlined,
+                    label: '打开音乐库',
+                    onPressed: () => context.go('/music/library'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: BetaContentInsets.musicBottomOf(context, 18)),
+        ),
+      ],
+    ),
+  );
+
+  void _openDesktopTracks(
+    String title,
+    Future<List<Track>> Function(Future<void>?) load,
+  ) {
+    _open(
+      widget.guest
+          ? GuestCollectionPage(
+              platform: MusicPlatform.qishui,
+              collection: GuestCollection(title, () => load(null)),
+            )
+          : QishuiTrackPage(title: title, load: load),
+    );
+  }
+
+  Widget _desktopMusicRecommendations(List<Track> tracks) {
+    final mode = ref.watch(qishuiModeProvider);
+    final title = mode == null ? '推荐歌曲' : '${mode.name}推荐';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
+      child: QishuiDesktopPair(
+        firstFlex: 1,
+        secondFlex: 1,
+        first: const QishuiDesktopUpcoming(),
+        second: QishuiDesktopCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              QishuiDesktopHeading(
+                title,
+                action: tracks.length > 3
+                    ? TextButton(
+                        onPressed: () =>
+                            _openDesktopTracks(title, (_) async => tracks),
+                        child: const Text('查看全部'),
+                      )
+                    : null,
+              ),
+              if (tracks.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('汽水暂未返回歌曲，下拉重试'),
+                ),
+              for (final track in tracks.take(3))
+                QishuiTrackTile(track: track, compact: true),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (isWindowsDesktop && widget.root == QishuiRoot.mine) {
+      return _desktopMine();
+    }
     final title = switch (widget.root) {
       QishuiRoot.discover => '发现',
       QishuiRoot.music => '音乐',
@@ -481,13 +827,16 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
       return const QishuiLyricsBackScope(child: QishuiLyricsPage());
     }
     final themed =
-        BikiniHeading.enabled(context) && widget.root != QishuiRoot.music;
+        BikiniHeading.enabled(context) &&
+        widget.root != QishuiRoot.music &&
+        (!isWindowsDesktop || widget.root != QishuiRoot.discover);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
         top: !themed,
         bottom: false,
-        child: RefreshIndicator(
+        child: MusicRefreshIndicator(
+          windowsOnly: true,
           onRefresh: _refresh,
           child: CustomScrollView(
             key: PageStorageKey('qishui-${widget.root.name}'),
@@ -500,24 +849,25 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
               if (widget.root == QishuiRoot.mine) ...[
                 SliverToBoxAdapter(child: _mineHeader()),
                 SliverToBoxAdapter(
+                  child: ListTile(
+                    leading: const Icon(Icons.library_music_outlined),
+                    title: const Text('音乐库'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      betaContentRoute<void>(
+                        const Scaffold(body: MusicLibraryPage(showBack: true)),
+                      ),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
                   child: QishuiMineTabs(
                     selected: _mineTab,
                     onSelected: _selectMineTab,
                   ),
                 ),
                 if (_mineTab == QishuiMineTab.playlists)
-                  SliverToBoxAdapter(
-                    child: QishuiMinePlaylistToolbar(
-                      onCreate: () async {
-                        await showQishuiCreatePlaylist(context, ref);
-                        if (mounted && _music.current) await _refresh();
-                      },
-                      onImport: () async {
-                        await showQishuiImportPlaylist(context, ref);
-                        if (mounted && _music.current) await _refresh();
-                      },
-                    ),
-                  ),
+                  SliverToBoxAdapter(child: _mineActions()),
                 if (_mineTab == QishuiMineTab.history)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -541,76 +891,20 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
                     ),
                   ),
               ],
-              if (widget.root == QishuiRoot.mine &&
-                  _mineTab == QishuiMineTab.downloads)
-                const QishuiMineDownloads()
-              else
-                FutureBuilder<Object>(
-                  key: ValueKey('qishui-browse-$_browsePage'),
-                  future: _content,
-                  builder: (context, snapshot) {
-                    // Read the same hydrated provider used during startup.
-                    // Riverpod keeps its previous value while revalidating;
-                    // the completed FutureBuilder must not paint older data
-                    // over a newly published cache snapshot.
-                    final cached = ref.watch(qishuiBrowseProvider(_browsePage));
-                    // Reloading a dependency (notifying a different identity)
-                    // retains AsyncData in Riverpod. The new keyed page may
-                    // only use its own Future/local snapshot until it finishes.
-                    // Same-owner cache invalidations are refreshes and continue
-                    // showing their existing content while work is pending.
-                    final currentValue = cached.isReloading
-                        ? null
-                        : cached.value;
-                    final incoming = currentValue ?? snapshot.data;
-                    final value = widget.root == QishuiRoot.discover
-                        ? _homeValue(incoming)
-                        : incoming ?? _lastContent;
-                    // The startup Future may have completed with a disk miss
-                    // before the same provider starts its normal live read.
-                    // Only the provider's current error is authoritative;
-                    // a restore-only miss is internal control flow, not a
-                    // server refusal or a persistent banner over fresh data.
-                    final error =
-                        cached.isReloading ||
-                            cached.error is BrowseSnapshotUnavailable
-                        ? null
-                        : cached.error;
-                    if (value != null && widget.root != QishuiRoot.discover) {
-                      _lastContent = value;
-                    }
-                    if (value == null) {
-                      if (error != null) {
-                        return SliverToBoxAdapter(
-                          child: QishuiError(
-                            error: error,
-                            retry: () => unawaited(_refresh()),
-                          ),
-                        );
-                      }
-                      return const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.all(48),
-                          child: Center(child: MusicActivityIndicator()),
-                        ),
-                      );
-                    }
-                    final body = _dataSliver(value);
-                    if (error != null) {
-                      return SliverMainAxisGroup(
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: QishuiError(
-                              error: error,
-                              retry: () => unawaited(_refresh()),
-                            ),
-                          ),
-                          body,
-                        ],
-                      );
-                    }
-                    return body;
-                  },
+              _browseSliver(),
+              if (isWindowsDesktop && widget.root == QishuiRoot.music)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  sliver: SliverToBoxAdapter(
+                    child: QishuiDesktopScenes(
+                      guest: widget.guest,
+                      open: _openDesktopTracks,
+                    ),
+                  ),
+                ),
+              if (isWindowsDesktop && widget.root == QishuiRoot.discover)
+                SliverToBoxAdapter(
+                  child: QishuiDiscoverySections(guest: widget.guest),
                 ),
               SliverToBoxAdapter(
                 child: SizedBox(
@@ -623,113 +917,4 @@ class _QishuiContentState extends ConsumerState<_QishuiContent> {
       ),
     );
   }
-}
-
-class QishuiTrackTile extends ConsumerWidget {
-  const QishuiTrackTile({
-    required this.track,
-    this.queue = const [],
-    super.key,
-  });
-  final Track track;
-  final List<Track> queue;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-    leading: ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: TrackArtwork(track: track, width: 52, height: 52),
-    ),
-    title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-    subtitle: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-    trailing: SongActionsButton(track: track),
-    onTap: () async {
-      final owner = ref.read(platformAccountProvider).value;
-      final music = ref.read(qishuiRepositoryProvider);
-      try {
-        await ref
-            .read(audioHandlerProvider)
-            .playSingleTrack(
-              track,
-              // A row selects one recording; its surrounding list is not an
-              // implicit replacement queue. Only the explicit Play All does so.
-              playbackContext: [track],
-              discardRecommendations: true,
-              isCurrent: () =>
-                  context.mounted &&
-                  music.current &&
-                  identical(ref.read(platformAccountProvider).value, owner),
-            );
-      } on Object catch (e) {
-        if (context.mounted) {
-          showPlatformFailure(context, e);
-        }
-      }
-    },
-  );
-}
-
-class QishuiTrackPage extends ConsumerStatefulWidget {
-  const QishuiTrackPage({required this.title, required this.load, super.key});
-  final String title;
-  final Future<List<Track>> Function(Future<void> abort) load;
-  @override
-  ConsumerState<QishuiTrackPage> createState() => _QishuiTrackPageState();
-}
-
-class _QishuiTrackPageState extends ConsumerState<QishuiTrackPage>
-    with QishuiOwnedPage<QishuiTrackPage> {
-  late Future<List<Track>> _tracks = widget.load(pageAbort);
-  @override
-  Widget build(BuildContext context) {
-    if (!watchOwner()) return changedAccount();
-    return MusicFeaturePage(
-      title: widget.title,
-      child: FutureBuilder<List<Track>>(
-        future: _tracks,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return QishuiError(
-              error: snapshot.error!,
-              retry: () => setState(() {
-                _tracks = widget.load(pageAbort);
-              }),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: MusicActivityIndicator());
-          }
-          final tracks = snapshot.data!;
-          if (tracks.isEmpty) return const Center(child: Text('暂无歌曲'));
-          return ListView.builder(
-            padding: EdgeInsets.only(
-              bottom: BetaContentInsets.musicBottomOf(context),
-            ),
-            itemCount: tracks.length,
-            itemBuilder: (context, i) =>
-                QishuiTrackTile(track: tracks[i], queue: tracks),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class QishuiError extends StatelessWidget {
-  const QishuiError({required this.error, required this.retry, super.key});
-  final Object error;
-  final VoidCallback retry;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(liveRegion: true, child: Text('$error')),
-        const SizedBox(height: 20),
-        BetaGlassButton(onPressed: retry, child: const Text('重试')),
-      ],
-    ),
-  );
 }

@@ -1,6 +1,7 @@
+import '../../../core/platform/windows_desktop.dart';
+import '../../../app/windows/desktop_page_frame.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/beta_text_editing.dart';
-import '../../../shared/widgets/beta_selection_controls.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -16,10 +17,18 @@ import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_music_chrome_scope.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import '../data/kugou_listening_profile_repository.dart';
+import '../data/platform_song_identity.dart';
+import '../listening_sync/listening_sync_models.dart';
+import '../music_platform_providers.dart';
+import '../../player/presentation/beta_playback_actions.dart';
+import '../../queue/kugou_song_history.dart';
+import 'kugou_song_artist_follow.dart';
+import 'platform_feedback.dart';
 import '../domain/kugou_listening_profile.dart';
 import '../domain/platform_session.dart';
 import '../kugou_listening_profile_providers.dart';
 import 'kugou_medals_page.dart';
+import 'listening_level_card.dart';
 import 'platform_avatar.dart';
 import 'kugou_statistics_skin.dart';
 import 'kugou_standard_authorization_page.dart';
@@ -27,6 +36,7 @@ import '../../themes/music_typography.dart';
 
 part 'kugou_statistics_report.dart';
 part 'kugou_statistics_chart.dart';
+part 'kugou_weekly_sections.dart';
 
 typedef KugouOfficialPageOpener = Future<void> Function(Uri uri);
 
@@ -775,10 +785,17 @@ class _KugouListeningGradePageState
     final reader = bind();
     Widget contents() {
       final grade = reader?.grade.value;
+      final points = grade?.points;
+      final target = grade?.nextPoints;
+      final remainingPoints =
+          points != null && target != null && target > points
+          ? target - points
+          : null;
       return _KugouProfileFrame(
         title: '听歌等级',
         session: session,
-        showIdentity: reader != null,
+        gradeLayout: true,
+        showIdentity: false,
         loading: reader?.grade.loading == true,
         onRefresh: reader == null
             ? null
@@ -798,87 +815,92 @@ class _KugouListeningGradePageState
         children: reader == null
             ? const [_AccountChanged()]
             : [
+                ListeningLevelIdentity(
+                  name: session.nickname.isEmpty ? '酷狗用户' : session.nickname,
+                  avatar: session.avatarUrl,
+                  platform: '酷狗音乐',
+                ),
+                const SizedBox(height: 20),
                 _ReadFeedback(
                   state: reader.grade,
                   onRetry: () => reader.loadGrade(force: true),
-                  onReauthorize: () => reauthorizeOfficial(reader),
                 ),
-                if (grade != null)
-                  _Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                if (grade != null) ...[
+                  ListeningLevelCard(
+                    level: grade.level,
+                    nextLevel: grade.nextLevel,
+                    accent: kugouLevelAccent,
+                    progress: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _eyebrow(context, '酷狗听歌等级'),
-                        const SizedBox(height: 12),
-                        Text(
-                          grade.level == null ? '等级暂未返回' : 'Lv.${grade.level}',
-                          style: const TextStyle(
-                            fontSize: 54,
-                            fontWeight: MusicTypography.titleWeight,
+                        if (points != null)
+                          ListeningLevelFact(
+                            label: '听歌值',
+                            value: target == null
+                                ? '$points'
+                                : '$points / $target',
                           ),
-                        ),
-                        if (grade.points != null &&
-                            grade.nextPoints != null) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            '${grade.points} / ${grade.nextPoints} 听歌值',
-                            style: const TextStyle(
-                              fontSize: MusicTypography.bodySize,
+                        if (grade.progress case final double progress) ...[
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            color: listeningLevelInk(context, kugouLevelAccent),
+                            backgroundColor: kugouLevelAccent.withValues(
+                              alpha: .17,
                             ),
+                            borderRadius: BorderRadius.circular(8),
+                            semanticsLabel: '升级进度',
                           ),
                         ],
-                        if (grade.progress != null) ...[
-                          const SizedBox(height: 16),
-                          Semantics(
-                            label: '升级进度 ${(grade.progress! * 100).round()}%',
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: grade.progress,
-                                minHeight: 8,
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        if (grade.nextLevel != null)
-                          Text('下一等级 Lv.${grade.nextLevel}'),
-                        if (grade.points != null &&
-                            grade.nextPoints != null &&
-                            grade.nextPoints! > grade.points!)
-                          Text('还需 ${grade.nextPoints! - grade.points!} 听歌值'),
-                        if (grade.speed != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text('当前官方加速 ${grade.speed}倍'),
-                          ),
-                        if (grade.seconds != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 16),
-                            child: Text('累计听歌 ${kugouDuration(grade.seconds)}'),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '乐龄 ${reader.grade.value?.musicAge ?? '官方暂未返回'}',
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _ReadTime(grade.readAt),
                       ],
                     ),
+                    requirements: [
+                      if (remainingPoints case final int remaining) ...[
+                        ListeningLevelFact(
+                          label: '升级还需',
+                          value: '$remaining 听歌值',
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      _ReadTime(grade.readAt),
+                    ],
                   ),
-                const SizedBox(height: 18),
-                _OfficialButton(
-                  label: '等级规则',
-                  uri: _gradeRules,
-                  opener: widget.onOpenOfficial,
-                ),
-                const SizedBox(height: 12),
-                _OfficialButton(
-                  label: '打开官方等级详情',
-                  uri: _gradePage,
-                  opener: widget.onOpenOfficial,
+                  const SizedBox(height: 20),
+                  const _SectionTitle('听歌数据'),
+                  ListeningLevelMetrics(
+                    vertical: true,
+                    entries: [
+                      if (grade.seconds != null)
+                        (label: '累计听歌', value: kugouDuration(grade.seconds)),
+                      (label: '乐龄', value: grade.musicAge ?? '官方暂未返回'),
+                      if (grade.speed != null)
+                        (label: '官方加速', value: '${grade.speed}倍'),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => _openOfficial(
+                        context,
+                        widget.onOpenOfficial,
+                        _gradeRules,
+                      ),
+                      child: const Text('等级规则 ›'),
+                    ),
+                    TextButton(
+                      onPressed: () => _openOfficial(
+                        context,
+                        widget.onOpenOfficial,
+                        _gradePage,
+                      ),
+                      child: const Text('官方等级详情 ›'),
+                    ),
+                  ],
                 ),
               ],
       );
@@ -1231,23 +1253,30 @@ class _KugouGradeRanksState extends State<_KugouGradeRanks> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const _SectionTitle('听歌等级排行榜'),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final kind in KugouGradeRank.values)
-                    BetaSelectionChip(
-                      key: ValueKey('kugou-grade-rank-${kind.code}'),
-                      label: Text(kind.label),
-                      selected: _kind == kind,
-                      onSelected: (_) {
-                        setState(() => _kind = kind);
-                        if (_cache[kind]!.snapshot == null) {
-                          unawaited(_load(kind));
-                        }
-                      },
-                    ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: CupertinoSlidingSegmentedControl<KugouGradeRank>(
+                  groupValue: _kind,
+                  padding: const EdgeInsets.all(3),
+                  children: {
+                    for (final kind in KugouGradeRank.values)
+                      kind: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 9,
+                          horizontal: 3,
+                        ),
+                        child: Text(
+                          kind.label,
+                          key: ValueKey('kugou-grade-rank-${kind.code}'),
+                        ),
+                      ),
+                  },
+                  onValueChanged: (kind) {
+                    if (kind == null || kind == _kind) return;
+                    setState(() => _kind = kind);
+                    if (_cache[kind]!.snapshot == null) unawaited(_load(kind));
+                  },
+                ),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -1377,7 +1406,8 @@ class _RankingCityPickerState extends State<_RankingCityPicker> {
                 padding: const EdgeInsets.all(18),
                 child: Row(
                   children: [
-                    const BetaGlassBackButton(),
+                    BetaGlassBackButton(compact: isWindowsDesktop),
+                    const SizedBox(width: 10),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
@@ -1498,107 +1528,128 @@ class _KugouProfileFrame extends StatelessWidget {
     required this.children,
     required this.loading,
     this.showIdentity = true,
+    this.gradeLayout = false,
     this.tailSlivers = const [],
     this.onRefresh,
   });
   final String title;
   final PlatformSession session;
   final List<Widget> children;
-  final bool loading, showIdentity;
+  final bool loading, showIdentity, gradeLayout;
   final List<Widget> tailSlivers;
   final Future<void> Function()? onRefresh;
   @override
-  Widget build(BuildContext context) => BetaMusicChromeCover(
-    child: Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-              child: Row(
-                children: [
-                  const BetaGlassBackButton(),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 2,
-                      style: TextStyle(
-                        fontSize:
-                            MediaQuery.textScalerOf(context).scale(14) > 21
-                            ? MusicTypography.headingSize
-                            : MusicTypography.titleSize,
-                        fontWeight: MusicTypography.titleWeight,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  BetaGlassButton(
-                    width: 48,
-                    height: 48,
-                    label: '刷新',
-                    loading: loading,
-                    onPressed: onRefresh == null
-                        ? null
-                        : () => unawaited(onRefresh!()),
-                    child: const Icon(CupertinoIcons.refresh, size: 21),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? DesktopPageFrame(
+          title: title,
+          maxWidth: 1040,
+          actions: [
+            BetaGlassButton(
+              height: 38,
+              loading: loading,
+              onPressed: onRefresh == null
+                  ? null
+                  : () => unawaited(onRefresh!()),
+              child: const Text('刷新'),
             ),
-            Expanded(
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  if (onRefresh != null)
-                    CupertinoSliverRefreshControl(onRefresh: onRefresh),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(22, 10, 22, 32),
-                    sliver: SliverList.list(
+          ],
+          child: _body(context),
+        )
+      : BetaMusicChromeCover(
+          child: Scaffold(
+            backgroundColor:
+                gradeLayout && Theme.of(context).brightness == Brightness.light
+                ? Colors.white
+                : Theme.of(context).colorScheme.surface,
+            body: SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                    child: Row(
                       children: [
-                        if (showIdentity)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 22),
-                            child: Row(
-                              children: [
-                                PlatformAvatar(
-                                  url: session.avatarUrl,
-                                  size: 48,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    session.nickname.isEmpty
-                                        ? '酷狗用户'
-                                        : session.nickname,
-                                    style: const TextStyle(
-                                      fontSize: MusicTypography.headingSize,
-                                      fontWeight: MusicTypography.titleWeight,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        BetaGlassBackButton(compact: isWindowsDesktop),
+                        const SizedBox(width: 10),
+                        SizedBox(width: gradeLayout ? 8 : 14),
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 2,
+                            textAlign: gradeLayout
+                                ? TextAlign.center
+                                : TextAlign.start,
+                            style: TextStyle(
+                              fontSize: gradeLayout
+                                  ? MusicTypography.bodySize
+                                  : MediaQuery.textScalerOf(context).scale(14) >
+                                        21
+                                  ? MusicTypography.headingSize
+                                  : MusicTypography.titleSize,
+                              fontWeight: MusicTypography.titleWeight,
                             ),
                           ),
-                        ...children,
+                        ),
+                        const SizedBox(width: 8),
+                        BetaGlassButton(
+                          width: 48,
+                          height: 48,
+                          label: '刷新',
+                          loading: loading,
+                          onPressed: onRefresh == null
+                              ? null
+                              : () => unawaited(onRefresh!()),
+                          child: const Icon(CupertinoIcons.refresh, size: 21),
+                        ),
                       ],
                     ),
                   ),
-                  if (tailSlivers.isNotEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
-                      sliver: SliverMainAxisGroup(slivers: tailSlivers),
-                    ),
+                  Expanded(child: _body(context)),
                 ],
               ),
             ),
+          ),
+        );
+
+  Widget _body(BuildContext context) => CustomScrollView(
+    physics: const AlwaysScrollableScrollPhysics(
+      parent: BouncingScrollPhysics(),
+    ),
+    slivers: [
+      if (onRefresh != null)
+        CupertinoSliverRefreshControl(onRefresh: onRefresh),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(22, 10, 22, 32),
+        sliver: SliverList.list(
+          children: [
+            if (showIdentity)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 22),
+                child: Row(
+                  children: [
+                    PlatformAvatar(url: session.avatarUrl, size: 48),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        session.nickname.isEmpty ? '酷狗用户' : session.nickname,
+                        style: const TextStyle(
+                          fontSize: MusicTypography.headingSize,
+                          fontWeight: MusicTypography.titleWeight,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ...children,
           ],
         ),
       ),
-    ),
+      if (tailSlivers.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
+          sliver: SliverMainAxisGroup(slivers: tailSlivers),
+        ),
+    ],
   );
 }
 

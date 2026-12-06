@@ -106,6 +106,9 @@ class _BetaAppUpdateSheetState extends ConsumerState<BetaAppUpdateSheet>
     final waiting =
         checking || verifying || phase == AppUpdatePhase.launchingInstaller;
     final current = phase == AppUpdatePhase.upToDate;
+    final autoInstall = ref
+        .watch(appUpdatePlatformProvider)
+        .automaticallyRestartsWindows;
     final notesVersion = !current && manifest != null
         ? manifest.versionName
         : installed?.versionName;
@@ -123,7 +126,9 @@ class _BetaAppUpdateSheetState extends ConsumerState<BetaAppUpdateSheet>
         : phase == AppUpdatePhase.permissionRequired
         ? '允许安装更新'
         : phase == AppUpdatePhase.installLaunched
-        ? '已打开系统安装'
+        ? (autoInstall ? '正在覆盖安装' : '已打开系统安装')
+        : phase == AppUpdatePhase.launchingInstaller && autoInstall
+        ? '即将安装并重启'
         : phase == AppUpdatePhase.readyToInstall
         ? '更新已准备好'
         : phase == AppUpdatePhase.downloading
@@ -140,7 +145,7 @@ class _BetaAppUpdateSheetState extends ConsumerState<BetaAppUpdateSheet>
         : phase == AppUpdatePhase.downloading
         ? '暂停下载'
         : phase == AppUpdatePhase.launchingInstaller
-        ? '正在打开安装'
+        ? (autoInstall ? '即将安装' : '正在打开安装')
         : phase == AppUpdatePhase.permissionRequired
         ? '允许安装'
         : state.downloadedPath != null
@@ -171,11 +176,14 @@ class _BetaAppUpdateSheetState extends ConsumerState<BetaAppUpdateSheet>
         ? state.errorMessage ?? '请检查网络后重试，下载进度会保留。'
         : phase == AppUpdatePhase.permissionRequired
         ? '请允许 Mesting Music 安装应用更新，返回后继续。'
-        : phase == AppUpdatePhase.installLaunched
-        ? '请在系统安装页面完成确认，或返回后再次安装。'
+        : phase == AppUpdatePhase.installLaunched ||
+              phase == AppUpdatePhase.launchingInstaller
+        ? (autoInstall ? '安装包已校验，应用即将退出，安装完成后会自动重启。' : '请在系统安装页面完成确认。')
         : verifying
         ? '下载已完成，正在确认文件完整性。'
-        : '下载完成并校验后，由系统确认覆盖升级。';
+        : autoInstall
+        ? '下载并校验通过后，应用会自动退出、安装并重启。'
+        : '下载并校验通过后打开安装向导。';
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(24, 10, 16, 8),
       child: Column(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../app/windows/desktop_page_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/widgets/beta_entrance_readiness.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../../shared/widgets/browse_presentation_activity.dart';
@@ -78,12 +80,23 @@ final platformHomeVisitProvider = NotifierProvider<PlatformHomeVisit, int>(
 /// or disk/HTTP clients; production reuses its existing cache-only hydration.
 final platformHomePreparationProvider =
     Provider<Future<DiscoveryStartupCache> Function(ProviderContainer)>(
-      (ref) =>
-          (container) => DiscoveryStartupCache.prepare(
-            container,
-            includePlayback: false,
-            prepareArtwork: false,
-          ),
+      (ref) => (container) async {
+        if (isWindowsDesktop) {
+          // Cache hydration can outlive the account change. Always remove the
+          // covered selector and let the destination own any outstanding reads.
+          return await DiscoveryStartupCache.prepareForLaunch(
+                container,
+                storageReady: Future<void>.value(),
+                prepareArtwork: false,
+              ) ??
+              DiscoveryStartupCache();
+        }
+        return DiscoveryStartupCache.prepare(
+          container,
+          includePlayback: false,
+          prepareArtwork: false,
+        );
+      },
     );
 
 /// One transform-driven entrance on the destination home. No opacity group or
@@ -114,7 +127,7 @@ class _PlatformRootSurfaceState extends ConsumerState<PlatformRootSurface>
   bool _handoffSettled = false;
   late final _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 360),
+    duration: Duration(milliseconds: isWindowsDesktop ? 240 : 360),
     value: _entering ? 0 : 1,
   )..addStatusListener(_status);
   bool _scheduled = false;
@@ -199,24 +212,27 @@ class _PlatformRootSurfaceState extends ConsumerState<PlatformRootSurface>
         ),
       );
     }
+    final content = BrowsePresentationBoundary(
+      activity: _activity,
+      child: RepaintBoundary(child: widget.child),
+    );
     return PageStorage(
       bucket: _storage,
       child: BetaEntranceReadiness(
         ready: _motion.value == 1,
-        child: ClipRect(
-          child: SlideTransition(
-            position: _motion.drive(
-              Tween<Offset>(
-                begin: const Offset(.06, 0),
-                end: Offset.zero,
-              ).chain(CurveTween(curve: Curves.easeInOutCubic)),
-            ),
-            child: BrowsePresentationBoundary(
-              activity: _activity,
-              child: RepaintBoundary(child: widget.child),
-            ),
-          ),
-        ),
+        child: isWindowsDesktop
+            ? DesktopPageMotion(animation: _motion, lift: 18, child: content)
+            : ClipRect(
+                child: SlideTransition(
+                  position: _motion.drive(
+                    Tween<Offset>(
+                      begin: const Offset(.06, 0),
+                      end: Offset.zero,
+                    ).chain(CurveTween(curve: Curves.easeInOutCubic)),
+                  ),
+                  child: content,
+                ),
+              ),
       ),
     );
   }

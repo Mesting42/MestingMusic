@@ -40,9 +40,12 @@ class DirectHttpsDownload {
           ),
         )
         .toString();
-    final partial = File(path.join(directory.path, '$identity.apk.part'));
+    final extension = Platform.isWindows ? 'exe' : 'apk';
+    final partial = File(
+      path.join(directory.path, '$identity.$extension.part'),
+    );
     final stateFile = File('${partial.path}.json');
-    final target = File(path.join(directory.path, '$identity.apk'));
+    final target = File(path.join(directory.path, '$identity.$extension'));
     final sources = [
       request.url,
       if (request.backupUrl != null &&
@@ -85,7 +88,7 @@ class DirectHttpsDownload {
               if (next.usesHostedService ||
                   next.releaseId != request.releaseId ||
                   next.version != request.version ||
-                  next.androidVersionCode != request.androidVersionCode ||
+                  next.artifactVersionCode != request.artifactVersionCode ||
                   next.fileSize != request.fileSize ||
                   next.sha256.trim().toLowerCase() !=
                       request.sha256.trim().toLowerCase()) {

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
+import 'package:flutter/cupertino.dart'
+    show CupertinoActivityIndicator, CupertinoIcons;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -162,9 +164,15 @@ void main() {
               buildMestingTheme(
                 musicThemePresetById(dark ? 'classic-dark' : 'classic'),
               ).copyWith(
-                listTileTheme: ListTileThemeData(subtitleTextStyle: TextStyle(
-                  fontFamily: 'MestingQA', fontSize: 14,
-                  color: dark ? const Color(0xFFB7BAC5) : const Color(0xFF515867))),
+                listTileTheme: ListTileThemeData(
+                  subtitleTextStyle: TextStyle(
+                    fontFamily: 'MestingQA',
+                    fontSize: 14,
+                    color: dark
+                        ? const Color(0xFFB7BAC5)
+                        : const Color(0xFF515867),
+                  ),
+                ),
                 textTheme: buildMestingTheme(
                   musicThemePresetById(dark ? 'classic-dark' : 'classic'),
                 ).textTheme.apply(fontFamily: 'MestingQA'),
@@ -260,12 +268,45 @@ void main() {
         expect(find.text('音乐朋友'), findsOneWidget);
         expect(find.textContaining('邀请人编号'), findsNothing);
         expect(find.byType(TextField), findsNothing);
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          final contact = find.widgetWithText(ListTile, '音乐朋友');
+          final avatar = find.descendant(
+            of: contact,
+            matching: find.byType(NeteasePersonAvatar),
+          );
+          final invite = find.descendant(
+            of: contact,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is IconButton && widget.tooltip == '邀请音乐朋友一起听',
+            ),
+          );
+          expect(tester.getSize(avatar), const Size.square(32));
+          expect(tester.getSize(contact).height, greaterThanOrEqualTo(52));
+          expect(tester.getSize(invite).width, greaterThanOrEqualTo(38));
+          expect(
+            tester
+                .widget<IconButton>(invite)
+                .style
+                ?.backgroundColor
+                ?.resolve({}),
+            Colors.transparent,
+          );
+          final glyph = find.descendant(
+            of: invite,
+            matching: find.byIcon(CupertinoIcons.add),
+          );
+          expect(tester.widget<Icon>(glyph).size, 18);
+        }
         await capture(
           tester,
           'v114-together-${dark ? 'dark' : 'light'}-compact',
         );
         await tester.pumpWidget(const SizedBox.shrink());
       },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        if (dark) TargetPlatform.windows,
+      }),
     );
   }
   testWidgets('NetEase comments use NetEase title and transport together', (

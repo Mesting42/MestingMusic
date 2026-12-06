@@ -1,3 +1,4 @@
+import '../../../shared/models/playlist_play_count.dart';
 import 'dart:convert';
 import '../../../shared/models/track.dart';
 
@@ -12,6 +13,8 @@ class QishuiFeedMode {
   final String id, name;
   final Map<String, Object?> preference;
   static List<QishuiFeedMode> parse(Map<String, dynamic> value) {
+    final nested = sodaMap(value['data']);
+    if (nested.isNotEmpty) value = nested;
     final modes = <String, QishuiFeedMode>{};
     final rows = [
       ...sodaRows(sodaMap(value['feed_mode_bar'])['feed_mode']),
@@ -40,6 +43,28 @@ class QishuiFeedMode {
     }
     return List.unmodifiable(modes.values);
   }
+}
+
+/// Account responses can contain an empty large-avatar object alongside a
+/// usable smaller variant. Preserve their order and the server's CDN options.
+List<String> qishuiAvatarUrls(Map<String, dynamic> user, [String saved = '']) =>
+    List.unmodifiable({
+      ...sodaPictures(user['larger_avatar_url']),
+      ...sodaPictures(user['medium_avatar_url']),
+      ...sodaPictures([
+        user['url_avatar'],
+        user['avatar_url'],
+        user['avatar'],
+        user['thumb_avatar_url'],
+      ]),
+      ...sodaPictures(saved),
+    });
+
+Map<String, dynamic> qishuiProfileUser(Object? response) {
+  final outer = sodaMap(response);
+  final data = sodaMap(outer['data']);
+  final profile = sodaMap(outer['my_info'] ?? data['my_info']);
+  return profile.isNotEmpty ? profile : sodaMap(outer['user'] ?? data['user']);
 }
 
 String sodaPicture(Object? value) {
@@ -218,6 +243,7 @@ class QishuiPlaylist {
     this.likeCount,
     this.commentCount,
     this.shareCount,
+    this.playCount,
     this.collected,
     this.coverUri = '',
   });
@@ -227,7 +253,7 @@ class QishuiPlaylist {
   final int kind;
   final String ownerId, ownerName, description;
   final bool? isPrivate, collected;
-  final int? likeCount, commentCount, shareCount;
+  final int? likeCount, commentCount, shareCount, playCount;
   static List<QishuiPlaylist> parse(Object? value) {
     final lists = <String, QishuiPlaylist>{};
     void visit(Object? value, int depth) {
@@ -277,6 +303,9 @@ class QishuiPlaylist {
           likeCount: counter(stats['count_collected']),
           commentCount: counter(stats['count_commented']),
           shareCount: counter(stats['count_shared']),
+          playCount: row['is_private'] == true
+              ? null
+              : playlistPlayCount(stats) ?? playlistPlayCount(row),
           collected: flag(state['is_collected']),
         );
       }

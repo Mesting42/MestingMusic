@@ -93,6 +93,24 @@ class NeteaseRewardsRepository implements NeteaseRewardService {
         : _boolean(profile['mobileSign']);
   }
 
+  /// Forward the live account's current task to the official app. The progress
+  /// response supplies the public link; ad delivery and rewards stay there.
+  @override
+  Future<Uri?> readOfficialFreeListenEntry() async {
+    if (!_current) return null;
+    final day = rewardDateKey(_clock());
+    final progress = await _request(progressPath, const {
+      'entranceType': 'FREE_LISTEN',
+    });
+    if (!_current || day != rewardDateKey(_clock())) return null;
+    if (!_ok(progress)) {
+      throw StateError('NetEase free-listening entry rejected');
+    }
+    return NeteaseFreeListenEntry.parse(
+      _object(progress['data'])['actionUrl'],
+    )?.officialActionUri;
+  }
+
   @override
   Future<NeteaseRewardSnapshot> load() async {
     final requestedDay = rewardDateKey(_clock());

@@ -103,7 +103,8 @@ void main() {
       expect(value.duration['knownActualMs'], 150000);
       expect(value.duration['unknownActualEvents'], 1);
       expect(value.starts['events'], 1);
-      expect(value.starts['recentPlayConfirmed'], 1);
+      expect(value.starts['recentPlayConfirmed'], 0);
+      expect(value.starts['legacyRecentPlayMatches'], 1);
       final states = value.duration['states'] as Map;
       expect(states['accepted']['knownActualMs'], 120000);
       expect(states['queued']['unknownActualEvents'], 1);

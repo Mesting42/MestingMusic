@@ -1,3 +1,5 @@
+import 'dart:math';
+
 enum PlaybackMode {
   sequential,
   list,
@@ -33,6 +35,13 @@ class PlaybackOrder {
   const PlaybackOrder({this.repeat = PlaybackRepeat.off, this.shuffle = false});
   final PlaybackRepeat repeat;
   final bool shuffle;
+
+  /// Pick the initial recording once, before resolving its playback source.
+  int startIndex(int length) =>
+      shuffle && length > 1 ? Random().nextInt(length) : 0;
+
+  String get combinationLabel =>
+      '${shuffle ? '随机播放' : '顺序播放'} · ${repeat == PlaybackRepeat.off ? '不循环' : repeat.label}';
 
   /// Shared wording for the queue controls, their HUD and the toolbar badge.
   String get label => legacy.label;

@@ -43,12 +43,13 @@ class NeteaseApi {
   NeteaseSession? get session => _session;
   Map<String, String> get cookies => Map.unmodifiable(_cookies);
 
-  /// Request-local native candidate identity cannot mutate the account jar.
+  /// Playback file uploads use a request-local transport profile.
   Future<Map<String, dynamic>> reportNativePlayback({
     required Map<String, Object?> log,
     required DateTime eventTime,
     required int sequence,
     required String? expectedCredential,
+    bool desktop = false,
   }) async {
     final generation = _generation;
     if (_session == null || _session?.credentialId != expectedCredential) {
@@ -61,6 +62,7 @@ class NeteaseApi {
       log: log,
       eventTime: eventTime,
       sequence: sequence,
+      desktop: desktop,
     );
     if (generation != _generation ||
         _session?.credentialId != expectedCredential) {
@@ -293,6 +295,9 @@ class NeteaseApi {
           'encodeType': q('level') == 'vivid' ? 'mp3' : 'flac',
           if (q('level') == 'sky') 'immerseType': 'c51',
         };
+      case '/song/music/detail':
+        path = '/api/song/music/detail/get';
+        data = {'songId': int.parse('${q('id')}')};
       case '/song/other/message':
         path = '/api/song/other/message';
         data = {'songId': int.parse('${q('songId')}')};

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/persistence/app_preferences.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_success_feedback.dart';
+import '../../../shared/widgets/success_confetti.dart';
 import '../beta_entry_flow.dart';
 import '../beta_entry_back_state.dart';
 import '../../music_platform/music_platform_providers.dart';
@@ -121,7 +122,7 @@ class _BetaEntryCoordinatorState extends ConsumerState<BetaEntryCoordinator> {
                 key: _navigator,
                 observers: [_backState],
                 onGenerateRoute: (_) =>
-                    betaEntryRoute<void>(const BetaWelcomePage()),
+                    betaLoginRoute<void>(const BetaWelcomePage()),
               ),
             );
     } else if (stage == BetaEntryStage.success ||
@@ -138,6 +139,10 @@ class _BetaEntryCoordinatorState extends ConsumerState<BetaEntryCoordinator> {
             key: _guide,
             onFinish: () => ref.read(betaEntryFlowProvider.notifier).finish(),
           ),
+          if (stage == BetaEntryStage.success)
+            const Positioned.fill(
+              child: IgnorePointer(child: SafeArea(child: SuccessConfetti())),
+            ),
           if (stage == BetaEntryStage.success)
             Positioned.fill(
               child: IgnorePointer(

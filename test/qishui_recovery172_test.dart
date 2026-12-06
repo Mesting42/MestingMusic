@@ -79,7 +79,13 @@ void main() {
       expect(attempts, [song172(0).id]);
     });
   }
-  for (final command in ['replace', 'manual', 'next', 'completion']) {
+  for (final command in [
+    'replace',
+    'owned playlist',
+    'manual',
+    'next',
+    'completion',
+  ]) {
     test(
       '$command skips failed resolution and binds the next playable source',
       () async {
@@ -93,8 +99,12 @@ void main() {
           if (track.id == song172(1).id) throw refused172;
           return track.copyWith(audioAsset: 'file:///fixture/${track.id}.m4a');
         }, skipUnplayableTrack: qishuiCanSkipPlaybackFailure);
-        if (command == 'replace') {
-          await handler.replaceQueue([song172(1), song172(2), song172(3)]);
+        if (command == 'replace' || command == 'owned playlist') {
+          await handler.replaceQueue([
+            song172(1),
+            song172(2),
+            song172(3),
+          ], ownerCurrent: command == 'owned playlist' ? () => true : null);
         } else {
           await handler.replaceQueue([
             song172(0),

@@ -105,8 +105,9 @@ void main() {
     'all typed destinations survive persisted notification and URI roundtrip',
     () {
       for (final kind in NoticeTargetKind.values) {
+        final invite = kind == NoticeTargetKind.togetherInvitation;
         final row = {
-          'platform': 'netease',
+          'platform': invite ? 'kugou' : 'netease',
           'scope': 'owner',
           'target': jsonEncode(
             NoticeTarget(
@@ -114,6 +115,8 @@ void main() {
               id: '42',
               resourceKind: 'song',
               resourceId: '123',
+              roomId: invite ? '456' : '',
+              eventId: invite ? 'room_event-456' : '',
               category: 'artist',
               name: 'A & B',
             ).toJson(),
@@ -125,6 +128,10 @@ void main() {
         expect(target.kind, kind);
         expect(target.name, 'A & B');
         expect(target.category, 'artist');
+        if (invite) {
+          expect(target.roomId, '456');
+          expect(target.eventId, 'room_event-456');
+        }
       }
     },
   );

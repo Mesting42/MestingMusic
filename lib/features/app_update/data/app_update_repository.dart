@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
 
 import '../domain/app_update_models.dart';
 import 'app_update_platform.dart';
@@ -89,14 +90,16 @@ class AppUpdateRepository {
        _manifestUrl = manifestUrl ?? Uri.parse(defaultManifestUrl),
        _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
 
-  static String get defaultManifestUrl => DistributionChannel.isBeta
+  static String get defaultManifestUrl =>
+      isWindowsDesktop || DistributionChannel.isBeta
       ? DistributionChannel.updateManifestUrl
       : const String.fromEnvironment(
           'APP_UPDATE_MANIFEST_URL',
           defaultValue:
               'https://mesting-d5gm7tuhxacddccfb-1331507389.tcloudbaseapp.com/releases/android/latest.json',
         );
-  static String get expectedPackageName => DistributionChannel.isBeta
+  static String get expectedPackageName =>
+      isWindowsDesktop || DistributionChannel.isBeta
       ? DistributionChannel.packageName
       : const String.fromEnvironment(
           'APP_UPDATE_PACKAGE_NAME',
@@ -120,6 +123,14 @@ class AppUpdateRepository {
 
   Future<AppUpdateCheckResult> check() async {
     try {
+      if (isWindowsDesktop &&
+          _releaseSource == null &&
+          (_manifestUrl.scheme != 'https' || _manifestUrl.host.isEmpty)) {
+        throw const AppUpdateException(
+          '当前发行包未配置 Windows 更新服务',
+          code: 'update_channel',
+        );
+      }
       final current = await currentVersion();
       if (current.packageName != expectedPackageName) {
         throw const AppUpdateException('当前安装包标识不受支持', code: 'package');
@@ -164,7 +175,17 @@ class AppUpdateRepository {
       if (decoded is! Map<String, Object?>) {
         throw const FormatException('更新清单不是 JSON 对象');
       }
-      final manifest = AppUpdateManifest.fromJson(decoded);
+      // Windows uses its own installer URL while sharing the digest,
+      // version comparison and resumable transfer code with Android.
+      final manifest = AppUpdateManifest.fromJson(
+        isWindowsDesktop
+            ? {...decoded, 'apkUrl': decoded['installerUrl']}
+            : decoded,
+      );
+      if (isWindowsDesktop &&
+          !manifest.apkUrl.path.toLowerCase().endsWith('.exe')) {
+        throw const AppUpdateException('Windows 安装包地址无效', code: 'installer');
+      }
       if (manifest.packageName != expectedPackageName) {
         throw const AppUpdateException('更新包与当前应用不匹配', code: 'package');
       }
@@ -619,6 +640,9 @@ class AppUpdateRepository {
 
   Future<void> installApk(String path) async {
     final manifest = _verifiedDownloads[path];
+    if (isWindowsDesktop && manifest == null) {
+      throw const AppUpdateException('请先下载并校验 Windows 安装包', code: 'installer');
+    }
     if (manifest != null) {
       final file = File(path);
       if (!await file.exists() ||
@@ -653,9 +677,10 @@ class AppUpdateRepository {
       '_',
     );
     final digestPrefix = manifest.sha256.substring(0, 12);
+    final extension = isWindowsDesktop ? 'exe' : 'apk';
     final target = File(
       '${directory.path}${Platform.pathSeparator}'
-      'mesting-music-$safeVersion-${manifest.versionCode}-$digestPrefix.apk',
+      'mesting-music-$safeVersion-${manifest.versionCode}-$digestPrefix.$extension',
     );
     return _UpdateFiles(
       directory: directory,
@@ -730,7 +755,7 @@ class AppUpdateRepository {
       if (entity is File &&
           !keep.contains(entity.path) &&
           entity.uri.pathSegments.last.startsWith('mesting-music-') &&
-          (entity.path.endsWith('.apk') ||
+          (entity.path.endsWith(isWindowsDesktop ? '.exe' : '.apk') ||
               entity.path.endsWith('.partial') ||
               entity.path.endsWith('.http.json'))) {
         await _deleteIfPresent(entity);

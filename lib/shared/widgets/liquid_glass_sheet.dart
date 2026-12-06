@@ -2,8 +2,13 @@ import 'music_glass_material.dart';
 import '../../features/themes/glass_rendering_mode.dart';
 
 import 'package:flutter/material.dart';
+import '../../app/windows/desktop_glass.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassMotionMaterial;
+import '../../features/themes/glass_interaction.dart';
 
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../features/themes/music_theme_tokens.dart';
 import '../layout/adaptive_layout.dart';
 import 'beta_content_insets.dart';
@@ -24,6 +29,10 @@ Future<T?> showLiquidGlassBottomSheet<T>({
   bool isScrollControlled = false,
   bool useSafeArea = false,
   bool isDismissible = true,
+  bool desktopCloseButton = true,
+  double desktopMaxWidth = 680,
+  bool desktopDenseGlass = false,
+  bool desktopQueueMotion = false,
   bool enableDrag = true,
   bool? showDragHandle,
   bool showTopHighlight = true,
@@ -40,6 +49,7 @@ Future<T?> showLiquidGlassBottomSheet<T>({
   // Some retained-tab drawers sit above the persistent music controls.
   // Apply the shell's current clearance outside the visible sheet surface.
   bool aboveMusicChrome = false,
+  bool followKeyboard = false,
   bool essentialPlayerTransition = false,
   // Exposes only this installed route, allowing an owning operation to remove
   // its own sheet after cancellation without popping an unrelated page.
@@ -86,6 +96,103 @@ Future<T?> showLiquidGlassBottomSheet<T>({
       : 0.0;
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   final localizations = MaterialLocalizations.of(context);
+  if (isWindowsDesktop) {
+    // Keep the existing operation and route result contracts. Desktop uses a
+    // centered dialog with a visible close action and bounded content height.
+    final route = DialogRoute<T>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierDismissible: isDismissible,
+      animationStyle: desktopQueueMotion
+          ? AnimationStyle(
+              duration: PlayerMotionPolicy.durationOf(
+                context,
+                const Duration(milliseconds: 255),
+              ),
+              reverseDuration: PlayerMotionPolicy.durationOf(
+                context,
+                const Duration(milliseconds: 195),
+              ),
+            )
+          : sheetAnimationStyle,
+      barrierColor: barrierColor ?? Colors.black54,
+      builder: (dialogContext) {
+        final theme =
+            themeBuilder?.call(dialogContext) ?? Theme.of(dialogContext);
+        final content = Dialog(
+          clipBehavior: Clip.antiAlias,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 24,
+          ),
+          child: DesktopGlass(
+            radius: 18,
+            dense: desktopDenseGlass,
+            edgeHighlight: desktopDenseGlass,
+            tint: theme.colorScheme.surfaceContainerHigh,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: desktopMaxWidth,
+                maxHeight: MediaQuery.sizeOf(dialogContext).height * .82,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isDismissible && desktopCloseButton)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 10, 12, 4),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: IconButton(
+                          tooltip: '关闭',
+                          onPressed: () => navigator.maybePop(),
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                        ),
+                      ),
+                    ),
+                  Flexible(child: Builder(builder: builder)),
+                ],
+              ),
+            ),
+          ),
+        );
+        final motion = ModalRoute.of(dialogContext)?.animation;
+        // Only the queue menu borrows the right-hand direction of its trigger.
+        // The route still owns the barrier fade, Escape and focus restoration.
+        final animated =
+            desktopQueueMotion &&
+                motion != null &&
+                !MediaQuery.disableAnimationsOf(dialogContext)
+            ? SlideTransition(
+                position: motion
+                    .drive(CurveTween(curve: Curves.easeOutCubic))
+                    .drive(
+                      Tween(begin: const Offset(.045, .012), end: Offset.zero),
+                    ),
+                child: ScaleTransition(
+                  alignment: Alignment.centerRight,
+                  scale: motion
+                      .drive(CurveTween(curve: Curves.easeOutCubic))
+                      .drive(Tween(begin: .92, end: 1.0)),
+                  child: content,
+                ),
+              )
+            : content;
+        return Theme(data: theme, child: animated);
+      },
+    );
+    final pending = navigator.push(route);
+    onRouteCreated?.call(route);
+    final result = await pending;
+    if (waitForExit) await route.completed;
+    return result;
+  }
   // Keep the framework helper's captured themes, dismissal semantics and
   // route-owned controller. The route reference also lets callers wait until
   // the closing overlay has really been removed, including interrupted entry.
@@ -125,32 +232,54 @@ Future<T?> showLiquidGlassBottomSheet<T>({
           blurSigma > 0 &&
           surfaceColor == null &&
           surfaceColorBuilder == null;
-      final surface = LiquidGlassSurface(
-        key: liquidGlassSheetSurfaceKey,
-        borderRadius:
-            borderRadius ??
-            const BorderRadius.only(
-              topLeft: Radius.circular(30),
-              topRight: Radius.circular(30),
-            ),
-        showDragHandle: showDragHandle ?? false,
-        showTopHighlight: showTopHighlight,
-        showShadow: showShadow,
-        showDecorativeGlow: showDecorativeGlow,
-        blurSigma: blurSigma,
-        lightweightFrost: lightweightFrost,
-        surfaceColor: surfaceColor,
-        surfaceColorBuilder: surfaceColorBuilder,
+      final surface = GlassMotionMaterial(
         child: aboveMusicChrome
             ? Builder(builder: builder)
             : builder(sheetContext),
+        builder: (context, quality, child) => LiquidGlassSurface(
+          key: liquidGlassSheetSurfaceKey,
+          borderRadius:
+              borderRadius ??
+              const BorderRadius.only(
+                topLeft: Radius.circular(30),
+                topRight: Radius.circular(30),
+              ),
+          showDragHandle: showDragHandle ?? false,
+          showTopHighlight: showTopHighlight,
+          showShadow: showShadow,
+          showDecorativeGlow: showDecorativeGlow,
+          blurSigma: blurSigma,
+          lightweightFrost:
+              lightweightFrost ||
+              quality == 0 &&
+                  blurSigma > 0 &&
+                  surfaceColor == null &&
+                  surfaceColorBuilder == null,
+          surfaceColor: surfaceColor,
+          surfaceColorBuilder: surfaceColorBuilder,
+          child: child!,
+        ),
       );
       // Application-owned sheets can opt out of a captured player palette.
       // Resolve inside the route so a system appearance change also updates
       // the glass surface, not just its foreground content.
-      final themedSurface = themeBuilder == null
+      final animation = ModalRoute.of(sheetContext)?.animation;
+      final movingSurface = animation == null
           ? surface
-          : Theme(data: themeBuilder(sheetContext), child: surface);
+          : GlassTransitionActivity(animation: animation, child: surface);
+      final themedSurface = themeBuilder == null
+          ? movingSurface
+          : Theme(data: themeBuilder(sheetContext), child: movingSurface);
+      if (followKeyboard) {
+        // The modal route's constraints do not account for the IME. Apply
+        // the Android inset to the surface once so the composer stays visible.
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: themedSurface,
+        );
+      }
       if (!aboveMusicChrome) return themedSurface;
       return Padding(
         padding: EdgeInsets.only(bottom: chromeBottom),
@@ -205,6 +334,41 @@ class LiquidGlassSurface extends StatelessWidget {
     // Retain text/buttons independently of the live backdrop in both motion
     // and rest. Moving a full-material sheet must not repaint its content.
     final content = RepaintBoundary(child: panel);
+    if (isWindowsDesktop) {
+      final radius = borderRadius.topLeft.x;
+      final uniform = borderRadius == BorderRadius.circular(radius);
+      return ClipRRect(
+        borderRadius: borderRadius,
+        child: DesktopGlass(
+          radius: uniform ? radius : 0,
+          tint: resolvedSurfaceColor,
+          lens: blurSigma > 0 && !lightweightFrost,
+          child: showDragHandle
+              ? Stack(
+                  children: [
+                    content,
+                    Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 7),
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: .55,
+                            ),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : content,
+        ),
+      );
+    }
     final body = _LiquidGlassSurfaceBody(
       borderRadius: borderRadius,
       showDragHandle: showDragHandle,

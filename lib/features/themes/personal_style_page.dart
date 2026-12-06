@@ -11,10 +11,11 @@ import '../../shared/widgets/beta_glass_controls.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import '../lyrics/presentation/lyric_style_slider.dart';
 import '../../shared/widgets/beta_swipe_pages.dart';
 import 'personal_style.dart';
 import 'personal_decorations.dart';
+import '../../core/platform/windows_desktop.dart';
 
 /// Uses the same retained swipe viewport as Download Manager. Each page owns
 /// its scroll position; clicks and horizontal drags share one selected index.
@@ -26,12 +27,21 @@ class PersonalStylePage extends ConsumerStatefulWidget {
 
 class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
   int _page = 0;
-  Future<void> _change(Map<String, Object?> patch) async {
+  DesktopLyricTarget _lyricTarget = DesktopLyricTarget.both;
+  Future<void> _change(
+    Map<String, Object?> patch, {
+    bool lyrics = false,
+  }) async {
     try {
       final values = patch.length == 1 && patch.containsKey('palette')
           ? personalPaletteBundle(patch['palette']! as String)
           : patch;
-      await ref.read(personalStyleProvider.notifier).change(values);
+      final controller = ref.read(personalStyleProvider.notifier);
+      if (isWindowsDesktop && lyrics) {
+        await controller.changeDesktopLyrics(_lyricTarget, values);
+      } else {
+        await controller.change(values);
+      }
     } catch (_) {
       if (mounted) {
         showMusicNotice(
@@ -77,20 +87,13 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(label),
-      Semantics(
+      LyricStyleSlider(
+        key: ValueKey('style-slider-$key'),
         label: label,
-        child: GlassSlider(
-          key: ValueKey('style-slider-$key'),
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          quality: GlassQuality.standard,
-          useOwnLayer: true,
-          activeColor: Theme.of(context).colorScheme.primary,
-          inactiveColor: Theme.of(context).colorScheme.outlineVariant,
-          thumbRadius: 11,
-          onChanged: (v) => _change({key: v}),
-        ),
+        value: value,
+        min: min,
+        max: max,
+        onChanged: (v) => _change({key: v}, lyrics: true),
       ),
       const SizedBox(height: 12),
     ],
@@ -98,6 +101,9 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(personalStyleProvider);
+    final lyricStyle = isWindowsDesktop ? s.forDesktopLyrics(_lyricTarget) : s;
+    Future<void> changeLyrics(Map<String, Object?> patch) =>
+        _change(patch, lyrics: true);
     return PlatformPageFrame(
       settingsPage: true,
       title: '我的风格',
@@ -190,10 +196,29 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                       ),
                     ],
                     if (index == 1) ...[
+                      if (isWindowsDesktop)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Center(
+                            child: MusicGlassSegments<DesktopLyricTarget>(
+                              groupValue: _lyricTarget,
+                              children: const {
+                                DesktopLyricTarget.both: Text('同时应用'),
+                                DesktopLyricTarget.sidebar: Text('右侧歌词栏'),
+                                DesktopLyricTarget.player: Text('歌曲播放器'),
+                              },
+                              onValueChanged: (target) {
+                                if (target != null) {
+                                  setState(() => _lyricTarget = target);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
                       LyricPresentationPicker(
-                        selected: s.lyricPresentation,
+                        selected: lyricStyle.lyricPresentation,
                         onSelected: (value) =>
-                            _change({'lyricPresentation': value.name}),
+                            changeLyrics({'lyricPresentation': value.name}),
                       ),
                       Container(
                         padding: const EdgeInsets.all(24),
@@ -211,20 +236,22 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                               '今晚，让音乐陪你',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontFamily: s.serif ? 'serif' : null,
-                                fontSize: s.lyricSize == 0
-                                    ? s.lyricPresentation ==
+                                fontFamily: lyricStyle.serif ? 'serif' : null,
+                                fontSize: lyricStyle.lyricSize == 0
+                                    ? lyricStyle.lyricPresentation ==
                                               LyricPresentation.clear
                                           ? MusicTypography.headingSize
                                           : 28
-                                    : s.lyricSize,
-                                height: s.lineHeight == 0 ? 1.4 : s.lineHeight,
-                                fontWeight: s.lyricWeight == 1
+                                    : lyricStyle.lyricSize,
+                                height: lyricStyle.lineHeight == 0
+                                    ? 1.4
+                                    : lyricStyle.lineHeight,
+                                fontWeight: lyricStyle.lyricWeight == 1
                                     ? FontWeight.w400
                                     : FontWeight.w600,
-                                color: s.lyricColor == null
+                                color: lyricStyle.lyricColor == null
                                     ? Theme.of(context).colorScheme.primary
-                                    : Color(s.lyricColor!),
+                                    : Color(lyricStyle.lyricColor!),
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -240,7 +267,7 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           BetaGlassButton(
                             height: 38,
                             horizontalPadding: 12,
-                            onPressed: () => _change({
+                            onPressed: () => changeLyrics({
                               'lyricSize': 0,
                               'lineHeight': 0,
                               'lyricWeight': 0,
@@ -252,7 +279,7 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           BetaGlassButton(
                             height: 38,
                             horizontalPadding: 12,
-                            onPressed: () => _change({
+                            onPressed: () => changeLyrics({
                               'lyricSize': 28,
                               'lineHeight': 1.4,
                               'lyricWeight': 2,
@@ -262,7 +289,7 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           BetaGlassButton(
                             height: 38,
                             horizontalPadding: 12,
-                            onPressed: () => _change({
+                            onPressed: () => changeLyrics({
                               'lyricSize': 26,
                               'lineHeight': 1.6,
                               'lyricWeight': 1,
@@ -272,7 +299,7 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           BetaGlassButton(
                             height: 38,
                             horizontalPadding: 12,
-                            onPressed: () => _change({
+                            onPressed: () => changeLyrics({
                               'lyricSize': 34,
                               'lineHeight': 1.5,
                               'lyricWeight': 2,
@@ -287,25 +314,28 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                         child: BetaSwitchTile(
                           title: const Text('系统衬线字体'),
                           subtitle: const Text('使用设备提供的字体，不下载字体文件'),
-                          value: s.serif,
-                          onChanged: (v) => _change({'serif': v}),
+                          value: lyricStyle.serif,
+                          onChanged: (v) => changeLyrics({'serif': v}),
                         ),
                       ),
                       _slider(
                         '字号',
                         'lyricSize',
-                        s.lyricSize == 0
-                            ? s.lyricPresentation == LyricPresentation.clear
+                        lyricStyle.lyricSize == 0
+                            ? lyricStyle.lyricPresentation ==
+                                      LyricPresentation.clear
                                   ? MusicTypography.headingSize
                                   : 28
-                            : s.lyricSize,
+                            : lyricStyle.lyricSize,
                         20,
                         40,
                       ),
                       _slider(
                         '行距',
                         'lineHeight',
-                        s.lineHeight == 0 ? 1.4 : s.lineHeight,
+                        lyricStyle.lineHeight == 0
+                            ? 1.4
+                            : lyricStyle.lineHeight,
                         1.1,
                         2.4,
                       ),
@@ -318,7 +348,7 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           BetaGlassButton(
                             height: 38,
                             horizontalPadding: 12,
-                            onPressed: () => _change({'lyricColor': null}),
+                            onPressed: () => changeLyrics({'lyricColor': null}),
                             child: const Text('默认'),
                           ),
                           for (final color in [
@@ -327,9 +357,11 @@ class _PersonalStylePageState extends ConsumerState<PersonalStylePage> {
                           ])
                             LyricHighlightSwatch(
                               color: color,
-                              selected: s.lyricColor == color.toARGB32(),
-                              onPressed: () =>
-                                  _change({'lyricColor': color.toARGB32()}),
+                              selected:
+                                  lyricStyle.lyricColor == color.toARGB32(),
+                              onPressed: () => changeLyrics({
+                                'lyricColor': color.toARGB32(),
+                              }),
                             ),
                         ],
                       ),

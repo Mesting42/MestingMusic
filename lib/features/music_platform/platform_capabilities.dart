@@ -19,6 +19,8 @@ bool supportsPlatformFeature(
   PlatformFeature feature,
 ) => platform == MusicPlatform.qishui
     ? feature == PlatformFeature.effectsCatalog
+    : platform == MusicPlatform.netease
+    ? feature == PlatformFeature.recognition
     : platform == MusicPlatform.kugou || platform == null;
 
 class PlatformFeatureGate extends ConsumerWidget {

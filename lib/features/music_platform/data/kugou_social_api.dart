@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 
@@ -13,6 +14,7 @@ import 'kugou_short_token.dart';
 import 'kugou_v4_grade_protocol.dart';
 
 enum KugouSocialRoute {
+  searchUsers('gateway.kugou.com', '/extsearchservice/v3/user_search'),
   friends('relationuser.kugou.com', '/v2/friends_list'),
   following('relationuser.kugou.com', '/v4/follow_list'),
   fans('relationuser.kugou.com', '/v3/fans_list'),
@@ -26,20 +28,35 @@ enum KugouSocialRoute {
     '/sing7/relation/json/v2/friend_recommend_after_follow',
   ),
   chatRelation('gateway.kugou.com', '/relationuser/v3/get_rel'),
-  // UikitMsgSendApi uses the dedicated message host. The relation gateway
-  // accepts the read contracts above, but it does not acknowledge this write
-  // contract reliably and returns the generic business-error response.
-  chatSend('msg.mobile.kugou.com', '/v3/chat/push/'),
-  // ChatGetFriendInfoProtocol and the public profile use the same relation
-  // response. The ta_info object contains the profile fields and relation.
-  profile('gateway.kugou.com', '/relationuser/v3/get_rel'),
-  follow('relationuser.kugou.com', '/v2/follow'),
+  profile('usercenter.kugou.com', '/v5/get_ta_info'),
+  ownProfile('usercenter.kugou.com', '/v3/get_my_info'),
+  profilePlaylistCount(
+    'gateway.kugou.com',
+    '/cloudlist.service/v1/get_user_abstract',
+  ),
+  profileAvatarPendant('welfare.kugou.com', '/pendant/v2/get_user_pendant'),
+  profileMultiBackground('relationuser.kugou.com', '/v1/get_ta_multi_bg'),
+  profileFans('relationuser.kugou.com', '/v2/t_fans_list'),
+  profileFollowing('relationuser.kugou.com', '/v3/t_follow_list'),
+  // ChatSendProtocol's ordinary friend route is listen.mcenter.url.chat_send_v1.
+  // The official gateway provides TLS for the configured legacy service.
+  chatSend('gateway.kugou.com', '/msg.mobile/v1/chat/send'),
+  offlineMessages('gateway.kugou.com', '/msg.mobile/v3/sync/fetch'),
+  chatHistory('gateway.kugou.com', '/msg.mobile/v3/msgtag/history'),
+  follow('gateway.kugou.com', '/relation.user/v2/follow'),
   unfollow('relationuser.kugou.com', '/v1/unfollow'),
+  singerFollow('gateway.kugou.com', '/followservice/v3/follow_singer'),
+  singerUnfollow('gateway.kugou.com', '/followservice/v3/unfollow_singer'),
+  singerFollowInfo('gateway.kugou.com', '/followservice/v1/get_follow_info'),
   // FollowListen's current official base is m2fxgroup/genting/v4. The older
   // gateway/yiqiting prefix can return a generic status=0 even with a valid
   // room payload, which made every pair action look unconfirmed.
   invitations('m2fxgroup.kugou.com', '/genting/v4/member/friends'),
   createRoom('m2fxgroup.kugou.com', '/genting/v4/musicroom/init'),
+  roomDiscovery(
+    'gateway.kugou.com',
+    '/homediscoverrec/v1/client/listen_together',
+  ),
   enterRoom('m2fxgroup.kugou.com', '/genting/v4/musicroom/enter'),
   roomStatus('m2fxgroup.kugou.com', '/genting/v4/musicroom/get_status'),
   roomHeartbeat('m2fxgroup.kugou.com', '/genting/v4/member/rpt'),
@@ -49,10 +66,15 @@ enum KugouSocialRoute {
   closeRoom('m2fxgroup.kugou.com', '/genting/v4/musicroom/close'),
   quitRoom('m2fxgroup.kugou.com', '/genting/v4/musicroom/quit'),
   roomMessage('m2fxgroup.kugou.com', '/genting/v4/musicroom/message'),
+  voiceConfig('m2fxgroup.kugou.com', '/genting/v4/mic/getMicConfig'),
+  voicePermission('m2fxgroup.kugou.com', '/genting/v4/mic/checkCanMic'),
   atmosphere('m2fxgroup.kugou.com', '/genting/v4/musicroom/update_dress'),
   playerSnapshot('m2fxgroup.kugou.com', '/genting/v4/music/sync_player'),
   playerAction('m2fxgroup.kugou.com', '/genting/v4/music/player_opr'),
   switchSong('m2fxgroup.kugou.com', '/genting/v4/music/sw'),
+  roomPlaylist('m2fxgroup.kugou.com', '/genting/v4/music/fetch_list'),
+  addRoomSongs('m2fxgroup.kugou.com', '/genting/v4/music/add'),
+  editRoomSongs('m2fxgroup.kugou.com', '/genting/v4/music/edit'),
   history(
     'm2fxgroup.kugou.com',
     '/genting/v4/history/getUserListenHistoryList',
@@ -77,6 +99,27 @@ class KugouSocialApi {
   KugouSocialApi(this.official);
   final KugouOfficialApi official;
   Future<Map<String, String>>? _device;
+
+  static MusicNetworkOperation operation(KugouSocialRoute route) =>
+      switch (route) {
+        KugouSocialRoute.follow ||
+        KugouSocialRoute.singerFollow ||
+        KugouSocialRoute.singerUnfollow ||
+        KugouSocialRoute.unfollow => MusicNetworkOperation.kugouSocialFollow,
+        KugouSocialRoute.chatSend => MusicNetworkOperation.kugouPrivateSend,
+        KugouSocialRoute.createRoom ||
+        KugouSocialRoute.enterRoom ||
+        KugouSocialRoute.invite ||
+        KugouSocialRoute.closeRoom ||
+        KugouSocialRoute.quitRoom ||
+        KugouSocialRoute.roomMessage ||
+        KugouSocialRoute.playerAction ||
+        KugouSocialRoute.switchSong ||
+        KugouSocialRoute.addRoomSongs ||
+        KugouSocialRoute.editRoomSongs ||
+        KugouSocialRoute.atmosphere => MusicNetworkOperation.kugouTogetherWrite,
+        _ => MusicNetworkOperation.kugouSocialRead,
+      };
 
   Future<Map<String, String>> registeredDevice() => _device ??= _readDevice();
 
@@ -122,16 +165,6 @@ class KugouSocialApi {
     }
   }
 
-  String nativeToken(PlatformSession owner, int seconds) {
-    final auth = owner.kugouBiCredential;
-    if (auth == null) return owner.kugouOfficialToken;
-    return KugouShortToken.calculate(
-      longToken: auth.longToken,
-      totpKey: auth.totpKey,
-      serverTimeSeconds: seconds,
-    );
-  }
-
   Future<Object?> relation(
     KugouSocialRoute route,
     PlatformSession owner, {
@@ -145,7 +178,7 @@ class KugouSocialApi {
       owner,
       headers: headers,
       makeBody: (seconds) {
-        final token = nativeToken(owner, seconds);
+        final token = kugouNativeToken(owner, seconds);
         if (singleEnvelope) {
           return {
             ...fields,
@@ -162,7 +195,16 @@ class KugouSocialApi {
         final secret = KugouV4GradeProtocol.createExchangeSecret();
         return {
           ...fields,
-          if (route != KugouSocialRoute.chatRelation) 'plat': 1,
+          // SingerFollowDataModel uses SystemUtils.c3 -> b33.b.p, whose
+          // Android value is the string "0". Relation-center account routes
+          // retain their own numeric platform value.
+          if (route != KugouSocialRoute.chatRelation)
+            'plat':
+                route == KugouSocialRoute.singerFollow ||
+                    route == KugouSocialRoute.singerUnfollow ||
+                    route == KugouSocialRoute.singerFollowInfo
+                ? '0'
+                : 1,
           'userid': int.parse(owner.userId),
           'p': relationKey({'clienttime': seconds, 'key': secret}),
           'params': KugouV4GradeProtocol.sealExchangeParams(
@@ -184,11 +226,59 @@ class KugouSocialApi {
       owner,
       makeBody: (seconds) => {
         ...fields,
-        'userid': int.parse(owner.userId),
-        'token': nativeToken(owner, seconds),
+        'userid': route == KugouSocialRoute.profilePlaylistCount
+            ? owner.userId
+            : int.parse(owner.userId),
+        'token': kugouNativeToken(owner, seconds),
       },
     );
   }
+
+  /// FollowListen's initial short-queue recommendations use the room variant
+  /// of Discover. It has a separate endpoint from ordinary listening and FM.
+  Future<Object?> roomDiscovery(
+    PlatformSession owner, {
+    required int limit,
+    required Future<void> abortTrigger,
+  }) => _request(
+    KugouSocialRoute.roomDiscovery,
+    owner,
+    abortTrigger: abortTrigger,
+    extraQuery: {
+      'platform': 'android',
+      'module_key': 'home_discover_rec',
+      'module_id': '1',
+      'userid': owner.userId,
+    },
+    makeBody: (_) => {
+      'support': 'only_song',
+      'userid': int.parse(owner.userId),
+      'recall_type': 'song',
+      'today_play_num': 0,
+      'pagesize': limit.clamp(3, 30),
+      'go_ky_extra': const [
+        {'key': 'play_mode', 'val': '2'},
+        {'key': 'no_mv_ret', 'val': '1'},
+      ],
+    },
+  );
+
+  /// The mic endpoints use AbsFollowListenBaseProtocol.a/b (GET), while room
+  /// mutations use j/k (JSON POST). Keep their parameters in the signed query
+  /// so the server sees the room and account in the expected request location.
+  Future<Object?> listenGet(
+    KugouSocialRoute route,
+    PlatformSession owner, {
+    Map<String, String> fields = const {},
+  }) => _request(
+    route,
+    owner,
+    makeQuery: (seconds) => {
+      ...fields,
+      'userid': owner.userId,
+      'token': kugouNativeToken(owner, seconds),
+    },
+  );
 
   /// Recommendation is an older relation-center contract. It uses the
   /// account/device query signature observed in RecommendFriendProtocol rather
@@ -264,6 +354,63 @@ class KugouSocialApi {
     Map<String, Object?> fields,
   ) => _request(KugouSocialRoute.chatSend, owner, makeBody: (_) => fields);
 
+  Future<Object?> offlineMessages(PlatformSession owner) =>
+      _request(KugouSocialRoute.offlineMessages, owner);
+
+  /// The exact tag is obtained from a confirmed conversation/sync record.
+  /// Reuse the current request's registered device, clock and account guard;
+  /// do not construct a second client with an independent login snapshot.
+  Future<Object?> chatHistory(
+    PlatformSession owner,
+    String tag, {
+    String before = '',
+  }) => _request(
+    KugouSocialRoute.chatHistory,
+    owner,
+    extraQuery: {
+      'tag': tag,
+      'filter': '1',
+      'pagesize': '30',
+      if (before.isNotEmpty) 'maxid': before,
+    },
+  );
+
+  /// SearchUserProtocol.b/c uses a string timestamp in the encrypted envelope.
+  /// Only this allowlisted route is used;
+  /// search cancellation must not continue publishing to an old query/account.
+  Future<Object?> searchUsers(
+    PlatformSession owner, {
+    required String query,
+    int page = 1,
+    Future<void>? abortTrigger,
+  }) {
+    final text = query.trim();
+    if (text.isEmpty || text.runes.length > 100 || page < 1 || page > 1000) {
+      throw const KugouOfficialException('请检查要搜索的用户');
+    }
+    return _request(
+      KugouSocialRoute.searchUsers,
+      owner,
+      abortTrigger: abortTrigger,
+      makeBody: (seconds) {
+        final secret = KugouV4GradeProtocol.createExchangeSecret();
+        return {
+          'userid': int.parse(owner.userId),
+          'page': page,
+          'pagesize': 20,
+          'p': relationKey({'clienttime': '$seconds', 'key': secret}),
+          'params': KugouV4GradeProtocol.sealExchangeParams(
+            jsonEncode({
+              'token': kugouNativeToken(owner, seconds),
+              'query': text,
+            }),
+            secret,
+          ),
+        };
+      },
+    );
+  }
+
   Future<Object?> history(
     KugouSocialRoute route,
     PlatformSession owner,
@@ -276,50 +423,98 @@ class KugouSocialApi {
     Map<String, String>? h5Query,
     Map<String, Object?> Function(int seconds)? makeBody,
     Map<String, String> headers = const {},
+    Future<void>? abortTrigger,
+    Map<String, String> extraQuery = const {},
+    Map<String, String> Function(int seconds)? makeQuery,
   }) async {
     check(owner);
     try {
       final device = await registeredDevice();
       check(owner);
       final now = official.clock().millisecondsSinceEpoch;
-      final body = makeBody == null ? '' : jsonEncode(makeBody(now ~/ 1000));
+      final legacyRelation =
+          route == KugouSocialRoute.follow ||
+          route == KugouSocialRoute.unfollow;
+      final bodyFields = makeBody?.call(now ~/ 1000);
+      if (legacyRelation && bodyFields != null) {
+        // AbsUserInfoRequestPackage + AddFollowRequestPackage uses the legacy
+        // appid/appkey/clientver/time MD5 key INSIDE JSON. Its query is dfid
+        // only. Profile/follow-list routes override that base with a signed
+        // query; that override does not describe follow/unfollow's wire format.
+        final appKey = owner.kugouAppId == 1005
+            ? 'OIlwieks28dk2k092lksi2UIkp'
+            : 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
+        bodyFields.remove('plat');
+        bodyFields.addAll({
+          'appid': owner.kugouAppId,
+          'clientver': owner.kugouClientVersion,
+          'mid': device['mid'],
+          'clienttime': now ~/ 1000,
+          'key': md5
+              .convert(
+                utf8.encode(
+                  '${owner.kugouAppId}$appKey${owner.kugouClientVersion}${now ~/ 1000}',
+                ),
+              )
+              .toString(),
+          'dfid': device['dfid'],
+        });
+      }
+      final body = bodyFields == null ? '' : jsonEncode(bodyFields);
       final h5 = h5Query != null;
       final historyIndex =
           route == KugouSocialRoute.history ||
           route == KugouSocialRoute.frequent;
-      final query = {
-        ...?h5Query,
-        ...device,
-        'appid': '${owner.kugouAppId}',
-        'clientver': historyIndex ? '1000' : '${owner.kugouClientVersion}',
-        'clienttime': '${h5 && !historyIndex ? now : now ~/ 1000}',
-        if (route == KugouSocialRoute.friends ||
-            route == KugouSocialRoute.following ||
-            route == KugouSocialRoute.follow ||
-            route == KugouSocialRoute.unfollow)
-          'plat': '1',
-        if (route == KugouSocialRoute.chatSend) ...{
-          'userid': owner.userId,
-          // UikitMsgSendApi uses ParamGenerator.T, which reads n1's current
-          // login token. Relationship calls use o1's short token instead.
-          'token': owner.kugouOfficialToken,
-        },
-        if (h5) ...{
-          'srcappid': '2919',
-          'userid': owner.userId,
-          'token': owner.kugouOfficialToken,
-        },
-      };
-      query['signature'] = h5
-          ? KugouOfficialApi.signature(query, body)
-          : kugouNoticeSignature(owner, query, body);
+      final query = legacyRelation
+          ? <String, String>{'dfid': device['dfid'] ?? '-'}
+          : {
+              ...?h5Query,
+              ...device,
+              'appid': '${owner.kugouAppId}',
+              'clientver': historyIndex
+                  ? '1000'
+                  : '${owner.kugouClientVersion}',
+              'clienttime': '${h5 && !historyIndex ? now : now ~/ 1000}',
+              if (route == KugouSocialRoute.following ||
+                  route == KugouSocialRoute.follow ||
+                  route == KugouSocialRoute.unfollow ||
+                  route == KugouSocialRoute.profile ||
+                  route == KugouSocialRoute.profileFans ||
+                  route == KugouSocialRoute.profileFollowing ||
+                  route == KugouSocialRoute.ownProfile)
+                'plat': '1',
+              if (route == KugouSocialRoute.searchUsers) 'plat': '1',
+              if (route == KugouSocialRoute.chatSend ||
+                  route == KugouSocialRoute.offlineMessages ||
+                  route == KugouSocialRoute.chatHistory) ...{
+                'userid': owner.userId,
+                // ParamGenerator.T reads LoginHelper.n, which calculates a short
+                // token when the official account has issued the required material.
+                'token': kugouNativeToken(owner, now ~/ 1000),
+              },
+              if (route == KugouSocialRoute.offlineMessages)
+                'machine': 'Android',
+              if (h5) ...{
+                'srcappid': '2919',
+                'userid': owner.userId,
+                'token': owner.kugouOfficialToken,
+              },
+              ...extraQuery,
+              ...?makeQuery?.call(now ~/ 1000),
+            };
+      if (!legacyRelation) {
+        query['signature'] = h5
+            ? KugouOfficialApi.signature(query, body)
+            : kugouNoticeSignature(owner, query, body);
+      }
       final response = await sendMusicRequest(
         client: official.client,
         platform: 'kugou',
-        operation: MusicNetworkOperation.other,
+        operation: operation(route),
         timeout: const Duration(seconds: 12),
         maximumResponseBytes: 2 * 1024 * 1024,
         phase: MusicDiagnosticPhase.networkSend,
+        abortTrigger: abortTrigger,
         build: (abort) {
           final request =
               http.AbortableRequest(
@@ -343,13 +538,32 @@ class KugouSocialApi {
       if (response.statusCode != 200) {
         throw const KugouOfficialException('酷狗社交服务响应异常，请重试');
       }
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      // Some legacy rejections contain non-UTF8 text. Numeric service codes
+      // and JSON keys are ASCII and must survive even if that text is malformed.
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+      );
       if (decoded is! Map) throw const FormatException();
       if ('${decoded['status']}' != '1') {
         final code = '${decoded['errcode'] ?? decoded['error_code']}';
+        MusicNetworkDiagnostics.shared.record(
+          platform: 'kugou',
+          operation: operation(route),
+          outcome: MusicNetworkOutcome.business,
+          phase: MusicDiagnosticPhase.responseValidate,
+          status: int.tryParse(code),
+        );
         final login = const {'20018', '30000', '90116'}.contains(code);
+        final failure = switch (route) {
+          KugouSocialRoute.createRoom => '酷狗未确认创建一起听房间',
+          KugouSocialRoute.roomCode => '酷狗未确认生成一起听邀请码',
+          KugouSocialRoute.invite => '酷狗未确认发送好友邀请',
+          KugouSocialRoute.roomMessage => '酷狗未确认发送房间消息',
+          _ => '酷狗未确认这次操作',
+        };
         throw KugouOfficialException(
-          login ? '请重新验证酷狗登录后再试' : '酷狗未确认这次操作，请稍后重试',
+          '${login ? '请重新验证酷狗登录后再试' : failure}'
+          '${int.tryParse(code) == null ? '' : '（错误码 $code）'}',
           loginRequired: login,
           serviceCode: int.tryParse(code),
           outcome: MusicNetworkOutcome.business,

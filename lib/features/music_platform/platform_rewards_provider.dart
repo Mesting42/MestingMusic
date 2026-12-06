@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/persistence/app_preferences.dart';
+import '../../core/network/music_http_client.dart';
+import 'data/kugou_official_api.dart';
 import 'data/platform_rewards_repository.dart';
 import 'domain/platform_rewards.dart';
 import 'domain/platform_session.dart';
@@ -15,14 +17,27 @@ final platformRewardClockProvider = Provider<DateTime Function()>(
   (ref) => DateTime.now,
 );
 
-final platformRewardServiceProvider = Provider<PlatformRewardService>(
-  (ref) => PlatformRewardsRepository(
-    ref.watch(retainedKugouScopeProvider)!.api,
-    allowMutation: () => ref.mounted && !ref.read(diagnosticActivityProvider),
-  ),
-);
+final platformRewardServiceProvider = Provider<PlatformRewardService>((ref) {
+  final scope = ref.watch(retainedKugouScopeProvider)!;
+  final client = MusicHttpClient();
+  ref.onDispose(client.close);
+  return PlatformRewardsRepository(
+    scope.api,
+    official: KugouOfficialApi(
+      client: client,
+      currentIdentity: () => ref.mounted && scope.current
+          ? ref.read(retainedKugouSessionProvider)
+          : null,
+      device: () => KugouOfficialApi.registeredDevice(scope.api),
+    ),
+    allowMutation: () =>
+        ref.mounted && scope.current && !ref.read(diagnosticActivityProvider),
+  );
+});
 typedef RewardDelay =
     Future<void> Function(Duration interval, Future<void> cancelled);
+
+const platformAdAllClaimedMessage = '今日广告奖励已全部领取，明天再来';
 final platformRewardDelayProvider = Provider<RewardDelay>(
   (ref) => _waitForInterval,
 );
@@ -54,6 +69,7 @@ class PlatformRewardState {
     this.autoAds = true,
     this.action,
     this.adCount = 0,
+    this.adDone = false,
     this.adWaiting = false,
     this.message,
     this.needsVerification = false,
@@ -61,7 +77,7 @@ class PlatformRewardState {
   final String? ownerId, message;
   final RewardSnapshot? snapshot;
   final Set<String> localDates;
-  final bool loading, autoSignIn, autoAds, adWaiting, needsVerification;
+  final bool loading, autoSignIn, autoAds, adDone, adWaiting, needsVerification;
   final RewardAction? action;
   final int adCount;
   Set<String> get signedDates => {...?snapshot?.signedDates, ...localDates};
@@ -74,6 +90,7 @@ class PlatformRewardState {
     RewardAction? action,
     bool clearAction = false,
     int? adCount,
+    bool? adDone,
     bool? adWaiting,
     String? message,
     bool? needsVerification,
@@ -86,6 +103,7 @@ class PlatformRewardState {
     autoAds: autoAds ?? this.autoAds,
     action: clearAction ? null : action ?? this.action,
     adCount: adCount ?? this.adCount,
+    adDone: adDone ?? this.adDone,
     adWaiting: adWaiting ?? this.adWaiting,
     message: message ?? this.message,
     needsVerification: needsVerification ?? this.needsVerification,
@@ -141,6 +159,11 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
         preferences.getStringList(datesKey(owner.userId))?.toSet() ??
         <String>{};
     final automatic = preferences.getBool(autoSignInKey) ?? true;
+    final progress = PlatformAdProgress.read(
+      preferences,
+      owner.userId,
+      rewardDateKey(ref.read(platformRewardClockProvider)()),
+    );
     unawaited(
       Future<void>.microtask(() async {
         if (!_valid(ticket, owner)) return;
@@ -164,11 +187,8 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
       loading: true,
       autoSignIn: automatic,
       autoAds: preferences.getBool(autoAdsKey(owner.userId)) ?? true,
-      adCount: PlatformAdProgress.read(
-        preferences,
-        owner.userId,
-        rewardDateKey(ref.read(platformRewardClockProvider)()),
-      ).count,
+      adCount: progress.count,
+      adDone: progress.done || progress.count >= 8,
     );
   }
 
@@ -249,6 +269,13 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
       // Failed refreshes retain the last confirmed records, never replace them
       // with a fabricated zero-day history or an inactive membership.
       final previous = state.snapshot;
+      final progress = state.action == RewardAction.ad
+          ? null
+          : PlatformAdProgress.read(
+              ref.read(sharedPreferencesProvider),
+              owner.userId,
+              rewardDateKey(snapshot.now),
+            );
       state = state.copyWith(
         snapshot: RewardSnapshot(
           now: snapshot.now,
@@ -260,15 +287,11 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
               : previous?.memberships ?? [],
           recordsAvailable: snapshot.recordsAvailable,
           membershipsAvailable: snapshot.membershipsAvailable,
+          listenTask: snapshot.listenTask,
         ),
         loading: false,
-        adCount: state.action == RewardAction.ad
-            ? null
-            : PlatformAdProgress.read(
-                ref.read(sharedPreferencesProvider),
-                owner.userId,
-                rewardDateKey(snapshot.now),
-              ).count,
+        adCount: progress?.count,
+        adDone: progress == null ? null : progress.done || progress.count >= 8,
       );
     } on Object {
       if (_valid(ticket, owner) && load == _loadVersion) {
@@ -386,9 +409,16 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
     final day = rewardDateKey(state.snapshot?.now ?? clock());
     var progress = PlatformAdProgress.read(preferences, owner.userId, day);
     var successes = progress.count;
-    state = state.copyWith(adCount: successes);
+    state = state.copyWith(
+      adCount: successes,
+      adDone: progress.done || successes >= 8,
+    );
     if (progress.done || successes >= 8) {
-      return const RewardOutcome(true, '今日广告次数已用完', quotaDone: true);
+      return const RewardOutcome(
+        true,
+        platformAdAllClaimedMessage,
+        quotaDone: true,
+      );
     }
     Future<bool> waitGap() async {
       final remaining =
@@ -429,9 +459,10 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
         );
         await progress.save(preferences, owner.userId, day);
         if (!_valid(ticket, owner)) break;
-        return RewardOutcome(
+        state = state.copyWith(adDone: true);
+        return const RewardOutcome(
           true,
-          '今日广告次数已用完，已确认 $successes 次',
+          platformAdAllClaimedMessage,
           quotaDone: true,
         );
       }
@@ -439,7 +470,7 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
         return RewardOutcome(false, '已确认 $successes 次；${result.message}');
       }
       successes++;
-      state = state.copyWith(adCount: successes);
+      state = state.copyWith(adCount: successes, adDone: successes >= 8);
       progress = PlatformAdProgress(
         count: successes,
         lastSuccessMs: clock().millisecondsSinceEpoch,
@@ -450,6 +481,13 @@ class PlatformRewardsController extends Notifier<PlatformRewardState> {
       if (!saved) {
         return RewardOutcome(false, '平台已确认 $successes 次，本机进度未保存，自动领取已停止，请手动核对');
       }
+    }
+    if (successes >= 8 && _valid(ticket, owner)) {
+      return const RewardOutcome(
+        true,
+        platformAdAllClaimedMessage,
+        quotaDone: true,
+      );
     }
     return RewardOutcome(
       true,

@@ -11,6 +11,8 @@ import 'package:video_player/video_player.dart';
 import '../../shared/widgets/mesting_loading_indicator.dart';
 import 'custom_background_controller.dart';
 import 'music_theme_preset.dart';
+import 'music_application_theme.dart';
+import 'music_theme_tokens.dart';
 import 'theme_controller.dart';
 
 /// Configures a decorative video so it can never compete with music audio.
@@ -142,6 +144,14 @@ class _MusicThemeBackgroundState extends ConsumerState<MusicThemeBackground>
     final requestedPreset = ref.watch(effectiveMusicThemeProvider);
     final preset = _displayedPreset;
     final pureClassic = preset.ip == MusicThemeIp.classic;
+    final appearance = MusicApplicationTheme.of(context);
+    final classicColor = requestedPreset.ip == MusicThemeIp.classic
+        ? appearance.extension<MusicThemeTokens>()?.appearanceColor(
+                Colors.white,
+                Colors.black,
+              ) ??
+              preset.colors.first
+        : preset.colors.first;
     final customBackground = ref.watch(customBackgroundProvider);
     final hasCustomBackground = customBackground.active;
     final mode = ref.watch(themePerformanceProvider);
@@ -167,7 +177,7 @@ class _MusicThemeBackgroundState extends ConsumerState<MusicThemeBackground>
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: pureClassic
-            ? BoxDecoration(color: preset.colors.first)
+            ? BoxDecoration(color: classicColor)
             : BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,

@@ -2,7 +2,22 @@ import 'package:audio_service/audio_service.dart';
 import 'audio_origin.dart';
 export 'audio_origin.dart';
 
-enum TrackSource { local, kugou, netease, audius, jamendo, qishui }
+enum TrackSource {
+  local,
+  kugou,
+  netease,
+  audius,
+  jamendo,
+  qishui;
+
+  bool get hasSeparatePlaybackQueue =>
+      this == kugou || this == netease || this == qishui;
+
+  /// Queue ownership follows the catalogue even when audio plays offline or
+  /// through a different transport.
+  bool acceptsQueueSource(TrackSource source) =>
+      !hasSeparatePlaybackQueue || this == source;
+}
 
 final _audioTitleSuffix = RegExp(
   r'\.(?:mp3|flac|m4a|wav|aac|ogg|opus|wma|aiff|aif|alac|ape|dsf|dff)\s*$',
@@ -105,6 +120,23 @@ class Track {
           host: 'kugou',
           path: '/$hash',
           queryParameters: {'durationMs': '${duration.inMilliseconds}'},
+        ).toString();
+      }
+    }
+    if (source == TrackSource.qishui) {
+      // Older favorites and recovered queues can have the platform ID but
+      // no lyric locator. Restore the same timeline used by new catalog rows.
+      final remoteId = platformSongId.trim();
+      final songId = remoteId.isNotEmpty
+          ? remoteId
+          : id.startsWith('qishui_')
+          ? id.substring('qishui_'.length).trim()
+          : '';
+      if (songId.isNotEmpty) {
+        return Uri(
+          scheme: 'mesting-lyrics',
+          host: 'qishui',
+          pathSegments: [songId],
         ).toString();
       }
     }

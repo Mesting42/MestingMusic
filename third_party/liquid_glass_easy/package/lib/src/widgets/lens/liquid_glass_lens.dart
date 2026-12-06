@@ -600,8 +600,10 @@ class _LiquidGlassLensState extends State<LiquidGlassLens>
     // Lite glass — by the engine switch or this style's own flag: no
     // shader, no capture, the lens draws `LiquidGlassLite`. That is by
     // choice, so no warning.
-    final bool lite =
-        LiquidGlassEngine.liteGlass || widget.style.liteGlass;
+    final bool scopedRefraction =
+        !impeller && (scope?.enableSkiaRefraction ?? false);
+    final bool lite = (LiquidGlassEngine.liteGlass && !scopedRefraction) ||
+        (style ?? widget.style).liteGlass;
     LiquidGlassLensRenderMode? mode;
     if (lite) {
       // Falls through to the lite fallback below.
@@ -826,6 +828,7 @@ class _RawLiquidGlassLens extends SingleChildRenderObjectWidget {
       shaderClip: shaderClip,
       captureRevision: scope?.captureRevision,
       currentImage: scope?.currentImage,
+      currentImageRegion: scope?.currentImageRegion,
       captureFallback: scope?.captureFallback,
       backgroundRenderBox: scope?.backgroundRenderBox,
     );
@@ -857,6 +860,7 @@ class _RawLiquidGlassLens extends SingleChildRenderObjectWidget {
       ..shaderClip = shaderClip
       ..captureRevision = scope?.captureRevision
       ..currentImage = scope?.currentImage
+      ..currentImageRegion = scope?.currentImageRegion
       ..captureFallback = scope?.captureFallback
       ..backgroundRenderBox = scope?.backgroundRenderBox;
   }
@@ -907,8 +911,7 @@ class _LiteGlassFallback extends StatelessWidget {
         shapeScale: shapeScale,
         blur: appearance.blur,
         magnification: 1 + (refraction.magnification - 1) * opacity,
-        color: appearance.color
-            .withValues(alpha: appearance.color.a * opacity),
+        color: appearance.color.withValues(alpha: appearance.color.a * opacity),
         borderAlpha: opacity,
         child: child,
       ),

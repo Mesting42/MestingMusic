@@ -1,19 +1,21 @@
 import '../../../../shared/widgets/beta_text_editing.dart';
+import '../../../../app/windows/desktop_profile_layout.dart';
 import '../../../player/presentation/beta_playback_actions.dart';
 import 'netease_social_card.dart';
 import '../netease_official_ranking_page.dart';
 import '../../../../shared/widgets/beta_page_motion.dart';
+import '../../../auth/presentation/beta_welcome_page.dart' show betaLoginRoute;
 import '../../../../shared/widgets/song_list_tools.dart';
 import '../../presentation/platform_lazy_list.dart';
 import '../../../../shared/widgets/beta_choice_field.dart';
 import '../../../../shared/widgets/beta_content_insets.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../../themes/beta_appearance.dart';
 import '../../../../core/platform/distribution_channel.dart';
+import '../../../../core/platform/windows_desktop.dart';
 import '../../../../core/cache/cached_browse_loader.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -27,10 +29,13 @@ import '../../../experience/presentation/editorial_widgets.dart';
 import '../../music_platform_providers.dart';
 import '../../platform_backend_providers.dart';
 import '../../presentation/platform_account_page.dart';
+import '../../presentation/platform_sign_out.dart';
 import '../../presentation/platform_profile_edit_page.dart';
 import '../../../search/presentation/music_search_page.dart';
 import '../../presentation/platform_design.dart';
 import '../../domain/platform_session.dart';
+import '../../guest_platform.dart';
+import '../netease_cloud_file_picker.dart';
 import '../netease_features_page.dart';
 import '../netease_features_repository.dart';
 import '../netease_playback_settings_page.dart';
@@ -40,7 +45,7 @@ import '../netease_music_repository.dart';
 import 'netease_catalog.dart';
 import 'netease_content.dart';
 import 'netease_full_repository.dart';
-import 'netease_recognition.dart';
+import '../../../recognition/song_recognition_page.dart';
 import 'netease_video.dart';
 import 'netease_entity_picker.dart';
 import 'netease_together_page.dart';
@@ -49,6 +54,8 @@ import '../messages/netease_unread.dart';
 import 'netease_workflow_policy.dart';
 import 'netease_comment_entry_page.dart';
 import '../../../themes/music_typography.dart';
+
+part 'netease_desktop_category_tiles.dart';
 
 final neteaseFullRepositoryProvider = Provider<NeteaseFullRepository>(
   (ref) => NeteaseFullRepository(ref.watch(neteaseMusicRepositoryProvider)),
@@ -76,6 +83,8 @@ class NeteaseFullNavigation extends ConsumerWidget {
     this.categoryLabels = const {},
     this.showHeading = true,
     this.grouped = true,
+    this.desktopRows = false,
+    this.rowsBuilder,
     this.heading = '网易云专区',
     super.key,
   });
@@ -83,14 +92,20 @@ class NeteaseFullNavigation extends ConsumerWidget {
   final Set<String>? categories;
   final Set<String> excludedCategories;
   final Map<String, String> categoryLabels;
-  final bool showHeading, grouped;
+  final bool showHeading, grouped, desktopRows;
   final String heading;
+
+  /// Lets a host lay out the category rows with its own adjacent controls.
+  final Widget Function(List<Widget> rows)? rowsBuilder;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(neteaseCatalogProvider);
+    final guest =
+        ref.watch(activeGuestPlatformProvider) == MusicPlatform.netease;
     return entries.when(
-      loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+      loading: () => rowsBuilder?.call(const []) ?? const SizedBox.shrink(),
+      error: (_, _) => rowsBuilder?.call(const []) ?? const SizedBox.shrink(),
       data: (all) {
         final visibleCategories = all
             .where(
@@ -102,81 +117,122 @@ class NeteaseFullNavigation extends ConsumerWidget {
             )
             .map((e) => e.category)
             .toSet();
-        if (visibleCategories.isEmpty) return const SizedBox.shrink();
+        final tiles = isWindowsDesktop && tab == '功能';
+        final links = [
+          for (final category in visibleCategories)
+            _categoryLink(context, ref, all, category, guest, tile: tiles),
+        ];
+        final buildRows = rowsBuilder;
+        if (buildRows != null) return buildRows(links);
+        if (links.isEmpty) return const SizedBox.shrink();
         final rows = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final category in visibleCategories)
-              ListTile(
-                contentPadding: grouped
-                    ? null
-                    : const EdgeInsets.symmetric(horizontal: 24),
-                minLeadingWidth: grouped ? null : 26,
-                horizontalTitleGap: grouped ? null : 18,
-                leading: Icon(
-                  _categoryIcon(category),
-                  color: !DistributionChannel.isBeta && grouped
-                      ? null
-                      : BetaAppearance.feature(context, switch (category) {
-                          '一起听' || '音效' => BetaFeatureTone.together,
-                          '下载管理' => BetaFeatureTone.downloads,
-                          '听歌回顾' ||
-                          '听歌排行' ||
-                          '听歌统计' => BetaFeatureTone.insights,
-                          '我的喜欢' => BetaFeatureTone.music,
-                          _ => BetaFeatureTone.action,
-                        }),
-                ),
-                title: Text(
-                  categoryLabels[category] ??
-                      (category == '消息中心' ? '我的消息' : category),
-                  style: grouped
-                      ? null
-                      : const TextStyle(
-                          fontSize: MusicTypography.bodySize,
-                          fontWeight: MusicTypography.titleWeight,
-                        ),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (category == '消息中心') ...[
-                      NeteaseUnreadBadge(ref.watch(neteaseUnreadTotalProvider)),
-                      const SizedBox(width: 8),
-                    ],
-                    const Icon(CupertinoIcons.chevron_right, size: 16),
-                  ],
-                ),
-                onTap: () async {
-                  await _push(
-                    context,
-                    category == '消息中心'
-                        ? const NeteaseMessagesPage()
-                        : category == '一起听'
-                        ? const NeteaseTogetherPage()
-                        : neteaseCategoryDestination(all, tab, category),
-                  );
-                  if (context.mounted && category == '消息中心') {
-                    ref.invalidate(neteaseUnreadCountsProvider);
-                  }
-                },
-              ),
-          ],
+          children: links,
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (showHeading) EditorialSection(heading),
-            if (grouped)
+            if (tiles)
+              _DesktopCategoryGrid(tiles: links)
+            else if (grouped)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: PlatformPanel(padding: EdgeInsets.zero, child: rows),
+                child: PlatformPanel(
+                  padding: EdgeInsets.zero,
+                  // Paint hover and focus ink above the panel's decoration.
+                  child: Material(type: MaterialType.transparency, child: rows),
+                ),
               )
             else
               rows,
           ],
         );
       },
+    );
+  }
+
+  Widget _categoryLink(
+    BuildContext context,
+    WidgetRef ref,
+    List<NeteaseEndpoint> entries,
+    String category,
+    bool guest, {
+    required bool tile,
+  }) {
+    final needsLogin = guest && category == '一起听';
+    final title =
+        categoryLabels[category] ?? (category == '消息中心' ? '我的消息' : category);
+    final icon = _categoryIcon(category);
+    Future<void> open() async {
+      await _push(context, switch (category) {
+        '消息中心' => const NeteaseMessagesPage(),
+        '一起听' => const NeteaseTogetherPage(),
+        _ => neteaseCategoryDestination(entries, tab, category),
+      });
+      if (context.mounted && category == '消息中心') {
+        ref.invalidate(neteaseUnreadCountsProvider);
+      }
+    }
+
+    if (tile) {
+      return _DesktopCategoryTile(
+        key: ValueKey(('desktop-netease-category', category)),
+        title: title,
+        icon: icon,
+        together: category == '一起听',
+        onTap: needsLogin ? null : open,
+      );
+    }
+    final trailing = needsLogin
+        ? const Text('请先登录')
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (category == '消息中心') ...[
+                NeteaseUnreadBadge(ref.watch(neteaseUnreadTotalProvider)),
+                const SizedBox(width: 8),
+              ],
+              const Icon(CupertinoIcons.chevron_right, size: 16),
+            ],
+          );
+    if (desktopRows) {
+      return DesktopProfileServiceRow(
+        title: title,
+        icon: icon,
+        trailing: trailing,
+        onTap: needsLogin ? null : open,
+      );
+    }
+    return ListTile(
+      contentPadding: grouped
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 24),
+      minLeadingWidth: grouped ? null : 26,
+      horizontalTitleGap: grouped ? null : 18,
+      leading: Icon(
+        icon,
+        color: !DistributionChannel.isBeta && grouped
+            ? null
+            : BetaAppearance.feature(context, switch (category) {
+                '一起听' || '音效' => BetaFeatureTone.together,
+                '下载管理' => BetaFeatureTone.downloads,
+                '听歌回顾' || '听歌排行' || '听歌统计' => BetaFeatureTone.insights,
+                '我的喜欢' => BetaFeatureTone.music,
+                _ => BetaFeatureTone.action,
+              }),
+      ),
+      title: Text(
+        title,
+        style: grouped
+            ? null
+            : const TextStyle(
+                fontSize: MusicTypography.bodySize,
+                fontWeight: MusicTypography.titleWeight,
+              ),
+      ),
+      trailing: trailing,
+      onTap: needsLogin ? null : open,
     );
   }
 }
@@ -210,6 +266,9 @@ IconData _categoryIcon(String category) => switch (category) {
   '云村与话题' => CupertinoIcons.bubble_left_bubble_right,
   '播客与声音' => CupertinoIcons.mic,
   '视频与MV' => CupertinoIcons.play_rectangle,
+  '歌曲与歌词' => CupertinoIcons.music_note_list,
+  '乐谱' => CupertinoIcons.music_note_2,
+  '一起听' => CupertinoIcons.person_2,
   '会员与云贝' => CupertinoIcons.star_circle,
   '音乐人中心' => CupertinoIcons.music_note_2,
   '听歌工具' => CupertinoIcons.slider_horizontal_3,
@@ -443,6 +502,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
   Object? _cursor;
   NeteaseEndpoint get e => widget.endpoint;
   bool get _nativeWorkflow =>
+      e.route == '/audio/match' ||
       neteaseFeedRoutes.containsKey(e.route) ||
       {
         'messages',
@@ -516,7 +576,6 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
         !_loginWorkflow &&
         !e.write &&
         !_fileWorkflow &&
-        e.route != '/audio/match' &&
         e.route != '/batch' &&
         e.unavailable == null &&
         _params
@@ -540,16 +599,8 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
   }
 
   Future<void> _cleanupFiles() async {
-    for (final value in _files.values) {
-      if (value is Map && value['path'] is String) {
-        final file = File('${value['path']}');
-        try {
-          if (await file.exists()) await file.delete();
-        } on FileSystemException {
-          /* Only the picker-owned temporary copy is eligible. */
-        }
-      }
-    }
+    final song = _files.remove('songFile');
+    if (song is Map<Object?, Object?>) await discardNeteaseCloudFile(song);
   }
 
   Map<String, Object?> _query({bool next = false}) {
@@ -705,7 +756,14 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
             );
       if (!mounted || epoch != _generation || !_current) return;
       if (e.route == '/logout') {
-        await ref.read(platformAccountProvider.notifier).signOut();
+        final owner = ref.read(platformAccountProvider).value;
+        if (owner != null) {
+          await signOutWithLastLogin(
+            context,
+            ref.read(platformAccountProvider.notifier),
+            owner,
+          );
+        }
         return;
       }
       final result = NeteaseContent.parse(payload, e.route);
@@ -773,17 +831,14 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
         if (!mounted || !_current) return;
         setState(() => _files['imgFile'] = bytes);
       } else {
-        final file = await const MethodChannel(
-          'com.mesting.music/netease_cloud_file',
-        ).invokeMapMethod<Object?, Object?>('pick');
+        final file = await pickNeteaseCloudFile();
         if (file == null) return;
-        if (!mounted || !_current) {
-          final temporary = File('${file['path']}');
-          if (await temporary.exists()) await temporary.delete();
-          return;
+        if (mounted && _current) await _cleanupFiles();
+        if (mounted && _current) {
+          setState(() => _files['songFile'] = file);
+        } else {
+          await discardNeteaseCloudFile(file);
         }
-        await _cleanupFiles();
-        if (mounted && _current) setState(() => _files['songFile'] = file);
       }
     } catch (_) {
       if (mounted && _current) setState(() => _error = '文件未能读取，请重新选择');
@@ -800,6 +855,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
       );
     }
     final key = neteaseWorkflowKey(e);
+    if (e.route == '/audio/match') return const SongRecognitionPage();
     if (e.route == '/batch' || e.route == '/user/level') {
       return const NeteaseAccountOverviewPage();
     }
@@ -853,11 +909,12 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
               const Text('在账号管理中完成登录、验证码和扫码。登录状态由账号管理统一保存。'),
               const SizedBox(height: 20),
               BetaGlassButton(
-                onPressed: () => _push(
-                  context,
-                  const PlatformAccountPage(
-                    platform: MusicPlatform.netease,
-                    loginOnly: true,
+                onPressed: () => Navigator.of(context).push(
+                  betaLoginRoute<void>(
+                    const PlatformAccountPage(
+                      platform: MusicPlatform.netease,
+                      loginOnly: true,
+                    ),
                   ),
                 ),
                 child: const Text('打开网易云账号管理'),
@@ -942,15 +999,6 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
                     child: Text(_showFilters ? '收起筛选' : '筛选'),
                   ),
                 ),
-              if (e.route == '/audio/match')
-                NeteaseRecognitionCapture(
-                  isCurrent: () => mounted && _current,
-                  onFingerprint: (fp, duration) {
-                    _files['audioFP'] = fp;
-                    _files['duration'] = duration;
-                    _load();
-                  },
-                ),
               Form(
                 key: _form,
                 child: Column(
@@ -986,8 +1034,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
                           ),
                         ),
                     ],
-                    if (e.route != '/audio/match' &&
-                        _searchKey == null &&
+                    if (_searchKey == null &&
                         (e.write ||
                             visibleParams.isNotEmpty ||
                             e.route == '/batch') &&
@@ -1330,7 +1377,7 @@ class _NeteaseFullTaskPageState extends ConsumerState<NeteaseFullTaskPage> {
         'exhigh': '极高',
         'lossless': '无损',
         'hires': 'Hi-Res',
-        'jyeffect': '高清环绕',
+        'jyeffect': '高清环绕声',
         'sky': '沉浸环绕',
         'jymaster': '超清母带',
       },

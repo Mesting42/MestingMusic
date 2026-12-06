@@ -2,8 +2,8 @@ import 'qishui_api.dart';
 import 'qishui_playback_media.dart';
 
 /// Bounded same-recording recovery, separate from queue continuation. Only an
-/// address/container failure may try another already granted candidate. Login,
-/// signer, network, cancellation and unknown writes stop immediately.
+/// address, TLS handshake, or container failure may try another already
+/// granted candidate. Other failures stop immediately.
 Future<T> prepareQishuiMediaCandidates<T>(
   List<QishuiPlaybackSelection> candidates, {
   required bool Function() current,
@@ -38,6 +38,8 @@ Future<T> prepareQishuiMediaCandidates<T>(
           !error.unknownWrite &&
           error.code != 'signer' &&
           (error.kind == QishuiFailureKind.format ||
+              error.kind == QishuiFailureKind.connection &&
+                  error.code == 'media_tls' ||
               error.kind == QishuiFailureKind.refused &&
                   const {
                     'http_301',

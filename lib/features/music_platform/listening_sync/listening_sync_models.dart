@@ -102,9 +102,20 @@ Map<String, Object?> listeningPayload(String value) {
 }
 
 class OfficialHistoryFact {
-  const OfficialHistoryFact(this.recordingId, this.playCount, this.timeSeconds);
+  const OfficialHistoryFact(
+    this.recordingId,
+    this.playCount,
+    this.timeSeconds, {
+    this.title = '',
+    this.artist = '',
+    this.cover = '',
+    this.hash = '',
+    this.durationMs = 0,
+  });
   final String recordingId;
   final int? playCount, timeSeconds;
+  final String title, artist, cover, hash;
+  final int durationMs;
 }
 
 class ListeningSyncSummary {

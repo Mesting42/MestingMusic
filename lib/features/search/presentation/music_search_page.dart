@@ -1,3 +1,6 @@
+import '../../../shared/widgets/music_skeleton.dart';
+import '../../../app/windows/windows_qishui_colors.dart';
+import '../../music_platform/qishui/qishui_providers.dart';
 import '../../library/presentation/song_favorite_count_badge.dart';
 import '../../auth/account_capabilities.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
@@ -27,9 +30,12 @@ import '../../themes/music_theme_tokens.dart';
 import '../domain/music_rankings.dart';
 import '../search_providers.dart';
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../music_platform/presentation/platform_feedback.dart';
 import '../../music_platform/presentation/platform_search_landing.dart';
 import '../../music_platform/presentation/platform_comments_page.dart';
+import '../../music_platform/guest_platform.dart';
+import '../../music_platform/presentation/guest_music_pages.dart';
 import '../../themes/music_typography.dart';
 
 List<Track> selectedSearchPlaybackQueue(Track selectedTrack) =>
@@ -133,6 +139,8 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final guest = ref.watch(activeGuestPlatformProvider);
+    if (guest != null) return GuestMusicSearchPage(platform: guest);
     // Beta's shell owns both input and results, including direct route entry.
     // Keep this route as a compatibility address without building a second UI.
     if (DistributionChannel.isBeta &&
@@ -142,8 +150,14 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
     final search = ref.watch(musicSearchControllerProvider);
     final top = MediaQuery.paddingOf(context).top;
     final tokens = context.musicThemeTokens;
+    final desktopQishui = isWindowsDesktop && ref.watch(usesQishuiProvider);
     return BetaPageSearchLayout(
       controller: _bottomSearch,
+      desktopTitle: '搜索',
+      desktopAccent: desktopQishui
+          ? qishuiWindowsColors(Theme.of(context).brightness).accent
+          : null,
+      autofocus: true,
       child: BetaEdgeBack(
         enabled: DistributionChannel.isBeta,
         onBack: _closeSearch,
@@ -154,22 +168,25 @@ class _MusicSearchPageState extends ConsumerState<MusicSearchPage> {
           },
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  tokens.glassStrong.withValues(alpha: .93),
-                  tokens.glass.withValues(alpha: .89),
-                ],
-              ),
+              gradient: desktopQishui
+                  ? null
+                  : LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        tokens.glassStrong.withValues(alpha: .93),
+                        tokens.glass.withValues(alpha: .89),
+                      ],
+                    ),
             ),
             child: Column(
               children: [
                 SizedBox(height: top + 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _CircleBack(onTap: _closeSearch),
-                ),
+                if (!isWindowsDesktop)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _CircleBack(onTap: _closeSearch),
+                  ),
                 Expanded(
                   child: DistributionChannel.isBeta
                       ? MusicSearchResultsBody(
@@ -353,8 +370,8 @@ class MusicSearchResultsBodyState extends ConsumerState<MusicSearchResultsBody>
                 child: TickerMode(
                   enabled: !_returning,
                   child: _entering
-                      ? const Center(
-                          child: BetaActivityIndicator(label: '正在加载内容'),
+                      ? const SingleChildScrollView(
+                          child: MusicSkeletonRows(count: 6),
                         )
                       : const BetaCategorySearchResults(),
                 ),
@@ -386,26 +403,7 @@ class _CircleBack extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = context.musicThemeTokens;
-    if (DistributionChannel.isBeta) {
-      return BetaGlassBackButton(onPressed: onTap);
-    }
-    return Material(
-      color: tokens.glass,
-      shape: const CircleBorder(),
-      elevation: 4,
-      shadowColor: tokens.shadow,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: const SizedBox.square(
-          dimension: 42,
-          child: Icon(Icons.arrow_back_ios_new_rounded, size: 17),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BetaGlassBackButton(onPressed: onTap);
 }
 
 class _SearchLanding extends ConsumerStatefulWidget {

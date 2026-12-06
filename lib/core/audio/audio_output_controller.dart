@@ -2,6 +2,27 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../platform/windows_desktop.dart';
+
+enum AudioOutputKind {
+  phone,
+  earphones,
+  headphones,
+  speaker,
+  display,
+  system,
+  remote;
+
+  static AudioOutputKind parse(Object? value) => switch (value) {
+    'phone' => phone,
+    'earphones' => earphones,
+    'headphones' => isWindowsDesktop ? headphones : earphones,
+    'display' => display,
+    'system' => system,
+    'remote' => remote,
+    _ => speaker,
+  };
+}
 
 @immutable
 class AudioOutputRoute {
@@ -12,15 +33,26 @@ class AudioOutputRoute {
     this.selected = false,
     this.selectable = false,
     this.local = false,
+    this.kind,
   });
   final String id, name;
   final bool headphones, selected, selectable, local;
+  final AudioOutputKind? kind;
+
+  AudioOutputKind get deviceKind =>
+      kind ??
+      (local
+          ? AudioOutputKind.phone
+          : headphones
+          ? AudioOutputKind.earphones
+          : AudioOutputKind.speaker);
   factory AudioOutputRoute.fromMap(Map<Object?, Object?> raw) =>
       AudioOutputRoute(
         id: raw['id'] as String? ?? '',
         name: raw['kind'] == 'phone' ? '本机' : raw['name'] as String? ?? '音频设备',
         local: raw['kind'] == 'phone',
-        headphones: raw['kind'] == 'headphones',
+        headphones: raw['kind'] == 'headphones' || raw['kind'] == 'earphones',
+        kind: AudioOutputKind.parse(raw['kind']),
         selected: raw['selected'] == true,
         selectable: raw['selectable'] == true,
       );
@@ -35,6 +67,7 @@ class AudioOutput {
     this.id = '',
     this.routes = const [],
     this.local = false,
+    this.kind,
     this.pendingId = '',
   });
   final String name;
@@ -42,13 +75,23 @@ class AudioOutput {
   final String pendingId;
   final List<AudioOutputRoute> routes;
   final bool headphones, available, local;
+  final AudioOutputKind? kind;
+
+  AudioOutputKind get deviceKind =>
+      kind ??
+      (local
+          ? AudioOutputKind.phone
+          : headphones
+          ? AudioOutputKind.earphones
+          : AudioOutputKind.speaker);
   static AudioOutput fromMap(Map<Object?, Object?> value) => AudioOutput(
     name: value['kind'] == 'phone'
         ? '本机'
         : (value['name'] as String?)?.trim().isNotEmpty == true
         ? value['name'] as String
         : '本机扬声器',
-    headphones: value['kind'] == 'headphones',
+    headphones: value['kind'] == 'headphones' || value['kind'] == 'earphones',
+    kind: AudioOutputKind.parse(value['kind']),
     local: value['kind'] == 'phone',
     pendingId: value['pendingId'] as String? ?? '',
     available: value['available'] == true,
@@ -87,7 +130,7 @@ class AudioOutputController extends Notifier<AudioOutput>
     if (_disposed || raw is! Map) return;
     final next = AudioOutput.fromMap(raw.cast<Object?, Object?>());
     if (state.name != next.name ||
-        state.headphones != next.headphones ||
+        state.deviceKind != next.deviceKind ||
         state.available != next.available ||
         state.id != next.id ||
         state.pendingId != next.pendingId ||
@@ -100,7 +143,7 @@ class AudioOutputController extends Notifier<AudioOutput>
   String _routeSignature(AudioOutput value) => value.routes
       .map(
         (route) =>
-            '${route.id}:${route.name}:${route.headphones}:${route.local}:${route.selected}:${route.selectable}',
+            '${route.id}:${route.name}:${route.deviceKind}:${route.local}:${route.selected}:${route.selectable}',
       )
       .join('|');
 
@@ -134,7 +177,10 @@ class AudioOutputController extends Notifier<AudioOutput>
 
   Future<void> _attach() async {
     await refresh();
-    if (_disposed || !state.available || _events != null) return;
+    // The Windows picker enumerates connected endpoints on open and resume.
+    if (_disposed || isWindowsDesktop || !state.available || _events != null) {
+      return;
+    }
     _events = events.receiveBroadcastStream().listen(
       _accept,
       onError: (Object _) {},

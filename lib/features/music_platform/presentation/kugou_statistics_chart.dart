@@ -284,6 +284,53 @@ class _ReportChartPainter extends CustomPainter {
       },
     );
     if (line) {
+      // A sparse week may contain just today's real value. A moveTo alone has
+      // no painted length, so give each isolated sample a duration stem and a
+      // softly filled footprint. Missing days remain gaps, never assumed zero.
+      final stem = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            skin.accent.withValues(alpha: .32),
+            skin.accent.withValues(alpha: .06),
+          ],
+        ).createShader(bounds);
+      for (var index = 0; index < points.length; index++) {
+        final seconds = points[index].seconds;
+        if (seconds == null) continue;
+        final current = point(index);
+        final isolated =
+            (index == 0 || points[index - 1].seconds == null) &&
+            (index == points.length - 1 || points[index + 1].seconds == null);
+        if (isolated && seconds > 0) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTRB(
+                current.dx - 6,
+                current.dy,
+                current.dx + 6,
+                bounds.bottom,
+              ),
+              const Radius.circular(3),
+            ),
+            stem,
+          );
+          canvas.drawLine(
+            current,
+            Offset(current.dx, bounds.bottom),
+            Paint()
+              ..color = skin.accent.withValues(alpha: .7)
+              ..strokeWidth = 2,
+          );
+        }
+        // Keep zero-duration and unselected real samples visible as well.
+        canvas.drawCircle(
+          current,
+          isolated ? 4 : 2.5,
+          Paint()..color = skin.accent,
+        );
+      }
       final path = Path();
       var connected = false;
       for (var index = 0; index < points.length; index++) {

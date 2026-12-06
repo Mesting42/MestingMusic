@@ -6,6 +6,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../../../core/audio/playback_mode.dart';
+import '../../../shared/widgets/collection_play_all_button.dart';
+import '../../music_platform/presentation/library_collection_masthead.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/media/artwork_network_image.dart';
@@ -1949,7 +1952,12 @@ class _FavoriteSection extends ConsumerWidget {
       tracks: tracks,
       currentTrackId: currentTrackId,
       playing: playing,
-      onPlayAll: tracks.isEmpty ? null : () => handler.replaceQueue(tracks),
+      onPlayAll: null,
+      onPlayWithOrder: (order) => handler.replaceQueue(
+        tracks,
+        initialIndex: order.startIndex(tracks.length),
+        playbackOrder: order,
+      ),
       onPlayTrack: handler.playSingleTrack,
       onAddTrack: (track) => _appendTrack(context, ref, track),
       onExplore: () => context.push(
@@ -1964,6 +1972,7 @@ class FavoriteCollectionView extends StatelessWidget {
   const FavoriteCollectionView({
     required this.tracks,
     required this.onPlayAll,
+    this.onPlayWithOrder,
     required this.onPlayTrack,
     required this.onAddTrack,
     required this.onExplore,
@@ -1974,6 +1983,7 @@ class FavoriteCollectionView extends StatelessWidget {
 
   final List<Track> tracks;
   final VoidCallback? onPlayAll;
+  final ValueChanged<PlaybackOrder>? onPlayWithOrder;
   final ValueChanged<Track> onPlayTrack;
   final ValueChanged<Track> onAddTrack;
   final VoidCallback onExplore;
@@ -1995,7 +2005,23 @@ class FavoriteCollectionView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FavoritesHero(tracks: tracks, onPlayAll: onPlayAll),
+          if (onPlayWithOrder != null) ...[
+            LibraryCollectionMasthead(
+              title: '我的喜欢',
+              cover: tracks.firstOrNull?.coverAsset ?? '',
+              total: tracks.length,
+              showCount: false,
+              hidePlaylistPlatformLabel: true,
+              showNavigation: false,
+            ),
+            PlaylistSongToolbar(
+              playLeading: true,
+              total: tracks.length,
+              onPlayWithOrder: tracks.isEmpty ? null : onPlayWithOrder,
+              playKey: const ValueKey('favorites-play-all'),
+            ),
+          ] else
+            _FavoritesHero(tracks: tracks, onPlayAll: onPlayAll),
           const SizedBox(height: 24),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),

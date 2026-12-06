@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../features/experience/presentation/beta_bottom_bar.dart';
+import '../../features/themes/music_theme_tokens.dart';
 import '../../core/haptics/app_haptics.dart';
+import '../../app/windows/desktop_glass.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'beta_control_material.dart';
 import 'beta_glass_rendering.dart';
 
@@ -14,9 +17,10 @@ import 'beta_glass_rendering.dart';
 LiquidGlassSettings betaNeutralActionGlass(BuildContext context) =>
     betaMusicPillGlass(context).copyWith(
       bodyMode: GlassBodyMode.clear,
-      glassColor: Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xC42C2C2E)
-          : const Color(0xB3FFFFFF),
+      glassColor: context.musicThemeTokens.appearanceColor(
+        const Color(0xB3FFFFFF),
+        const Color(0xC42C2C2E),
+      ),
     );
 
 /// Stable blue action glass. Adaptive body tint preserves background luminance,
@@ -34,6 +38,9 @@ const betaBlueActionGlass = LiquidGlassSettings(
   fresnelStrength: .12,
   saturation: 1.2,
 );
+
+// Windows actions use a stable fill over both plain and sampled glass surfaces.
+const desktopBlueActionColor = Color(0xFF005DCE);
 
 /// Material owns optics and feedback; callers retain validation, saving and
 /// navigation. Sibling surfaces must each own a layer to preserve refraction.
@@ -69,6 +76,24 @@ class BetaGlassAction extends StatelessWidget {
       if (loading || onPressed == null) return;
       appHaptic(context, AppHapticEvent.impact);
       onPressed!();
+    }
+
+    if (isWindowsDesktop) {
+      final button = IconButton(
+        tooltip: label,
+        onPressed: interactive ? activate : null,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        style: emphasized
+            ? IconButton.styleFrom(
+                backgroundColor: desktopBlueActionColor,
+                disabledBackgroundColor: desktopBlueActionColor,
+              )
+            : null,
+        icon: loading
+            ? CupertinoActivityIndicator(color: foreground)
+            : Icon(icon, color: foreground, size: compact ? 23 : 25),
+      );
+      return emphasized ? button : DesktopGlass(radius: 24, child: button);
     }
 
     return Semantics(

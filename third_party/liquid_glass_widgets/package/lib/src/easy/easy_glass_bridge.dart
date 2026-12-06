@@ -2,6 +2,8 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_easy/src/widgets/lens/liquid_glass_batch.dart'
     show LiquidGlassBatch;
@@ -21,11 +23,13 @@ import 'performance_glass_surface.dart';
 class GlassRendererScope extends InheritedWidget {
   const GlassRendererScope({
     required this.performance,
+    this.interaction,
     required super.child,
     super.key,
   });
 
   final bool performance;
+  final ValueListenable<bool>? interaction;
 
   static bool performanceOf(BuildContext context) =>
       context
@@ -35,7 +39,38 @@ class GlassRendererScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(GlassRendererScope oldWidget) =>
-      performance != oldWidget.performance;
+      performance != oldWidget.performance ||
+      interaction != oldWidget.interaction;
+}
+
+/// Restore optics on just the visible glass surface. The child stays stable and
+/// only one material is rendered; a full/Lite crossfade would filter twice.
+class GlassMotionMaterial extends StatelessWidget {
+  const GlassMotionMaterial({required this.builder, this.child, super.key});
+
+  final Widget Function(BuildContext, double, Widget?) builder;
+  final Widget? child;
+
+  static Color tint(Color base, double quality, {double floor = .82}) =>
+      Color.lerp(
+          base.withValues(alpha: math.max(base.a, floor)), base, quality)!;
+
+  @override
+  Widget build(BuildContext context) {
+    final activity = context
+        .dependOnInheritedWidgetOfExactType<GlassRendererScope>()
+        ?.interaction;
+    if (activity == null) return builder(context, 1, child);
+    return ValueListenableBuilder<bool>(
+      valueListenable: activity,
+      child: child,
+      // The interaction scope already waits for the app to go quiet.
+      // Restore once instead of rebuilding each lens and changing its
+      // Gaussian radius on every frame of a second animation.
+      builder: (context, moving, child) =>
+          builder(context, moving ? 0 : 1, child),
+    );
+  }
 }
 
 /// Converts the product's saved optical vocabulary at one integration boundary.
@@ -64,11 +99,14 @@ abstract final class EasyGlassMaterial {
     LiquidShape? outline,
     double interaction = 0,
     bool shadow = true,
+    double quality = 1,
   }) =>
       easy.LiquidGlassStyle(
         shape: outline == null ? null : shape(outline),
-        color: settings.glassColor,
-        blur: settings.blur.clamp(0, 3),
+        color: quality == 1
+            ? settings.glassColor
+            : GlassMotionMaterial.tint(settings.glassColor, quality),
+        blur: settings.blur.clamp(0.0, 3.0) * quality,
         saturation: settings.saturation,
         shadow: shadow && settings.glassColor.a >= .25
             ? const easy.LiquidGlassShadow(
@@ -76,11 +114,11 @@ abstract final class EasyGlassMaterial {
             : null,
         // The two libraries express edge strength on different scales. Preserve
         // tint and geometry, while calibrating Easy's index to its own lens range.
-        refractionIndex:
-            1.04 + (settings.refractiveIndex - 1).clamp(0, 1) * .12,
+        refractionIndex: 1 +
+            (.04 + (settings.refractiveIndex - 1).clamp(0, 1) * .12) * quality,
         refractionWidth: settings.thickness.clamp(6, 36),
         magnification: 1 + interaction.clamp(0, 1) * .08,
-        dispersion: settings.chromaticAberration * 50,
+        dispersion: settings.chromaticAberration * 50 * quality,
         specular: easy.LiquidGlassLight.specular(
           thickness: 1.4,
           angle: settings.lightAngle * 180 / math.pi,
@@ -117,31 +155,50 @@ class _EasyGlassSurfaceState extends State<EasyGlassSurface> {
   final _contentKey = GlobalKey();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => GlassMotionMaterial(
+        builder: _buildSurface,
+        child: widget.child,
+      );
+
+  Widget _buildSurface(BuildContext context, double quality, Widget? child) {
     EasyGlassMaterial.configureEngine(context);
     final shape = widget.shape;
     final settings = widget.settings;
     final independent = widget.independent;
     final interaction = widget.interaction;
     final lite = widget.lite;
-    final content = KeyedSubtree(key: _contentKey, child: widget.child);
+    final content = KeyedSubtree(key: _contentKey, child: child!);
     final performance = GlassRendererScope.performanceOf(context);
-    final useLite = performance || lite || MediaQuery.highContrastOf(context);
+    final moving = quality == 0;
+    final useLite =
+        performance || moving || lite || MediaQuery.highContrastOf(context);
     final visible = settings.visibility.clamp(0.0, 1.0);
     if (visible == 0) return Opacity(opacity: 0, child: content);
     Widget surface;
-    final optical = EasyGlassMaterial.style(settings,
-        outline: shape, interaction: interaction);
-    if (performance) {
-      // Match 1.1.15's cheap scrolling material budget without restoring the
-      // retired optical engine. Full Easy optics and native controls stay put.
+    if (performance || moving) {
+      final elevated = performance &&
+          settings.glassColor.a >= .25 &&
+          (settings.shadow?.isNotEmpty ?? settings.shadowElevation > 0);
       surface = PerformanceGlassSurface(
         shape: shape,
-        color: settings.glassColor,
+        color: moving
+            ? GlassMotionMaterial.tint(settings.glassColor, 0)
+            : settings.glassColor,
         lightIntensity: settings.lightIntensity.clamp(.65, 1),
+        shadow: elevated
+            ? BoxShadow(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0x36000000)
+                    : const Color(0x17000000),
+                blurRadius: 7,
+                offset: const Offset(0, 3),
+              )
+            : null,
         child: content,
       );
     } else if (useLite) {
+      final optical = EasyGlassMaterial.style(settings,
+          outline: shape, interaction: interaction, quality: quality);
       // The performance material needs only a fill and the specular rim.
       // Extra soft shadows wrap every small control with another paint pass.
       surface = easy.LiquidGlassLite(
@@ -166,7 +223,8 @@ class _EasyGlassSurfaceState extends State<EasyGlassSurface> {
       }
     } else {
       surface = easy.LiquidGlassLens(
-        style: optical,
+        style: EasyGlassMaterial.style(settings,
+            outline: shape, interaction: interaction, quality: quality),
         opacity: visible,
         child: content,
       );
@@ -202,12 +260,16 @@ class EasyGlassBlend extends StatelessWidget {
   Widget build(BuildContext context) =>
       GlassRendererScope.performanceOf(context)
           ? child
-          : easy.LiquidGlassBlender(
-              style: EasyGlassMaterial.style(settings),
-              smoothness: blend,
-              // Keep blur in the bounded shader. It avoids an additional composed
-              // engine blur pass while retaining the selected full-glass material.
-              useEngineBlur: false,
+          : GlassMotionMaterial(
               child: child,
+              builder: (context, quality, content) => easy.LiquidGlassBlender(
+                style: EasyGlassMaterial.style(settings,
+                        quality: quality, shadow: quality == 1)
+                    .copyWith(liteGlass: quality == 0),
+                smoothness: blend,
+                // A bounded shader avoids a second backdrop pass in full glass.
+                useEngineBlur: false,
+                child: content!,
+              ),
             );
 }

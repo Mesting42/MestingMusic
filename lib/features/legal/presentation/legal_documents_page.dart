@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/apple_settings.dart';
 import '../../../core/platform/distribution_channel.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
@@ -200,28 +201,9 @@ class _LegalPageHeader extends StatelessWidget {
     }
     return Row(
       children: [
-        Material(
-          color: tokens.glassStrong,
-          borderRadius: BorderRadius.circular(17),
-          child: InkWell(
-            key: const ValueKey('legal-page-back'),
-            onTap: onBack,
-            borderRadius: BorderRadius.circular(17),
-            child: Container(
-              width: 48,
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(17),
-                border: Border.all(color: tokens.borderStrong),
-              ),
-              child: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: tokens.textPrimary,
-                size: 21,
-              ),
-            ),
-          ),
+        BetaGlassBackButton(
+          key: const ValueKey('legal-page-back'),
+          onPressed: onBack,
         ),
         const SizedBox(width: 14),
         Expanded(

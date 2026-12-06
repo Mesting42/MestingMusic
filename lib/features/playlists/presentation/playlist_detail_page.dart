@@ -1,31 +1,41 @@
+import '../../../shared/widgets/music_activity_indicator.dart';
+import '../../player/sharing/song_share_sheet.dart';
+import '../../../shared/widgets/collection_header_chrome.dart';
+import '../../music_platform/presentation/platform_ranking_header.dart';
+import '../../../shared/widgets/collection_track_search.dart';
+import '../../../shared/widgets/beta_popup_menu_button.dart';
 import '../../../shared/widgets/music_glass_material.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
+import '../../../shared/widgets/beta_glass_controls.dart';
+import '../../../shared/widgets/collection_play_all_button.dart';
 import 'playlist_audit_page.dart';
 import '../../music_platform/presentation/song_actions_sheet.dart';
 import '../../../shared/widgets/song_list_tools.dart';
-import '../../themes/beta_appearance.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/playback_providers.dart';
 import '../../../core/platform/distribution_channel.dart';
 import '../../music_platform/presentation/platform_library_page.dart';
+import '../../music_platform/presentation/library_collection_masthead.dart';
 import '../../../core/database/app_database.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/utils/duration_format.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
-import '../../../shared/widgets/mesting_loading_indicator.dart';
+import '../../../shared/widgets/playlist_loading.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../library/library_providers.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
 import '../../themes/mesting_palette.dart';
+import '../../themes/beta_appearance.dart';
 import '../../themes/music_theme_tokens.dart';
 import 'playlist_editor_dialog.dart';
 import '../../player/presentation/beta_playback_actions.dart';
@@ -63,91 +73,124 @@ class PlaylistDetailPage extends ConsumerWidget {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _returnToMyPlaylists(context);
       },
-      child: playlist.when(
-        loading: () => const Center(
-          child: MestingLoadingIndicator(
-            key: ValueKey('playlist-detail-loading-animation'),
-            semanticLabel: '正在加载歌单',
-          ),
-        ),
-        error: (error, stack) => const Center(child: Text('歌单读取失败')),
-        data: (item) {
-          if (item == null) {
-            return Center(
-              child: BetaActionButton(
-                onPressed: () => _returnToMyPlaylists(context),
-                child: const Text('歌单不存在，返回列表'),
-              ),
-            );
-          }
-          final trackList = tracks.value ?? const <Track>[];
-          final cover =
-              item.coverAsset ??
-              (trackList.isEmpty ? null : trackList.first.coverAsset);
-          return _PlaylistDetailContent(
-            playlist: item,
-            cover: cover,
-            tracks: tracks,
-            onBack: () => _returnToMyPlaylists(context),
-            onManage: () => _showPlaylistActions(context, ref, item),
-            onPlayAll: trackList.isEmpty
-                ? null
-                : () => DistributionChannel.isBeta
-                      ? playBetaSelection(
-                          context,
-                          ref,
-                          trackList.first,
-                          playAll: trackList,
-                        )
-                      : ref.read(audioHandlerProvider).replaceQueue(trackList),
-            onAddTracks: () async {
-              try {
-                final all = ref.exists(favoriteTrackWindowProvider)
-                    ? await ref.read(favoriteTrackWindowProvider).complete()
-                    : favoriteTracks;
-                if (context.mounted) {
-                  _showTrackPicker(context, ref, trackList, all);
+      child: PlaylistLoading(
+        loading: playlist.isLoading && !playlist.hasValue,
+        cover: true,
+        playbackSecondaryCount: 2,
+        toolbarPadding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        mastheadToolbarActions: 2,
+        mastheadActionCapsule: true,
+        onBack: () => _returnToMyPlaylists(context),
+        child: playlist.when(
+          loading: () => const SizedBox.shrink(),
+          error: (error, stack) => const Center(child: Text('歌单读取失败')),
+          data: (item) {
+            if (item == null) {
+              return Center(
+                child: BetaActionButton(
+                  onPressed: () => _returnToMyPlaylists(context),
+                  child: const Text('歌单不存在，返回列表'),
+                ),
+              );
+            }
+            final trackList = tracks.value ?? const <Track>[];
+            final cover =
+                item.coverAsset ??
+                (trackList.isEmpty ? null : trackList.first.coverAsset);
+            return _PlaylistDetailContent(
+              playlist: item,
+              cover: cover,
+              tracks: tracks,
+              onBack: () => _returnToMyPlaylists(context),
+              onManage: () => _showPlaylistActions(context, ref, item),
+              onDesktopManage: (action) =>
+                  _applyPlaylistAction(context, ref, item, action),
+              onPlayAll: trackList.isEmpty
+                  ? null
+                  : (order) => _playCollection(
+                      context,
+                      ref,
+                      trackList,
+                      item.name,
+                      cover,
+                      order,
+                    ),
+              onAddTracks: () async {
+                try {
+                  final all = ref.exists(favoriteTrackWindowProvider)
+                      ? await ref.read(favoriteTrackWindowProvider).complete()
+                      : favoriteTracks;
+                  if (context.mounted) {
+                    _showTrackPicker(context, ref, trackList, all);
+                  }
+                } catch (failure) {
+                  if (context.mounted) {
+                    _showPlaylistNotice(context, '收藏读取未完成，请重试', added: false);
+                  }
                 }
-              } catch (failure) {
+              },
+              onReorder: (items, oldIndex, newIndex) {
+                final reordered = List<Track>.of(items);
+                if (newIndex > oldIndex) newIndex -= 1;
+                final moved = reordered.removeAt(oldIndex);
+                reordered.insert(newIndex, moved);
+                ref
+                    .read(libraryRepositoryProvider)
+                    .reorderPlaylistTracks(
+                      playlistId,
+                      reordered.map((track) => track.id).toList(),
+                    );
+              },
+              onPlayTrack: (track) => DistributionChannel.isBeta
+                  ? playBetaSelection(context, ref, track)
+                  : ref
+                        .read(audioHandlerProvider)
+                        .playSingleTrack(track, playbackContext: trackList),
+              onAddTrack: (track) => _appendTrack(context, ref, track),
+              onRemoveTrack: (track) async {
+                await ref
+                    .read(libraryRepositoryProvider)
+                    .removeTrackFromPlaylist(playlistId, track.id);
                 if (context.mounted) {
-                  _showPlaylistNotice(context, '收藏读取未完成，请重试', added: false);
-                }
-              }
-            },
-            onReorder: (items, oldIndex, newIndex) {
-              final reordered = List<Track>.of(items);
-              if (newIndex > oldIndex) newIndex -= 1;
-              final moved = reordered.removeAt(oldIndex);
-              reordered.insert(newIndex, moved);
-              ref
-                  .read(libraryRepositoryProvider)
-                  .reorderPlaylistTracks(
-                    playlistId,
-                    reordered.map((track) => track.id).toList(),
+                  _showPlaylistNotice(
+                    context,
+                    '已移除「${track.title}」',
+                    added: false,
                   );
-            },
-            onPlayTrack: (track) => DistributionChannel.isBeta
-                ? playBetaSelection(context, ref, track)
-                : ref
-                      .read(audioHandlerProvider)
-                      .playSingleTrack(track, playbackContext: trackList),
-            onAddTrack: (track) => _appendTrack(context, ref, track),
-            onRemoveTrack: (track) async {
-              await ref
-                  .read(libraryRepositoryProvider)
-                  .removeTrackFromPlaylist(playlistId, track.id);
-              if (context.mounted) {
-                _showPlaylistNotice(
-                  context,
-                  '已移除「${track.title}」',
-                  added: false,
-                );
-              }
-            },
-          );
-        },
+                }
+              },
+            );
+          },
+        ),
       ),
     );
+  }
+
+  Future<void> _playCollection(
+    BuildContext context,
+    WidgetRef ref,
+    List<Track> tracks,
+    String title,
+    String? cover,
+    PlaybackOrder order,
+  ) async {
+    if (DistributionChannel.isBeta) {
+      await playBetaCollection(
+        context,
+        ref,
+        tracks,
+        order,
+        collection: (id: playlistId, title: title, cover: cover ?? ''),
+      );
+    } else {
+      await ref
+          .read(audioHandlerProvider)
+          .replaceQueue(
+            tracks,
+            initialIndex: order.startIndex(tracks.length),
+            playbackOrder: order,
+          );
+    }
   }
 
   Future<void> _appendTrack(
@@ -179,6 +222,16 @@ class PlaylistDetailPage extends ConsumerWidget {
       builder: (sheetContext) =>
           _PlaylistActionSheet(playlistName: playlist.name),
     );
+    if (!context.mounted) return;
+    await _applyPlaylistAction(context, ref, playlist, action);
+  }
+
+  Future<void> _applyPlaylistAction(
+    BuildContext context,
+    WidgetRef ref,
+    UserPlaylist playlist,
+    String? action,
+  ) async {
     if (!context.mounted) return;
     if (action == 'audit') {
       await Navigator.of(context).push(
@@ -251,6 +304,7 @@ class PlaylistDetailPage extends ConsumerWidget {
       useRootNavigator: true,
       isScrollControlled: true,
       barrierColor: const Color(0x730E0C14),
+      desktopCloseButton: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetBodyContext, setSheetState) => ConstrainedBox(
           constraints: BoxConstraints(
@@ -300,6 +354,7 @@ class _PlaylistDetailContent extends StatelessWidget {
     required this.tracks,
     required this.onBack,
     required this.onManage,
+    required this.onDesktopManage,
     required this.onPlayAll,
     required this.onAddTracks,
     required this.onReorder,
@@ -313,7 +368,8 @@ class _PlaylistDetailContent extends StatelessWidget {
   final AsyncValue<List<Track>> tracks;
   final VoidCallback onBack;
   final VoidCallback onManage;
-  final VoidCallback? onPlayAll;
+  final ValueChanged<String> onDesktopManage;
+  final ValueChanged<PlaybackOrder>? onPlayAll;
   final VoidCallback onAddTracks;
   final void Function(List<Track> tracks, int oldIndex, int newIndex) onReorder;
   final ValueChanged<Track> onPlayTrack;
@@ -323,326 +379,160 @@ class _PlaylistDetailContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = tracks.value ?? const <Track>[];
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: BetaContentInsets.musicPaddingOf(
-          context,
-          EdgeInsets.fromLTRB(16, 12, 16, 112),
-        ),
-        child: Column(
-          children: [
-            _PlaylistTopBar(onBack: onBack, onManage: onManage),
-            const SizedBox(height: 13),
-            _PlaylistHero(
-              playlist: playlist,
-              cover: cover,
-              trackCount: items.length,
-              onPlayAll: onPlayAll,
-              onAddTracks: onAddTracks,
-            ),
-            const SizedBox(height: 20),
-            _PlaylistSectionHeading(count: items.length),
-            const SizedBox(height: 8),
-            Expanded(
-              child: tracks.when(
-                loading: () => const _PlaylistLoadingState(),
-                error: (error, stack) => const _PlaylistMessageState(
-                  title: '歌曲暂时无法读取',
-                  subtitle: '请稍后再试',
-                ),
-                data: (trackItems) => trackItems.isEmpty
-                    ? _PlaylistEmptyState(onAddTracks: onAddTracks)
-                    : ReorderableListView.builder(
-                        padding: const EdgeInsets.only(top: 2, bottom: 12),
-                        physics: const ArtworkFrontierPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        buildDefaultDragHandles: false,
-                        itemCount: trackItems.length,
-                        onReorder: (oldIndex, newIndex) =>
-                            onReorder(trackItems, oldIndex, newIndex),
-                        itemBuilder: (context, index) {
-                          final track = trackItems[index];
-                          return _PlaylistTrackRow(
-                            key: ValueKey(track.id),
-                            track: track,
-                            contextTracks: trackItems,
-                            index: index,
-                            onTap: () => onPlayTrack(track),
-                            onAdd: () => onAddTrack(track),
-                            onRemove: () => onRemoveTrack(track),
-                          );
-                        },
-                      ),
-              ),
-            ),
-          ],
-        ),
+    if (!isWindowsDesktop) return _body(context, items);
+    return InlineCollectionSearch(
+      key: ValueKey(playlist.id),
+      tracks: items,
+      builder: (context, field, matches, searching, _, _, _) => _body(
+        context,
+        items,
+        searchField: field,
+        matches: searching ? matches : null,
       ),
     );
   }
-}
 
-class _PlaylistTopBar extends StatelessWidget {
-  const _PlaylistTopBar({required this.onBack, required this.onManage});
-
-  final VoidCallback onBack;
-  final VoidCallback onManage;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.musicThemeTokens;
-    return Row(
+  Widget _body(
+    BuildContext context,
+    List<Track> items, {
+    Widget? searchField,
+    List<Track>? matches,
+  }) {
+    final artwork = cover ?? '';
+    final play = PlaylistSongToolbar(
+      playLeading: true,
+      total: tracks.hasValue ? items.length : null,
+      onPlayWithOrder: onPlayAll,
+      playKey: const ValueKey('playlist-hero-action-primary'),
+      action: BetaGlassCircleButton(
+        label: '添加歌曲',
+        icon: const Icon(Icons.add_rounded),
+        onPressed: onAddTracks,
+      ),
+    );
+    final header = Column(
       children: [
-        _CircleActionButton(
-          tooltip: '返回我的歌单',
-          icon: Icons.arrow_back_ios_new_rounded,
-          onTap: onBack,
+        LibraryCollectionMasthead(
+          title: playlist.name,
+          cover: artwork,
+          description: isWindowsDesktop ? playlist.description : null,
+          detailAction: isWindowsDesktop ? play : null,
+          total: items.length,
+          showCount: false,
+          hidePlaylistPlatformLabel: true,
+          onBack: onBack,
+          search:
+              searchField ??
+              CollectionTrackSearch(tracks: items, onSelected: onPlayTrack),
+          toolbarActions: [
+            CollectionToolbarCapsule(
+              onShare: () => showPlaylistShareSheet(
+                context,
+                title: playlist.name,
+                cover: artwork,
+                description: playlist.description,
+              ),
+              menu: isWindowsDesktop
+                  ? BetaPopupMenuButton<String>(
+                      tooltip: '管理歌单',
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: BetaAppearance.systemRed(
+                          Theme.of(context).brightness,
+                        ),
+                      ),
+                      embeddedInPill: true,
+                      profileMotion: true,
+                      width: CollectionHeaderMetrics.actionWidth,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'audit', child: Text('歌单体检')),
+                        PopupMenuItem(value: 'edit', child: Text('编辑歌单')),
+                        PopupMenuItem(value: 'delete', child: Text('删除歌单')),
+                      ],
+                      onSelected: onDesktopManage,
+                    )
+                  : CollectionToolbarMoreButton(
+                      label: '管理歌单',
+                      onPressed: onManage,
+                    ),
+            ),
+          ],
         ),
-        Expanded(
-          child: Column(
-            children: [
-              Text(
-                'PERSONAL PLAYLIST',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontSize: MusicTypography.smallCaptionSize,
-                  letterSpacing: 2.2,
-                  fontWeight: MusicTypography.bodyWeight,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                '歌单详情',
-                style: TextStyle(
-                  color: tokens.textPrimary,
-                  fontSize: MusicTypography.bodySize,
-                  fontWeight: MusicTypography.titleWeight,
-                ),
-              ),
-            ],
+        if (!isWindowsDesktop && playlist.description.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: Text(
+              playlist.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        ),
-        _CircleActionButton(
-          tooltip: '管理歌单',
-          icon: Icons.more_horiz_rounded,
-          onTap: onManage,
-        ),
+        if (!isWindowsDesktop)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+            child: play,
+          ),
       ],
     );
-  }
-}
-
-class _PlaylistHero extends StatelessWidget {
-  const _PlaylistHero({
-    required this.playlist,
-    required this.cover,
-    required this.trackCount,
-    required this.onPlayAll,
-    required this.onAddTracks,
-  });
-
-  final UserPlaylist playlist;
-  final String? cover;
-  final int trackCount;
-  final VoidCallback? onPlayAll;
-  final VoidCallback onAddTracks;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.musicThemeTokens;
-    final accent = Theme.of(context).colorScheme.primary;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(30),
-      child: Stack(
-        children: [
-          Positioned.fill(child: ColoredBox(color: tokens.glassStrong)),
-          if (cover != null)
-            Positioned.fill(
-              child: Opacity(
-                opacity: .22,
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Transform.scale(
-                    scale: 1.22,
-                    child: ArtworkImage(uri: cover!, width: 560, height: 250),
-                  ),
-                ),
-              ),
-            ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    tokens.glassStrong.withValues(alpha: .82),
-                    Color.alphaBlend(
-                      accent.withValues(alpha: .14),
-                      tokens.glassStrong.withValues(alpha: .93),
-                    ),
-                  ],
-                ),
-                border: Border.all(color: tokens.borderStrong),
-                borderRadius: BorderRadius.circular(30),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _PlaylistCover(cover: cover, accent: accent),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            playlist.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: MusicTypography.titleSize,
-                              height: 1.05,
-                              fontWeight: MusicTypography.titleWeight,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            playlist.description.isEmpty
-                                ? '收藏此刻喜欢的声音'
-                                : playlist.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tokens.textSecondary,
-                              fontSize: MusicTypography.captionSize,
-                              height: 1.4,
-                              fontWeight: MusicTypography.bodyWeight,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _PlaylistMetaPill(trackCount: trackCount),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 17),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: _PlaylistHeroAction(
-                        label: '播放全部',
-                        red: true,
-                        icon: Icons.play_arrow_rounded,
-                        onTap: onPlayAll,
-                        emphasized: true,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 5,
-                      child: _PlaylistHeroAction(
-                        label: '添加歌曲',
-                        icon: Icons.add_rounded,
-                        onTap: onAddTracks,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final padding = BetaContentInsets.musicPaddingOf(
+      context,
+      const EdgeInsets.only(bottom: 112),
     );
-  }
-}
-
-class _PlaylistCover extends StatelessWidget {
-  const _PlaylistCover({required this.cover, required this.accent});
-
-  final String? cover;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 112,
-      height: 112,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: .9),
-            accent.withValues(alpha: .5),
+    return PlatformRankingScrollShell(
+      title: playlist.name,
+      onBack: onBack,
+      child: tracks.when(
+        loading: () => ListView(
+          padding: padding,
+          children: [
+            header,
+            const Center(child: MusicActivityIndicator.windows()),
           ],
         ),
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .16),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(23),
-        child: cover == null
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      accent.withValues(alpha: .36),
-                      accent.withValues(alpha: .12),
-                    ],
-                  ),
-                ),
-                child: const Center(
-                  child: Icon(Icons.music_note_rounded, size: 40),
-                ),
-              )
-            : ArtworkImage(uri: cover!, width: 106, height: 106),
-      ),
-    );
-  }
-}
-
-class _PlaylistMetaPill extends StatelessWidget {
-  const _PlaylistMetaPill({required this.trackCount});
-
-  final int trackCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.musicThemeTokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: tokens.glassSubtle,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Text(
-        '$trackCount 首',
-        key: const ValueKey('playlist-hero-track-count'),
-        style: TextStyle(
-          color: tokens.textSecondary,
-          fontSize: MusicTypography.smallCaptionSize,
-          fontWeight: MusicTypography.bodyWeight,
+        error: (error, stack) => ListView(
+          padding: padding,
+          children: [
+            header,
+            const _PlaylistMessageState(title: '歌曲暂时无法读取', subtitle: '请稍后再试'),
+          ],
         ),
+        data: (trackItems) {
+          final visible = matches ?? trackItems;
+          // Keep the same scrollable and field mounted while the query changes.
+          return ReorderableListView.builder(
+            header: header,
+            footer: visible.isNotEmpty
+                ? null
+                : matches != null
+                ? const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(child: Text('没有匹配的歌曲')),
+                  )
+                : _PlaylistEmptyState(onAddTracks: onAddTracks),
+            padding: padding,
+            physics: const ArtworkFrontierPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            buildDefaultDragHandles: false,
+            itemCount: visible.length,
+            onReorder: (oldIndex, newIndex) {
+              if (matches == null) onReorder(trackItems, oldIndex, newIndex);
+            },
+            itemBuilder: (context, index) {
+              final track = visible[index];
+              return _PlaylistTrackRow(
+                key: ValueKey(track.id),
+                track: track,
+                contextTracks: visible,
+                index: index,
+                onTap: () => onPlayTrack(track),
+                onAdd: () => onAddTrack(track),
+                onRemove: () => onRemoveTrack(track),
+                reorderable: matches == null,
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -654,13 +544,12 @@ class _PlaylistHeroAction extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.emphasized = false,
-    this.red = false,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onTap;
-  final bool emphasized, red;
+  final bool emphasized;
 
   @override
   Widget build(BuildContext context) {
@@ -668,7 +557,7 @@ class _PlaylistHeroAction extends StatelessWidget {
     final enabled = onTap != null;
     final scheme = Theme.of(context).colorScheme;
     final foreground = emphasized
-        ? (DistributionChannel.isBeta && !red ? scheme.onPrimary : Colors.white)
+        ? (DistributionChannel.isBeta ? scheme.onPrimary : Colors.white)
         : tokens.textPrimary;
     return Semantics(
       button: true,
@@ -683,17 +572,13 @@ class _PlaylistHeroAction extends StatelessWidget {
             borderRadius: BorderRadius.circular(17),
             child: Ink(
               key: ValueKey(
-                'playlist-hero-action-${emphasized ? 'primary' : 'secondary'}',
+                'playlist-empty-action-${emphasized ? 'primary' : 'secondary'}',
               ),
               height: 48,
               decoration: BoxDecoration(
                 color: emphasized
                     ? (DistributionChannel.isBeta
-                          ? red
-                                ? BetaAppearance.playbackAction(
-                                    Theme.of(context).brightness,
-                                  )
-                                : Theme.of(context).colorScheme.primary
+                          ? scheme.primary
                           : MestingPalette.heart)
                     : tokens.glassSubtle,
                 borderRadius: BorderRadius.circular(17),
@@ -722,54 +607,6 @@ class _PlaylistHeroAction extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _PlaylistSectionHeading extends StatelessWidget {
-  const _PlaylistSectionHeading({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.musicThemeTokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '歌曲列表',
-                style: TextStyle(
-                  color: tokens.textPrimary,
-                  fontSize: MusicTypography.headingSize,
-                  fontWeight: MusicTypography.titleWeight,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                count > 1 ? '长按歌曲可调整播放顺序' : '把喜欢的音乐收进这里',
-                style: TextStyle(
-                  color: tokens.textMuted,
-                  fontSize: MusicTypography.smallCaptionSize,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Text(
-          '$count 首',
-          key: const ValueKey('playlist-section-track-count'),
-          style: TextStyle(
-            color: tokens.textSecondary,
-            fontSize: MusicTypography.smallCaptionSize,
-            fontWeight: MusicTypography.bodyWeight,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -838,19 +675,6 @@ class _PlaylistEmptyState extends StatelessWidget {
       ),
     );
   }
-}
-
-class _PlaylistLoadingState extends StatelessWidget {
-  const _PlaylistLoadingState();
-
-  @override
-  Widget build(BuildContext context) => const Center(
-    child: MestingLoadingIndicator(
-      key: ValueKey('playlist-tracks-loading-animation'),
-      size: 64,
-      semanticLabel: '正在加载歌单歌曲',
-    ),
-  );
 }
 
 class _PlaylistMessageState extends StatelessWidget {
@@ -944,9 +768,11 @@ class _PlaylistTrackRow extends StatelessWidget {
     required this.onTap,
     required this.onAdd,
     required this.onRemove,
+    this.reorderable = true,
     super.key,
   });
 
+  final bool reorderable;
   final Track track;
   final List<Track> contextTracks;
   final int index;
@@ -962,6 +788,7 @@ class _PlaylistTrackRow extends StatelessWidget {
       track: track,
       tracks: contextTracks,
       child: ReorderableDelayedDragStartListener(
+        enabled: reorderable,
         index: index,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),

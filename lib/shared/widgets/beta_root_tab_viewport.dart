@@ -1,23 +1,31 @@
 import '../../features/themes/glass_rendering_mode.dart';
+import '../../features/themes/glass_interaction.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/physics.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassRendererScope;
 import 'beta_page_route_observer.dart';
 import 'beta_swipe_pages.dart';
 import 'beta_tab_motion.dart';
 import '../../features/themes/theme_pack/theme_pack_motion.dart';
+import '../../app/windows/desktop_page_motion.dart';
+import '../../core/platform/windows_desktop.dart';
 
 /// Nested branch routes remain current in their own Navigator. This additional
 /// visibility signal prevents a retained tab from owning the active search bar.
 class BetaTabVisibility extends InheritedWidget {
   const BetaTabVisibility({
     required this.visible,
+    bool? selected,
     this.motionSettled = true,
     this.location,
     required super.child,
     super.key,
-  });
+  }) : selected = selected ?? visible;
   final bool visible;
+  final bool selected;
   final bool motionSettled;
   final String? location;
   static bool of(BuildContext context) =>
@@ -25,6 +33,15 @@ class BetaTabVisibility extends InheritedWidget {
           .dependOnInheritedWidgetOfExactType<BetaTabVisibility>()
           ?.visible ??
       true;
+
+  /// The selected tab may be covered by an opaque platform selector while
+  /// preparing its first frame. Unselected branches do not need that work.
+  static bool selectedOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<BetaTabVisibility>()
+          ?.selected ??
+      true;
+
   static bool settledOf(BuildContext context) {
     final visibility = context
         .dependOnInheritedWidgetOfExactType<BetaTabVisibility>();
@@ -35,7 +52,8 @@ class BetaTabVisibility extends InheritedWidget {
   @override
   bool updateShouldNotify(BetaTabVisibility oldWidget) =>
       visible != oldWidget.visible ||
-      // Hidden consumers already see false from both visibility queries.
+      selected != oldWidget.selected ||
+      // Hidden consumers already see false from the visibility queries.
       // Their location/settling changes become relevant when selected again;
       // broadcasting them now rebuilt every previously visited tab per switch.
       (visible &&
@@ -78,15 +96,37 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
   double get _progress => _controller.value;
   int get selectedIndex => widget.index;
   bool get motionSettled => !_controller.isAnimating;
-  Set<int> get paintedIndices => {
-    for (final entry in _geometry.positions(_progress).entries)
-      if (entry.value.abs() < 1) entry.key,
-  };
+  Set<int> get paintedIndices => isWindowsDesktop
+      ? {widget.index}
+      : {
+          for (final entry in _geometry.positions(_progress).entries)
+            if (entry.value.abs() < 1) entry.key,
+        };
+  GlassInteraction? _interaction;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final activity = GlassInteractionScope.of(context);
+    if (activity == _interaction) return;
+    _interaction?.setMoving(this, false);
+    _interaction = activity;
+    activity?.setMoving(this, _controller.isAnimating);
+  }
+
+  void _reportMotion(bool moving) {
+    _interaction?.setMoving(this, moving);
+    widget.onMotionChanged?.call(moving);
+  }
 
   void _status(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted) {
-      setState(_geometry.settle);
-      widget.onMotionChanged?.call(false);
+      setState(() {
+        if (!isWindowsDesktop) {
+          _geometry.settle();
+        }
+      });
+      _reportMotion(false);
     }
   }
 
@@ -94,18 +134,23 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
   void didUpdateWidget(covariant BetaRootTabViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index == widget.index) return;
-    _controller.duration = PlayerMotionPolicy.durationOf(
+    if (isWindowsDesktop) {
+      _retargetDesktop();
+      return;
+    }
+    final duration = PlayerMotionPolicy.durationOf(
       context,
       const Duration(milliseconds: 360),
     );
+    _controller.duration = duration;
     final interrupted = _controller.isAnimating;
     // Every tile moves as one strip. Preserve its actual screen velocity when
     // retargeting instead of restarting an ease-in curve at zero velocity.
     final velocity = _geometry.distance * _controller.velocity;
     _geometry.retarget(widget.index, _progress);
     _visited.add(widget.index);
-    widget.onMotionChanged?.call(true);
-    if (MediaQuery.disableAnimationsOf(context)) {
+    _reportMotion(true);
+    if (duration == Duration.zero) {
       _controller.stop();
       _geometry.settle();
     } else {
@@ -125,18 +170,37 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
       } else if (_geometry.distance.abs() > .000001) {
         _controller.animateTo(
           1,
-          duration: const Duration(milliseconds: 360),
+          duration: duration,
           curve: Curves.easeInOutCubic,
         );
       } else {
         _geometry.settle();
       }
     }
-    if (!_controller.isAnimating) widget.onMotionChanged?.call(false);
+    if (!_controller.isAnimating) _reportMotion(false);
+  }
+
+  void _retargetDesktop() {
+    final next = widget.index;
+    final duration = PlayerMotionPolicy.durationOf(
+      context,
+      desktopPageEntrance,
+    );
+    _visited.add(next);
+    _controller.stop();
+    if (duration == Duration.zero) {
+      _controller.value = 1;
+      _reportMotion(false);
+      return;
+    }
+    _controller.value = 0;
+    _reportMotion(true);
+    _controller.animateTo(1, duration: duration);
   }
 
   @override
   void dispose() {
+    _interaction?.setMoving(this, false);
     _controller.dispose();
     super.dispose();
   }
@@ -156,6 +220,7 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
     final current =
         routes?.isTopPage(ModalRoute.of(context)) ??
         (ModalRoute.isCurrentOf(context) ?? true);
+    if (isWindowsDesktop) return _desktopViewport(current);
     return ClipRect(
       key: const ValueKey('beta-root-tab-viewport'),
       child: Stack(
@@ -177,6 +242,8 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
                     // Motion changes its transform, not its widget/layout tree.
                     child: RepaintBoundary(
                       child: _RetainedTab(
+                        painted: _geometry.contains(i),
+                        selected: widget.index == i,
                         visible: current && widget.index == i,
                         motionSettled: motionSettled,
                         location: widget.locations?[i],
@@ -190,6 +257,37 @@ class BetaRootTabViewportState extends State<BetaRootTabViewport>
       ),
     );
   }
+
+  Widget _desktopViewport(bool current) => ClipRect(
+    key: const ValueKey('desktop-root-tab-viewport'),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        // Keep each tab's scroll position, but always paint just the selected
+        // pane. Rapid retargets therefore cannot expose an older page.
+        for (final i in _visited)
+          Offstage(
+            key: ValueKey(i),
+            offstage: widget.index != i,
+            child: DesktopPageMotion(
+              animation: widget.index == i
+                  ? _controller
+                  : kAlwaysCompleteAnimation,
+              child: RepaintBoundary(
+                child: _RetainedTab(
+                  painted: widget.index == i,
+                  selected: widget.index == i,
+                  visible: current && widget.index == i,
+                  motionSettled: motionSettled,
+                  location: widget.locations?[i],
+                  child: widget.children[i],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 /// Transform changes belong to painting. Updating Transform widgets through
@@ -222,7 +320,9 @@ class _RenderTabPaintMotion extends RenderProxyBox {
   BetaTabMotion geometry;
   int index;
   double? _paintedDx;
-  final _visibleSlice = LayerHandle<ClipRectLayer>();
+  Offset _paintOrigin = Offset.zero;
+  final _translation = LayerHandle<OffsetLayer>();
+  final _pageClip = LayerHandle<ClipRectLayer>();
   double get _dx => geometry.position(index, animation.value) * size.width;
   bool _intersectsViewport(double dx) => dx.abs() < size.width;
 
@@ -231,6 +331,19 @@ class _RenderTabPaintMotion extends RenderProxyBox {
       final dx = _dx;
       if (dx == _paintedDx ||
           (_paintedDx == null && !_intersectsViewport(dx))) {
+        return;
+      }
+      final translation = _translation.layer;
+      if (translation != null &&
+          translation.attached &&
+          dx != 0 &&
+          _intersectsViewport(dx)) {
+        // The existing motion layer can schedule a new scene directly.
+        // The tab needs no additional repaint boundary when it is at rest.
+        translation.offset = _paintOrigin.translate(dx, 0);
+        _paintedDx = dx;
+        owner?.requestVisualUpdate();
+        markNeedsSemanticsUpdate();
         return;
       }
     }
@@ -264,8 +377,13 @@ class _RenderTabPaintMotion extends RenderProxyBox {
 
   @override
   void dispose() {
-    _visibleSlice.layer = null;
+    _releaseMotionLayers();
     super.dispose();
+  }
+
+  void _releaseMotionLayers() {
+    _translation.layer = null;
+    _pageClip.layer = null;
   }
 
   @override
@@ -276,29 +394,31 @@ class _RenderTabPaintMotion extends RenderProxyBox {
     final dx = _dx;
     if (child == null || !_intersectsViewport(dx)) {
       _paintedDx = null;
-      _visibleSlice.layer = null;
+      _releaseMotionLayers();
       return;
     }
     _paintedDx = dx;
     if (dx == 0) {
-      _visibleSlice.layer = null;
-      context.paintChild(child!, offset);
+      _releaseMotionLayers();
+      super.paint(context, offset);
       return;
     }
-    // Clip each moving opaque page to its exposed strip. The compositor can
-    // reject its offscreen pictures/filters before sampling live glass.
-    final exposed = Rect.fromLTRB(
-      dx > 0 ? dx : 0,
-      0,
-      dx < 0 ? size.width + dx : size.width,
-      size.height,
-    );
-    _visibleSlice.layer = context.pushClipRect(
-      needsCompositing,
+    // A fixed local page clip and the outer viewport clip intersect at the
+    // visible strip. Only the translation changes between animation frames,
+    // so moving the page can retain its clip and painted layer subtree.
+    final translation = _translation.layer ??= OffsetLayer();
+    _paintOrigin = offset;
+    translation.offset = offset.translate(dx, 0);
+    context.pushLayer(translation, _paintClippedPage, Offset.zero);
+  }
+
+  void _paintClippedPage(PaintingContext context, Offset offset) {
+    _pageClip.layer = context.pushClipRect(
+      true,
       offset,
-      exposed,
-      (context, origin) => context.paintChild(child!, origin.translate(dx, 0)),
-      oldLayer: _visibleSlice.layer,
+      Offset.zero & size,
+      super.paint,
+      oldLayer: _pageClip.layer,
     );
   }
 
@@ -315,11 +435,15 @@ class _RenderTabPaintMotion extends RenderProxyBox {
 
 class _RetainedTab extends StatefulWidget {
   const _RetainedTab({
+    required this.painted,
+    required this.selected,
     required this.visible,
     required this.motionSettled,
     required this.child,
     this.location,
   });
+  final bool painted;
+  final bool selected;
   final bool visible;
   final bool motionSettled;
   final Widget child;
@@ -329,9 +453,58 @@ class _RetainedTab extends StatefulWidget {
 }
 
 class _RetainedTabState extends State<_RetainedTab> {
+  final _opticalMotion = ValueNotifier(false);
+  GlassRendererScope? _renderer;
+  ValueListenable<bool>? _liveMotion;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _renderer = context
+        .dependOnInheritedWidgetOfExactType<GlassRendererScope>();
+    _connectOpticalMotion();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RetainedTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.painted != widget.painted) _connectOpticalMotion();
+  }
+
+  void _connectOpticalMotion() {
+    final next = widget.painted ? _renderer?.interaction : null;
+    if (identical(next, _liveMotion)) return;
+    _liveMotion?.removeListener(_updateOpticalMotion);
+    _liveMotion = next;
+    next?.addListener(_updateOpticalMotion);
+    _updateOpticalMotion();
+  }
+
+  void _updateOpticalMotion() {
+    // Offstage tabs retain their material until they can be painted. Avoid
+    // replacing glass wrappers in every visited page on each scroll or tap.
+    if (_liveMotion case final motion?) _opticalMotion.value = motion.value;
+  }
+
+  @override
+  void dispose() {
+    _liveMotion?.removeListener(_updateOpticalMotion);
+    _opticalMotion.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final renderer = _renderer;
+    final page = renderer?.interaction == null
+        ? widget.child
+        : GlassRendererScope(
+            performance: renderer!.performance,
+            interaction: _opticalMotion,
+            child: widget.child,
+          );
     return BetaTabVisibility(
+      selected: widget.selected,
       visible: widget.visible,
       motionSettled: widget.motionSettled,
       location: widget.location,
@@ -352,10 +525,7 @@ class _RetainedTabState extends State<_RetainedTab> {
             excluding: !widget.visible,
             child: ExcludeSemantics(
               excluding: !widget.visible,
-              child: IgnorePointer(
-                ignoring: !widget.visible,
-                child: widget.child,
-              ),
+              child: IgnorePointer(ignoring: !widget.visible, child: page),
             ),
           ),
         ),

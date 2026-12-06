@@ -79,20 +79,21 @@ class LocalMusicEntry {
             .contains(needle);
   }
 
-  LocalMusicEntry withAvailability(bool value) => LocalMusicEntry(
-    id: id,
-    uri: uri,
-    title: title,
-    artist: artist,
-    album: album,
-    duration: duration,
-    folderId: folderId,
-    folderName: folderName,
-    folderPath: folderPath,
-    artwork: artwork,
-    available: value,
-    origin: origin,
-  );
+  LocalMusicEntry withAvailability(bool value, {String? artworkUri}) =>
+      LocalMusicEntry(
+        id: id,
+        uri: uri,
+        title: title,
+        artist: artist,
+        album: album,
+        duration: duration,
+        folderId: folderId,
+        folderName: folderName,
+        folderPath: folderPath,
+        artwork: artworkUri ?? artwork,
+        available: value,
+        origin: origin,
+      );
 }
 
 class LocalMusicFolder {

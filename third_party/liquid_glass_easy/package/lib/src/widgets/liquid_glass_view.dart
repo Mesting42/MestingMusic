@@ -70,6 +70,20 @@ class LiquidGlassView extends StatefulWidget {
   /// When `false`, a cached snapshot is reused for better efficiency.
   final bool realTimeCapture;
 
+  /// On Skia, refresh synchronous layout-driven lenses during frames the app
+  /// already schedules. The glass follows a repaint without driving a vsync
+  /// loop of its own when the backdrop and controls are idle.
+  final bool captureOnScheduledFrames;
+
+  /// Allows lenses hosted in [child] to use the Skia capture path even when
+  /// the application's default is lite glass. Explicitly lite lenses can
+  /// still opt out.
+  final bool enableSkiaRefraction;
+
+  /// Bounds within the backdrop to capture for synchronous layout-driven
+  /// lenses. Include padding for any background samples near the edge.
+  final Rect Function(Size size)? paintCaptureBounds;
+
   /// Determines whether lens rendering is synchronized with Flutter’s frame callbacks.
   /// When `true`, updates are aligned with Flutter’s rendering pipeline, resulting in
   /// smoother animations and generally faster performance.
@@ -207,6 +221,9 @@ class LiquidGlassView extends StatefulWidget {
       this.child,
       this.pixelRatio = 1.0,
       this.realTimeCapture = true,
+      this.captureOnScheduledFrames = false,
+      this.enableSkiaRefraction = false,
+      this.paintCaptureBounds,
       this.useSync = true,
       this.refreshRate = LiquidGlassRefreshRate.deviceRefreshRate,
       this.useImpellerBackdrop,
@@ -239,7 +256,10 @@ class LiquidGlassView extends StatefulWidget {
       this.batch = true,
       this.batchMode,
       this.foregroundBatchId,
-      this.adaptiveSampling});
+      this.adaptiveSampling})
+      : captureOnScheduledFrames = false,
+        enableSkiaRefraction = false,
+        paintCaptureBounds = null;
 
   @override
   State<LiquidGlassView> createState() => _LiquidGlassViewState();
@@ -277,6 +297,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   /// It runs only while something needs a frame ([_needsFramePump]): it
   /// is the vsync pump itself, not merely a gate on the capture.
   AnimationController? _controller;
+  int? _captureFrameCallback;
   bool _realtimeCaptureEnabled = false;
   bool isWeb = kIsWeb;
 
@@ -291,6 +312,10 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   /// is a preference, not an override.
   late final bool _useImpeller = (widget.useImpellerBackdrop ?? true) &&
       ui.ImageFilter.isShaderFilterSupported;
+
+  bool get _useLiteGlass =>
+      LiquidGlassEngine.liteGlass &&
+      (_useImpeller || !widget.enableSkiaRefraction);
 
   /// Whether per-lens shader instances are required. Both Impeller
   /// (BackdropFilter compositing is deferred, so uniforms can't be
@@ -333,7 +358,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
     // that an idle screen does no per-vsync Dart work at all.
     // Lite glass (`LiquidGlassEngine.liteGlassOnSkia`) has no lens to feed
     // either: no ticker, no glass capture.
-    if (!_useImpeller && !LiquidGlassEngine.liteGlass) {
+    if (!_useImpeller && !_useLiteGlass) {
       DateTime lastCaptureTime = DateTime.now();
 
       _controller = AnimationController(
@@ -382,12 +407,14 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
     // shader future. Impeller samples the backdrop live per lens and
     // never needs a capture.
     if (!_useImpeller) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        // The frame just painted, so the boundary layer is ready —
-        // skip the extra endOfFrame wait that would cost a full frame.
-        await _captureWidgetSafe(waitForEndOfFrame: false);
-        if (mounted) setState(() {});
-      });
+      if (!widget.captureOnScheduledFrames || !_capturesAtPaintTime) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          // The frame just painted, so the boundary layer is ready —
+          // skip the extra endOfFrame wait that would cost a full frame.
+          await _captureWidgetSafe(waitForEndOfFrame: false);
+          if (mounted) setState(() {});
+        });
+      }
       // Only pump when something needs it: a running controller
       // schedules a frame every vsync, gate or no gate.
       _syncFramePump();
@@ -418,7 +445,9 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
     }
     if (widget.realTimeCapture != oldWidget.realTimeCapture) {
       _applyRealtimeCapture(widget.realTimeCapture);
-    } else if (widget.children.isEmpty != oldWidget.children.isEmpty) {
+    } else if (widget.children.isEmpty != oldWidget.children.isEmpty ||
+        widget.captureOnScheduledFrames != oldWidget.captureOnScheduledFrames ||
+        widget.useSync != oldWidget.useSync) {
       // Gaining a positioned lens claims the pump; losing the last one
       // releases it.
       _syncFramePump();
@@ -524,7 +553,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   ///   previous `_image`.
   Future<void> _captureWidgetSafe({bool waitForEndOfFrame = true}) async {
     // Lite glass: nothing samples the capture, so take none.
-    if (LiquidGlassEngine.liteGlass) return;
+    if (_useLiteGlass) return;
     try {
       final context = _repaintKey.currentContext;
       if (context == null) return;
@@ -712,12 +741,13 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
         pixelRatio = _devicePixelRatio;
       }
 
-      final img = layer.toImageSync(
-        Offset.zero & boundary.size,
-        pixelRatio: pixelRatio,
-      );
+      final full = Offset.zero & boundary.size;
+      final requested = widget.paintCaptureBounds?.call(boundary.size);
+      final region = requested?.intersect(full);
+      final bounds = region == null || region.isEmpty ? full : region;
+      final img = layer.toImageSync(bounds, pixelRatio: pixelRatio);
       _image = img;
-      _imageRegion = null;
+      _imageRegion = bounds == full ? null : bounds;
       _imageStale = false;
       return img;
     } catch (_) {
@@ -896,7 +926,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   }
 
   Future<void> _captureOnce() async {
-    if (LiquidGlassEngine.liteGlass) return;
+    if (_useLiteGlass) return;
     await _captureWidgetSafe();
     if (mounted) setState(() {});
   }
@@ -922,7 +952,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   /// sampling it, so one of them re-rasterizes the background during
   /// paint. Cheap: nothing is captured until a lens actually asks.
   void _markCaptureStale() {
-    if (LiquidGlassEngine.liteGlass) return;
+    if (_useLiteGlass) return;
     _imageStale = true;
     // Lens-anywhere lenses read the capture at paint time; without this
     // a frame where nothing else touched them would reuse the retired
@@ -939,9 +969,36 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   bool get _needsFramePump =>
       _realtimeCaptureEnabled || widget.children.isNotEmpty;
 
+  void _watchScheduledFrame() {
+    _captureFrameCallback ??= WidgetsBinding.instance.scheduleFrameCallback(
+      (_) {
+        _captureFrameCallback = null;
+        _markCaptureStale();
+        _watchScheduledFrame();
+      },
+      scheduleNewFrame: false,
+    );
+  }
+
+  void _cancelScheduledFrame() {
+    if (_captureFrameCallback case final id?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
+      _captureFrameCallback = null;
+    }
+  }
+
   void _syncFramePump() {
     final controller = _controller;
     if (controller == null) return;
+    if (widget.captureOnScheduledFrames &&
+        _capturesAtPaintTime &&
+        _realtimeCaptureEnabled &&
+        widget.children.isEmpty) {
+      controller.stop();
+      _watchScheduledFrame();
+      return;
+    }
+    _cancelScheduledFrame();
     if (_needsFramePump) {
       if (!controller.isAnimating) controller.forward();
     } else {
@@ -966,6 +1023,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   @override
   void dispose() {
     widget.controller?.detach();
+    _cancelScheduledFrame();
     _controller?.dispose();
     _adaptiveTimer?.cancel();
     _adaptiveTimer = null;
@@ -984,6 +1042,8 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   /// its `captureFallback` ([_capturePaintTimeSync]) for a picture of
   /// the frame it is painting into.
   ui.Image? _currentImageForLens() => _imageStale ? null : _image;
+
+  Rect? _currentImageRegionForLens() => _imageRegion;
 
   /// The background boundary box — the coordinate space captures live in.
   RenderBox? _backgroundBoxForLens() =>
@@ -1029,8 +1089,10 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
         if (widget.child != null)
           LiquidGlassLensScope(
             useImpellerBackdrop: _useImpeller,
+            enableSkiaRefraction: widget.enableSkiaRefraction,
             captureRevision: _captureRevision,
             currentImage: _currentImageForLens,
+            currentImageRegion: _currentImageRegionForLens,
             captureFallback: _capturePaintTimeSync,
             backgroundRenderBox: _backgroundBoxForLens,
             // Adaptive sampling is opt-in per view: without a config the
@@ -1072,6 +1134,7 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
       useImpellerBackdrop: _useImpeller,
       captureRevision: _captureRevision,
       currentImage: _currentImageForLens,
+      currentImageRegion: _currentImageRegionForLens,
       captureFallback: _capturePaintTimeSync,
       backgroundRenderBox: _backgroundBoxForLens,
       registerAdaptiveClient:
@@ -1093,6 +1156,9 @@ class _LiquidGlassViewState extends State<LiquidGlassView>
   }
 
   Widget _buildLensLayout() {
+    // Standalone chrome uses the child slot exclusively. Its moving pill
+    // never needs the layout builder or stack for positioned lens entries.
+    if (widget.children.isEmpty) return const SizedBox.shrink();
     // Both paths gate solely on shader availability. Impeller samples
     // the live backdrop via BackdropFilter; Skia no longer waits for
     // the first capture either — when `_image` is still null the

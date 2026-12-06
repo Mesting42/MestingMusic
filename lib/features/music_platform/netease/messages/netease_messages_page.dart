@@ -1,3 +1,14 @@
+import '../../../../core/platform/windows_desktop.dart';
+import '../together/netease_together_panel.dart';
+import '../together/netease_together_controller.dart'
+    show NeteaseTogetherInvitation;
+import '../../domain/platform_session.dart';
+import '../../presentation/shared_playlist_chat_card.dart';
+import '../../presentation/together_invitation_card.dart';
+import '../together/together_source_sync.dart';
+import '../../../player/presentation/beta_playback_actions.dart';
+import '../../../../shared/models/track.dart';
+import '../../../../shared/widgets/track_artwork.dart';
 import '../../../../shared/widgets/music_glass_segments.dart';
 import '../../presentation/platform_lazy_list.dart';
 import '../../../../shared/widgets/beta_content_insets.dart';
@@ -11,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../shared/widgets/artwork_image.dart';
+import '../../../../shared/widgets/round_avatar_frame.dart';
 import '../../../../shared/widgets/beta_glass_action.dart';
 import '../../../../shared/widgets/beta_glass_controls.dart';
 import '../../../../shared/widgets/beta_bottom_search.dart';
@@ -23,9 +35,12 @@ import '../../presentation/platform_design.dart';
 import '../../presentation/platform_comment_composer.dart';
 import '../../presentation/platform_comments_page.dart';
 import '../netease_music_repository.dart';
+import '../netease_features_page.dart';
+import '../netease_features_repository.dart';
 import '../netease_user_page.dart';
 import '../../domain/platform_search_user.dart';
 import '../full/netease_together_page.dart';
+import '../together/desktop_netease_together_room.dart';
 import '../full/netease_entity_picker.dart';
 import 'netease_messages_repository.dart';
 import 'netease_emojis.dart';
@@ -58,16 +73,14 @@ class NeteasePersonAvatar extends StatelessWidget {
   final NeteasePerson person;
   final double size;
   @override
-  Widget build(BuildContext context) => ClipOval(
+  Widget build(BuildContext context) => RoundAvatarFrame(
+    size: size,
     child: person.avatar.isEmpty
-        ? SizedBox.square(
-            dimension: size,
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Icon(CupertinoIcons.person_fill),
-            ),
+        ? ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: const Icon(CupertinoIcons.person_fill),
           )
-        : ArtworkImage(uri: person.avatar, width: size, height: size),
+        : ArtworkImage(uri: person.avatar, fit: BoxFit.cover),
   );
 }
 
@@ -141,6 +154,15 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
   @override
   void initState() {
     super.initState();
+    if (isWindowsDesktop && current) {
+      final cached = repository.cachedInbox;
+      if (cached != null) {
+        _conversations.addAll(cached);
+        _offset = cached.length;
+        _more = cached.length >= 30;
+      }
+      _counts = repository.cachedCounts;
+    }
     Future.microtask(_load);
   }
 
@@ -172,7 +194,10 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
       });
       try {
         final counts = await repository.counts();
-        if (current) setState(() => _counts = counts);
+        if (current) {
+          repository.rememberCounts(counts);
+          setState(() => _counts = counts);
+        }
       } catch (_) {
         /* Conversation reading remains useful if counts fail. */
       }
@@ -194,27 +219,62 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
     IconData icon,
     Color color,
     int count,
-    NeteaseNoticeKind kind,
-  ) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-    leading: CircleAvatar(
-      radius: 26,
-      backgroundColor: color,
-      child: Icon(icon, color: Colors.white),
-    ),
-    title: Text(
-      title,
-      style: const TextStyle(fontWeight: MusicTypography.titleWeight),
-    ),
-    subtitle: Text(subtitle),
-    trailing: count > 0
-        ? NeteaseUnreadBadge(count)
-        : const Icon(CupertinoIcons.chevron_right, size: 16),
-    onTap: () async {
+    NeteaseNoticeKind kind, {
+    bool horizontal = false,
+  }) {
+    Future<void> open() async {
       await _open<void>(context, NeteaseNoticesPage(initial: kind));
       if (current) await _load();
-    },
-  );
+    }
+
+    final avatar = CircleAvatar(
+      radius: horizontal ? 23 : 26,
+      backgroundColor: color,
+      child: Icon(icon, color: Colors.white),
+    );
+    if (horizontal) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            child: Column(
+              spacing: 7,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    avatar,
+                    if (count > 0)
+                      Positioned(
+                        right: -12,
+                        top: -3,
+                        child: NeteaseUnreadBadge(count),
+                      ),
+                  ],
+                ),
+                Text(title, textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+      leading: avatar,
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: MusicTypography.titleWeight),
+      ),
+      subtitle: Text(subtitle),
+      trailing: count > 0
+          ? NeteaseUnreadBadge(count)
+          : const Icon(CupertinoIcons.chevron_right, size: 16),
+      onTap: open,
+    );
+  }
 
   /// Loading indicators and search focus do not change conversation data.
   /// Read receipts do: include their revision so unread badges refresh at once.
@@ -228,7 +288,9 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
     _visible = _conversations
         .map(repository.visibleConversation)
         .where(
-          (c) => '${c.peer.name} ${c.last.text}'.toLowerCase().contains(query),
+          (c) => '${c.peer.name} ${_chatText(c.last)}'.toLowerCase().contains(
+            query,
+          ),
         )
         .toList(growable: false);
     _visibleRevision = _conversationRevision;
@@ -284,29 +346,52 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             header: [
               if (_filter.isEmpty) ...[
-                _category(
-                  '新增粉丝',
-                  '关注你的朋友',
-                  CupertinoIcons.person_fill,
-                  const Color(0xFFFF4D63),
-                  counts['newFollowerCount'] ?? 0,
-                  NeteaseNoticeKind.fans,
-                ),
-                _category(
-                  '评论和@提及',
-                  '查看评论、回复和提及',
-                  CupertinoIcons.chat_bubble_text_fill,
-                  const Color(0xFF289AD9),
-                  (counts['commentCount'] ?? 0) + (counts['forwardCount'] ?? 0),
-                  NeteaseNoticeKind.comments,
-                ),
-                _category(
-                  '赞和通知',
-                  '互动与平台通知',
-                  CupertinoIcons.hand_thumbsup_fill,
-                  const Color(0xFFFFB634),
-                  counts['noticeCount'] ?? 0,
-                  NeteaseNoticeKind.notices,
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    final row = isWindowsDesktop && bounds.maxWidth >= 420;
+                    final entries = [
+                      _category(
+                        '新增粉丝',
+                        '关注你的朋友',
+                        CupertinoIcons.person_fill,
+                        const Color(0xFFFF4D63),
+                        counts['newFollowerCount'] ?? 0,
+                        NeteaseNoticeKind.fans,
+                        horizontal: row,
+                      ),
+                      _category(
+                        '评论和@提及',
+                        '查看评论、回复和提及',
+                        CupertinoIcons.chat_bubble_text_fill,
+                        const Color(0xFF289AD9),
+                        (counts['commentCount'] ?? 0) +
+                            (counts['forwardCount'] ?? 0),
+                        NeteaseNoticeKind.comments,
+                        horizontal: row,
+                      ),
+                      _category(
+                        '赞和通知',
+                        '互动与平台通知',
+                        CupertinoIcons.hand_thumbsup_fill,
+                        const Color(0xFFFFB634),
+                        counts['noticeCount'] ?? 0,
+                        NeteaseNoticeKind.notices,
+                        horizontal: row,
+                      ),
+                    ];
+                    return row
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            child: Row(
+                              spacing: 8,
+                              children: [
+                                for (final entry in entries)
+                                  Expanded(child: entry),
+                              ],
+                            ),
+                          )
+                        : Column(children: entries);
+                  },
                 ),
                 const Divider(indent: 22, endIndent: 22),
               ],
@@ -340,8 +425,12 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
                   ),
                 ),
                 subtitle: Text(
-                  conversation.last.image.isEmpty
-                      ? conversation.last.text
+                  conversation.last.isOutgoingTogetherInvitation(
+                        repository.self,
+                      )
+                      ? '你已发送一起听邀请'
+                      : conversation.last.image.isEmpty
+                      ? _chatText(conversation.last)
                       : '[图片]',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -613,6 +702,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
   NeteaseChatShare? _share;
   String? _error;
   bool _loading = false,
+      _quietLoad = false,
       _sending = false,
       _emojis = false,
       _more = false,
@@ -621,8 +711,16 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
   void initState() {
     super.initState();
     _share = widget.share;
+    final cached = isWindowsDesktop && current
+        ? repository.cachedChat(widget.peer.id)
+        : null;
+    if (cached != null) {
+      _messages.addAll(cached);
+      _more = cached.length >= 30;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _displayedLatest());
+    }
     _scroll.addListener(_displayedLatest);
-    Future.microtask(_load);
+    Future.microtask(() => _load(quiet: cached != null));
     _poll = Timer.periodic(const Duration(seconds: 8), (_) {
       if (foreground &&
           current &&
@@ -658,6 +756,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
     if (_loading || !current) return;
     setState(() {
       _loading = true;
+      _quietLoad = quiet;
       if (!quiet) _error = null;
     });
     try {
@@ -667,10 +766,15 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
       final rows = await repository.history(widget.peer.id, before);
       if (!current) return;
       setState(() {
-        final byId = {
-          for (final m in _messages) m.id: m,
-          for (final m in rows) m.id: m,
-        };
+        final byId = {for (final m in _messages) m.id: m};
+        for (final row in rows) {
+          final previous = byId[row.id];
+          if ((previous?.sharedSong == null || row.sharedSong != null) &&
+              (previous?.sharedPlaylist == null ||
+                  row.sharedPlaylist != null)) {
+            byId[row.id] = row;
+          }
+        }
         _messages
           ..clear()
           ..addAll(
@@ -679,6 +783,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
         if (older || !quiet) _more = rows.length >= 30;
         _uncertain = false;
       });
+      if (isWindowsDesktop) repository.rememberChat(widget.peer.id, _messages);
       WidgetsBinding.instance.addPostFrameCallback((_) => _displayedLatest());
     } catch (e) {
       if (current && !quiet) setState(() => _error = '$e');
@@ -749,6 +854,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
         final ids = _messages.map((m) => m.id).toSet();
         _messages.insertAll(0, rows.where((m) => ids.add(m.id)));
       });
+      if (isWindowsDesktop) repository.rememberChat(widget.peer.id, _messages);
       await _load(quiet: true);
       if (_scroll.hasClients) {
         await _scroll.animateTo(
@@ -788,7 +894,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
       if (index == _messages.length) {
         return Column(
           children: [
-            if (_loading)
+            if (_loading && !_quietLoad)
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: BetaActivityIndicator(),
@@ -804,7 +910,12 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
         );
       }
       final message = _messages[index];
-      final mine = message.from.id == repository.self;
+      final source = TogetherSourcePreference.parse(message.text);
+      final inviteText = message.togetherInvitationText;
+      final invitation = NeteaseTogetherInvitation.parse(inviteText ?? '');
+      final mine =
+          message.from.id == repository.self ||
+          message.isOutgoingTogetherInvitation(repository.self);
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 9),
         child: Column(
@@ -842,81 +953,140 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
                   const SizedBox(width: 9),
                 ],
                 Flexible(
-                  child: _ChatMessageSurface(
-                    mine: mine,
-                    togetherRecord: message.card?.togetherRecord == true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (message.card != null)
-                          NeteaseMessageCardView(
-                            card: message.card!,
-                            time: message.time,
-                            peer: widget.peer,
-                            self: message.from.id == repository.self
-                                ? message.from
-                                : message.to,
-                          )
-                        else if (message.image.isNotEmpty)
-                          GestureDetector(
-                            onTap: () => _open<void>(
-                              context,
-                              PlatformPageFrame(
-                                title: '图片',
-                                child: InteractiveViewer(
-                                  child: Center(
+                  child: invitation != null
+                      ? FutureBuilder<Track?>(
+                          future: repository.invitationTrack(invitation.songId),
+                          builder: (context, snapshot) => TogetherInvitationCard(
+                            title:
+                                snapshot.data?.title ??
+                                message.togetherSongTitle,
+                            cover: snapshot.data?.coverAsset ?? '',
+                            artist: snapshot.data?.artist ?? '',
+                            onJoin: !current
+                                ? null
+                                : () async {
+                                    if (isWindowsDesktop) {
+                                      if (mine) {
+                                        await showDesktopNeteaseTogetherRoom(
+                                          context,
+                                          ref,
+                                        );
+                                      } else {
+                                        await acceptDesktopNeteaseTogetherInvitation(
+                                          context,
+                                          ref,
+                                          inviteText!,
+                                        );
+                                      }
+                                      return;
+                                    }
+                                    await _open<void>(
+                                      context,
+                                      NeteaseTogetherPage(
+                                        invitation: mine ? null : inviteText,
+                                      ),
+                                    );
+                                  },
+                            actionLabel: mine ? '查看一起听' : '加入一起听',
+                          ),
+                        )
+                      : source != null
+                      ? _TogetherSourceCard(source: source)
+                      : _ChatMessageSurface(
+                          mine: mine,
+                          togetherRecord: message.card?.togetherRecord == true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (message.sharedSong case final song?)
+                                _SharedSongMessage(
+                                  song: song,
+                                  note: message.shareNote,
+                                  onPlay: () => playBetaSelection(
+                                    context,
+                                    ref,
+                                    song,
+                                    stillCurrent: () => current,
+                                  ),
+                                )
+                              else if (message.sharedPlaylist
+                                  case final playlist?)
+                                SharedPlaylistChatCard(
+                                  identity: (
+                                    platform: MusicPlatform.netease,
+                                    id: playlist.id,
+                                  ),
+                                  title: playlist.title,
+                                  cover: playlist.cover,
+                                  note: message.shareNote,
+                                  onOpen: !current
+                                      ? null
+                                      : () => openNeteaseItem(
+                                          context,
+                                          NeteaseItem(
+                                            id: playlist.id,
+                                            name: playlist.title,
+                                            cover: playlist.cover,
+                                            kind: NeteaseEntity.playlist,
+                                          ),
+                                        ),
+                                )
+                              else if (message.card != null)
+                                NeteaseMessageCardView(
+                                  card: message.card!,
+                                  time: message.time,
+                                  peer: widget.peer,
+                                  self: message.from.id == repository.self
+                                      ? message.from
+                                      : message.to,
+                                )
+                              else if (message.image.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () => _open<void>(
+                                    context,
+                                    PlatformPageFrame(
+                                      title: '图片',
+                                      child: InteractiveViewer(
+                                        child: Center(
+                                          child: ArtworkImage(
+                                            uri: message.image,
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(9),
                                     child: ArtworkImage(
                                       uri: message.image,
+                                      width: 180,
+                                      height: 220,
                                       fit: BoxFit.contain,
                                     ),
                                   ),
+                                )
+                              else
+                                SelectableText(
+                                  displayNeteaseEmojis(message.text),
+                                  style: const TextStyle(
+                                    fontSize: MusicTypography.calloutSize,
+                                    height: 1.45,
+                                    fontFamilyFallback: [
+                                      'Noto Color Emoji',
+                                      'Apple Color Emoji',
+                                      'Segoe UI Emoji',
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(9),
-                              child: ArtworkImage(
-                                uri: message.image,
-                                width: 180,
-                                height: 220,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          )
-                        else
-                          SelectableText(
-                            displayNeteaseEmojis(message.text),
-                            style: const TextStyle(
-                              fontSize: MusicTypography.calloutSize,
-                              height: 1.45,
-                              fontFamilyFallback: [
-                                'Noto Color Emoji',
-                                'Apple Color Emoji',
-                                'Segoe UI Emoji',
-                              ],
-                            ),
+                              if (message.diagnostics != null)
+                                NeteaseMessageDiagnosticAction(
+                                  report: message.diagnostics!,
+                                  isCurrent: () => current,
+                                ),
+                            ],
                           ),
-                        if (message.text.contains(
-                          'st.music.163.com/listen-together/',
-                        ))
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: BetaGlassButton(
-                              onPressed: () => _open<void>(
-                                context,
-                                NeteaseTogetherPage(invitation: message.text),
-                              ),
-                              child: const Text('加入一起听'),
-                            ),
-                          ),
-                        if (message.diagnostics != null)
-                          NeteaseMessageDiagnosticAction(
-                            report: message.diagnostics!,
-                            isCurrent: () => current,
-                          ),
-                      ],
-                    ),
-                  ),
+                        ),
                 ),
                 if (mine) ...[
                   const SizedBox(width: 9),
@@ -951,10 +1121,12 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
               width: MediaQuery.sizeOf(context).width < 360 ? 44 : null,
               horizontalPadding: 10,
               blue: false,
-              onPressed: () => _open<void>(
-                context,
-                NeteaseTogetherPage(invitee: widget.peer),
-              ),
+              onPressed: () => isWindowsDesktop
+                  ? showNeteaseTogetherPanel(context, invitee: widget.peer)
+                  : _open<void>(
+                      context,
+                      NeteaseTogetherPage(invitee: widget.peer),
+                    ),
               child: MediaQuery.sizeOf(context).width < 360
                   ? const Icon(CupertinoIcons.headphones, size: 18)
                   : const Text(
@@ -1113,54 +1285,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
               if (_emojis && !keyboard)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final emoji in const [
-                        '😀',
-                        '😄',
-                        '🥰',
-                        '😘',
-                        '😂',
-                        '😎',
-                        '🥹',
-                        '😭',
-                        '😮',
-                        '🤔',
-                        '👍',
-                        '👏',
-                        '❤️',
-                        '🌹',
-                        '🎵',
-                        '🎉',
-                      ])
-                        SizedBox(
-                          width: 48,
-                          height: 42,
-                          child: BetaGlassButton(
-                            width: 48,
-                            height: 42,
-                            horizontalPadding: 0,
-                            onPressed: () => _appendEmoji(emoji),
-                            child: Center(
-                              child: Text(
-                                emoji,
-                                style: const TextStyle(
-                                  fontSize: MusicTypography.sectionTitleSize,
-                                  fontFamilyFallback: [
-                                    'Noto Color Emoji',
-                                    'Apple Color Emoji',
-                                    'Segoe UI Emoji',
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                  child: _NeteaseEmojiPicker(onSelected: _appendEmoji),
                 ),
             ],
           ),
@@ -1170,8 +1295,121 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
   }
 }
 
+class _NeteaseEmojiPicker extends StatefulWidget {
+  const _NeteaseEmojiPicker({required this.onSelected});
+
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_NeteaseEmojiPicker> createState() => _NeteaseEmojiPickerState();
+}
+
+class _NeteaseEmojiPickerState extends State<_NeteaseEmojiPicker> {
+  String _group = neteaseChatEmojiGroups.keys.first;
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = neteaseChatEmojiGroups[_group]!;
+    return Column(
+      children: [
+        MusicGlassSegments<String>(
+          expand: true,
+          groupValue: _group,
+          children: {
+            for (final name in neteaseChatEmojiGroups.keys) name: Text(name),
+          },
+          onValueChanged: (value) {
+            if (value != null) setState(() => _group = value);
+          },
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .23).clamp(88.0, 176.0),
+          child: GridView.builder(
+            key: ValueKey(_group),
+            primary: false,
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 54,
+              mainAxisExtent: 44,
+            ),
+            itemCount: choices.length,
+            itemBuilder: (context, index) => TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => widget.onSelected(choices[index]),
+              child: Text(
+                choices[index],
+                style: const TextStyle(
+                  fontSize: MusicTypography.sectionTitleSize,
+                  fontFamilyFallback: [
+                    'Noto Color Emoji',
+                    'Apple Color Emoji',
+                    'Segoe UI Emoji',
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// A theme changes the paint and content padding. The conversation still owns
 /// selection, image taps, message cards, and sending.
+String _chatText(NeteaseChatMessage message) {
+  final choice = TogetherSourcePreference.parse(message.text);
+  return choice == null ? message.text : '一起听选源 · ${choice.source.label}';
+}
+
+class _TogetherSourceCard extends StatelessWidget {
+  const _TogetherSourceCard({required this.source});
+  final TogetherSourcePreference source;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            Icon(
+              CupertinoIcons.antenna_radiowaves_left_right,
+              color: colors.primary,
+            ),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 3,
+                children: [
+                  const Text(
+                    '一起听选源',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    source.source.label,
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ChatMessageSurface extends StatelessWidget {
   const _ChatMessageSurface({
     required this.mine,
@@ -1526,4 +1764,148 @@ class _NeteaseNoticeListState extends _MessageState<_NeteaseNoticeList> {
         ? list
         : PlatformPageFrame(title: title, child: list);
   }
+}
+
+/// Display a recognized invite as an action while keeping the protocol URL.
+class _DesktopSharedSongMessage extends StatelessWidget {
+  const _DesktopSharedSongMessage({
+    required this.song,
+    required this.note,
+    required this.onPlay,
+  });
+
+  final Track song;
+  final String note;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 272,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (note.isNotEmpty) ...[
+            SelectableText(displayNeteaseEmojis(note)),
+            const SizedBox(height: 8),
+          ],
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: AspectRatio(
+              aspectRatio: 1.6,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  TrackArtwork(track: song),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onPlay,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Positioned(
+                    right: 7,
+                    bottom: 7,
+                    child: IconButton(
+                      tooltip: '播放《${song.title}》',
+                      onPressed: onPlay,
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(CupertinoIcons.play_fill, size: 16),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            song.title.isEmpty ? '分享的歌曲' : song.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall,
+          ),
+          Text(
+            song.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SharedSongMessage extends StatelessWidget {
+  const _SharedSongMessage({
+    required this.song,
+    required this.note,
+    required this.onPlay,
+  });
+  final Track song;
+  final String note;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? _DesktopSharedSongMessage(song: song, note: note, onPlay: onPlay)
+      : ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onPlay,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: TrackArtwork(track: song, width: 44, height: 44),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              song.title.isEmpty ? '分享的歌曲' : song.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              song.artist.isEmpty ? '歌曲' : song.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.play_circle_outline_rounded),
+                    ],
+                  ),
+                ),
+              ),
+              if (note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: SelectableText(displayNeteaseEmojis(note)),
+                ),
+            ],
+          ),
+        );
 }

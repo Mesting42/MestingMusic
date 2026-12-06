@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,11 @@ import '../../core/platform/distribution_channel.dart';
 import '../media/artwork_refresh_coordinator.dart';
 import 'artwork_viewport_work.dart';
 import 'artwork_loading_motion.dart';
+import 'music_skeleton_reveal.dart';
+
+/// The frame belongs to the artwork widget and is valid for this build and paint.
+typedef ArtworkFrameBuilder =
+    Widget Function(BuildContext context, ui.Image? image);
 
 /// Owns the last fully decoded frame, including while the source/provider is
 /// replaced. A response-prepared frame can be displayed before the precise
@@ -26,6 +32,8 @@ class RetainedArtworkFrame extends StatefulWidget {
     this.viewport,
     this.retryRevision = 0,
     this.animateFirstFrame = false,
+    this.featherContainedEdges = false,
+    this.decodedFrameBuilder,
     super.key,
   });
   final String uri;
@@ -37,9 +45,10 @@ class RetainedArtworkFrame extends StatefulWidget {
   /// Re-resolve an evicted provider even when its URL/size are unchanged.
   /// Keeping this widget's identity preserves its last successful frame.
   final int retryRevision;
-  final bool animateFirstFrame;
+  final bool animateFirstFrame, featherContainedEdges;
   final ImageProvider<Object>? image;
   final Widget fallback;
+  final ArtworkFrameBuilder? decodedFrameBuilder;
   final double? width, height;
   final BoxFit fit;
   final void Function(Object error, StackTrace? stack)? onError;
@@ -61,9 +70,13 @@ class _RetainedArtworkFrameState extends State<RetainedArtworkFrame>
   Completer<void>? _firstFrame;
   int _generation = 0;
   bool _active = true;
+  bool _sweepArtwork = false, _sweepFirstFrame = false;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _sweepArtwork =
+        widget.animateFirstFrame &&
+        ArtworkLoadingScope.revealsArtworkOf(context);
     _resolve();
   }
 
@@ -71,6 +84,7 @@ class _RetainedArtworkFrameState extends State<RetainedArtworkFrame>
   void didUpdateWidget(covariant RetainedArtworkFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.scope != widget.scope || oldWidget.owner != widget.owner) {
+      _sweepFirstFrame = false;
       _appearance?.value = 1;
       final old = _frame;
       _frame = null;
@@ -228,7 +242,7 @@ class _RetainedArtworkFrameState extends State<RetainedArtworkFrame>
   void _present(ImageInfo info, {required bool rebuild, bool animate = false}) {
     artworkRefreshCoordinator.remember(widget.uri, info, scope: widget.scope);
     // Warm prepared frames and replacements retain their existing pixels.
-    // Only a cold, visible prominent picture gets a single short fade.
+    // Only a cold, visible prominent picture gets an entrance.
     if (_frame == null &&
         animate &&
         widget.animateFirstFrame &&
@@ -237,12 +251,16 @@ class _RetainedArtworkFrameState extends State<RetainedArtworkFrame>
         ArtworkLoadingScope.canReveal(context) &&
         !Scrollable.recommendDeferredLoadingForContext(context) &&
         widget.viewport?.visible != false) {
-      final appearance = _appearance ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 220),
-        value: 1,
-      );
-      appearance.forward(from: 0);
+      if (_sweepArtwork) {
+        _sweepFirstFrame = widget.fallback is ArtworkLoadingSlot;
+      } else {
+        final appearance = _appearance ??= AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+          value: 1,
+        );
+        appearance.forward(from: 0);
+      }
     }
     _replace(info, rebuild: rebuild);
   }
@@ -308,18 +326,103 @@ class _RetainedArtworkFrameState extends State<RetainedArtworkFrame>
   @override
   Widget build(BuildContext context) {
     final frame = _frame;
-    if (frame == null) return widget.fallback;
-    final image = RawImage(
-      image: frame.image,
-      scale: frame.scale,
-      width: widget.width,
-      height: widget.height,
-      fit: widget.fit,
-      filterQuality: FilterQuality.medium,
-    );
+    final builder = widget.decodedFrameBuilder;
+    if (builder != null) return builder(context, frame?.image);
+    final image = frame == null
+        ? widget.fallback
+        : widget.featherContainedEdges
+        ? _FeatheredArtwork(frame.image)
+        : RawImage(
+            image: frame.image,
+            scale: frame.scale,
+            width: widget.width,
+            height: widget.height,
+            fit: widget.fit,
+            filterQuality: FilterQuality.medium,
+          );
+    if (_sweepArtwork) {
+      return MusicSkeletonReveal(
+        loading: frame == null,
+        reveal: _sweepFirstFrame,
+        child: image,
+      );
+    }
     final appearance = _appearance;
-    return appearance == null
+    return frame == null || appearance == null
         ? image
         : FadeTransition(opacity: appearance, child: image);
   }
+}
+
+/// Preserve the decoded cover's proportions. A narrow gradient inside each
+/// letterboxed edge blends the sharp image into a blurred fill of that frame.
+class _FeatheredArtwork extends StatelessWidget {
+  const _FeatheredArtwork(this.image);
+  final ui.Image image;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final size = constraints.biggest;
+      if (size.isEmpty) return const SizedBox.shrink();
+      final fitted = applyBoxFit(
+        BoxFit.contain,
+        Size(image.width.toDouble(), image.height.toDouble()),
+        size,
+      ).destination;
+      final horizontal = size.width - fitted.width > .5;
+      final vertical = size.height - fitted.height > .5;
+      if (!horizontal && !vertical) {
+        return RawImage(
+          image: image,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+        );
+      }
+      final rect = Alignment.center.inscribe(fitted, Offset.zero & size);
+      final dimension = horizontal ? fitted.width : fitted.height;
+      final feather = (44 / dimension).clamp(.06, .20);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 20,
+              sigmaY: 20,
+              tileMode: TileMode.clamp,
+            ),
+            child: RawImage(
+              image: image,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+            ),
+          ),
+          Positioned.fromRect(
+            rect: rect,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: LinearGradient(
+                begin: horizontal ? Alignment.centerLeft : Alignment.topCenter,
+                end: horizontal
+                    ? Alignment.centerRight
+                    : Alignment.bottomCenter,
+                colors: const [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent,
+                ],
+                stops: [0, feather, 1 - feather, 1],
+              ).createShader,
+              child: RawImage(
+                image: image,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }

@@ -122,4 +122,20 @@ void main() {
     expect(requests.map((uri) => uri.path), ['/search', '/download']);
     expect(requests.first.queryParameters['hash'], 'hash123');
   });
+
+  test('网易云译文优先匹配最近时间戳且不重复填入间奏', () async {
+    final repository = LyricsRepository(
+      client: MockClient(
+        (_) async => _jsonResponse({
+          'lrc': {'lyric': '[00:02.00]One\n[00:02.14]Two\n[00:05.00]Break'},
+          'tlyric': {'lyric': '[00:02.00]一\n[00:02.12]二'},
+        }),
+      ),
+      kugouApiBaseUrl: '',
+      neteaseApiBaseUrl: 'https://netease.test',
+    );
+
+    final lyrics = await repository.loadAsset('mesting-lyrics://netease/42');
+    expect(lyrics.lines.map((line) => line.translation), ['一', '二', null]);
+  });
 }

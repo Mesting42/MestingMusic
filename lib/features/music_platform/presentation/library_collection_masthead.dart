@@ -12,8 +12,17 @@ class LibraryCollectionMasthead extends ConsumerWidget {
     required this.cover,
     required this.total,
     this.toolbarActions = const [],
+    this.detailAction,
+    this.description,
+    this.coverBuilder,
     this.actions = const [],
     this.countLabel,
+    this.showCount = true,
+    this.hidePlaylistPlatformLabel = false,
+    this.onBack,
+    this.showBackButton = true,
+    this.search,
+    this.showNavigation = true,
     super.key,
   });
   final String title, cover;
@@ -21,7 +30,16 @@ class LibraryCollectionMasthead extends ConsumerWidget {
 
   /// Streaming sources report the loaded window, never a fabricated total.
   final String? countLabel;
+  final bool showCount;
+  final bool hidePlaylistPlatformLabel;
+  final VoidCallback? onBack;
+  final bool showBackButton;
+  final Widget? search;
+  final bool showNavigation;
   final List<Widget> toolbarActions;
+  final Widget? detailAction;
+  final String? description;
+  final Widget Function(double size)? coverBuilder;
   final List<PlatformCollectionAction> actions;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,12 +48,23 @@ class LibraryCollectionMasthead extends ConsumerWidget {
       title: title,
       platform: session?.platform ?? MusicPlatform.kugou,
       platformLabel: session?.platformLabel ?? '本机音乐库',
+      showPlatformLabel:
+          !hidePlaylistPlatformLabel ||
+          session == null ||
+          session.platform == MusicPlatform.qishui,
       cover: cover,
+      coverBuilder: coverBuilder,
       period: '',
-      secondary: countLabel ?? '$total 首歌曲',
+      secondary: showCount ? countLabel ?? '$total 首歌曲' : '',
       actions: actions,
       coverOnly: true,
+      onBack: onBack,
+      showBackButton: showBackButton,
+      search: search,
+      showNavigation: showNavigation,
       toolbarActions: toolbarActions,
+      detailAction: detailAction,
+      description: description,
     );
   }
 }

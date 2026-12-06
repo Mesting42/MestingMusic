@@ -18,6 +18,7 @@ import '../../utils/liquid_glass_adaptivity_driver.dart';
 import '../../liquid_glass.dart';
 import '../../utils/liquid_glass_light.dart';
 import '../../liquid_glass_config.dart';
+import '../../liquid_glass_configuration.dart' show LiquidGlassBlurMethod;
 import '../../liquid_glass_style.dart';
 import '../../liquid_glass_view.dart';
 import '../../utils/liquid_glass_spring.dart' show liquidGlassSpringStep;
@@ -243,6 +244,9 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
   /// chrome. Off, it takes a read of its own.
   final bool capsuleJoinsBatch;
 
+  /// Fuse light frosting with the capsule's own live backdrop pass.
+  final bool capsuleShaderBlur;
+
   /// iOS-style adaptivity for the whole bar (same contract as
   /// `LiquidGlassStyle.adaptivity`): the bar capsule's tint follows the
   /// adaptive glass color and the shell's **unselected** icons/labels
@@ -434,6 +438,7 @@ class LiquidGlassAnimatedNavBar extends StatefulWidget {
     this.barLiteGlass = false,
     this.barSwell,
     this.capsuleJoinsBatch = false,
+    this.capsuleShaderBlur = false,
     this.barShadow,
     this.pillShadow,
     this.pillLiteGlass = false,
@@ -794,6 +799,9 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
 
   // ── Capture lifecycle ────────────────────────────────────────────
   void _startCapture() {
+    // Impeller lenses read the compositor directly. Starting the Skia
+    // capture controllers here would still schedule redundant view builds.
+    if (_useImpeller) return;
     if (!widget.realTimeCapture) _innerViewController.startRealtimeCapture();
     // The OUTER view is the one the moving pill samples on Skia, and it
     // sleeps at rest — so it is woken here, at the gesture, rather than
@@ -807,6 +815,7 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
   }
 
   void _maybeStopCapture() {
+    if (_useImpeller) return;
     if (!_travelActive && !_tabDragging) {
       if (!widget.realTimeCapture) _innerViewController.stopRealtimeCapture();
       if (!widget.outerNeedsRealtime) {
@@ -1437,7 +1446,8 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
             useSync: widget.useSync,
             // Only capture while there is something to composite — which is
             // now only while the glass pill is actually mounted.
-            realTimeCapture: glassMounted || widget.outerNeedsRealtime,
+            realTimeCapture:
+                !_useImpeller && (glassMounted || widget.outerNeedsRealtime),
             refreshRate: LiquidGlassRefreshRate.deviceRefreshRate,
             useImpellerBackdrop: widget.useImpellerBackdrop,
             batch: widget.batch,
@@ -1797,6 +1807,21 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
           ),
       liteGlass: widget.barLiteGlass,
     );
+    final capsule = LiquidGlassLens(style: capsuleStyle);
+    final Widget capsuleSurface;
+    if (widget.capsuleJoinsBatch) {
+      capsuleSurface = capsule;
+    } else if (widget.capsuleShaderBlur && _useImpeller && !widget.barLiteGlass) {
+      // The upper pill and magnifier sample the capsule after it is painted.
+      // Give the capsule one independent read and keep its colour dispersion.
+      capsuleSurface = LiquidGlassBatch(
+        blurMethod: LiquidGlassBlurMethod.shader,
+        shaderBlurDispersion: true,
+        child: capsule,
+      );
+    } else {
+      capsuleSurface = LiquidGlassBatch.exclude(child: capsule);
+    }
 
     Widget shell = LiquidGlassAnimatedBottomNavBarShell(
       items: widget.items,
@@ -1872,15 +1897,7 @@ class _LiquidGlassAnimatedNavBarState extends State<LiquidGlassAnimatedNavBar>
                     _effBottomMargin + layout.height * (1 - _swellScale) / 2,
                 width: layout.width * _swellScale,
                 height: layout.height * _swellScale,
-                child: IgnorePointer(
-                  // Joins an enclosing batch, such as the host's chrome,
-                  // only when asked; otherwise a read of its own.
-                  child: widget.capsuleJoinsBatch
-                      ? LiquidGlassLens(style: capsuleStyle)
-                      : LiquidGlassBatch.exclude(
-                          child: LiquidGlassLens(style: capsuleStyle),
-                        ),
-                ),
+                child: IgnorePointer(child: capsuleSurface),
               ),
               // The host's chrome, on Skia only, on THIS view's capture: it
               // refracts the body the way the capsule does, joins the same

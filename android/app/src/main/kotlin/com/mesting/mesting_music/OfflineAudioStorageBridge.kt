@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.MediaStore
 import android.os.Build
+import android.os.StatFs
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -27,6 +28,26 @@ class OfflineAudioStorageBridge(private val activity: Activity, messenger: Binar
             when (call.method) {
                 "cacheDirectory" -> result.success(File(activity.cacheDir, "audio-downloads").apply { mkdirs() }.absolutePath)
                 "directory" -> result.success(directory()?.toString())
+                "deviceStorage" -> work(result) {
+                    val stats = StatFs(activity.filesDir.absolutePath)
+                    mapOf("total" to stats.totalBytes, "available" to stats.availableBytes)
+                }
+                "downloadSizes" -> work(result) {
+                    val uris = call.argument<List<String>>("uris").orEmpty()
+                    uris.distinct().mapNotNull { value ->
+                        val target = Uri.parse(value)
+                        if (target.scheme != "content") return@mapNotNull null
+                        val size = runCatching {
+                            activity.contentResolver.query(
+                                target, arrayOf(OpenableColumns.SIZE), null, null, null,
+                            )?.use { cursor ->
+                                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0)
+                                else null
+                            }
+                        }.getOrNull()
+                        if (size != null && size >= 0L) value to size else null
+                    }.toMap()
+                }
                 "chooseDirectory", "export" -> select(call, result)
                 "publish" -> publish(call, result)
                 "readable" -> work(result) {

@@ -59,15 +59,22 @@ class LiquidGlassLensScope extends InheritedWidget {
   /// the capture pipeline (Skia / Web).
   final bool useImpellerBackdrop;
 
+  /// This view explicitly supplies full refraction on Skia.
+  final bool enableSkiaRefraction;
+
   /// Bumped after every successful background capture (Skia path).
   /// Lenses repaint when this ticks; the actual image is read through
   /// [currentImage] at paint time so paint never holds a stale frame.
   final ValueListenable<int> captureRevision;
 
   /// Latest captured background snapshot, or null before the first
-  /// capture lands. Always a full-frame capture of the view's
-  /// background boundary.
+  /// capture lands. The image covers the view's full background boundary
+  /// unless [currentImageRegion] supplies a subregion.
   final ui.Image? Function() currentImage;
+
+  /// The captured rectangle in the background box's logical coordinates.
+  /// Read after obtaining the image, since the paint-time capture updates it.
+  final Rect? Function()? currentImageRegion;
 
   /// Paint-time synchronous capture fallback — rasterizes the already-
   /// painted background boundary when [currentImage] is still null (the
@@ -95,8 +102,10 @@ class LiquidGlassLensScope extends InheritedWidget {
   const LiquidGlassLensScope({
     super.key,
     required this.useImpellerBackdrop,
+    this.enableSkiaRefraction = false,
     required this.captureRevision,
     required this.currentImage,
+    this.currentImageRegion,
     required this.captureFallback,
     required this.backgroundRenderBox,
     this.registerAdaptiveClient,
@@ -114,8 +123,10 @@ class LiquidGlassLensScope extends InheritedWidget {
     // State, which compare equal across rebuilds of the same State, so
     // this only notifies on a real configuration change.
     return useImpellerBackdrop != oldWidget.useImpellerBackdrop ||
+        enableSkiaRefraction != oldWidget.enableSkiaRefraction ||
         captureRevision != oldWidget.captureRevision ||
         currentImage != oldWidget.currentImage ||
+        currentImageRegion != oldWidget.currentImageRegion ||
         captureFallback != oldWidget.captureFallback ||
         backgroundRenderBox != oldWidget.backgroundRenderBox ||
         registerAdaptiveClient != oldWidget.registerAdaptiveClient ||
@@ -147,6 +158,9 @@ class LiquidGlassLensScopePortal extends InheritedTheme {
   /// See [LiquidGlassLensScope.currentImage].
   final ui.Image? Function() currentImage;
 
+  /// See [LiquidGlassLensScope.currentImageRegion].
+  final Rect? Function()? currentImageRegion;
+
   /// See [LiquidGlassLensScope.captureFallback].
   final ui.Image? Function() captureFallback;
 
@@ -167,6 +181,7 @@ class LiquidGlassLensScopePortal extends InheritedTheme {
     required this.useImpellerBackdrop,
     required this.captureRevision,
     required this.currentImage,
+    this.currentImageRegion,
     required this.captureFallback,
     required this.backgroundRenderBox,
     this.registerAdaptiveClient,
@@ -180,6 +195,7 @@ class LiquidGlassLensScopePortal extends InheritedTheme {
       useImpellerBackdrop: useImpellerBackdrop,
       captureRevision: captureRevision,
       currentImage: currentImage,
+      currentImageRegion: currentImageRegion,
       captureFallback: captureFallback,
       backgroundRenderBox: backgroundRenderBox,
       registerAdaptiveClient: registerAdaptiveClient,
@@ -193,6 +209,7 @@ class LiquidGlassLensScopePortal extends InheritedTheme {
     return useImpellerBackdrop != oldWidget.useImpellerBackdrop ||
         captureRevision != oldWidget.captureRevision ||
         currentImage != oldWidget.currentImage ||
+        currentImageRegion != oldWidget.currentImageRegion ||
         captureFallback != oldWidget.captureFallback ||
         backgroundRenderBox != oldWidget.backgroundRenderBox ||
         registerAdaptiveClient != oldWidget.registerAdaptiveClient ||

@@ -1,8 +1,103 @@
+import '../../../../shared/widgets/playback_rhythm_glyph.dart';
 import 'package:flutter/material.dart';
+import 'netease_together_controller.dart';
 
 import '../messages/netease_messages_page.dart';
 import '../messages/netease_messages_repository.dart';
 import '../../../themes/music_typography.dart';
+
+/// The two portraits occupy the dock's normal album-cover slot.
+class TogetherAvatarPair extends StatelessWidget {
+  const TogetherAvatarPair({
+    required this.self,
+    required this.peer,
+    required this.size,
+    super.key,
+  });
+
+  final NeteasePerson self, peer;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final stroke = Theme.of(context).colorScheme.surfaceContainerLow;
+    Widget portrait(NeteasePerson person) => DecoratedBox(
+      decoration: BoxDecoration(color: stroke, shape: BoxShape.circle),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: NeteasePersonAvatar(person, size: size - 2),
+      ),
+    );
+    return Semantics(
+      label: '与${peer.name}一起听',
+      child: ExcludeSemantics(
+        child: SizedBox(
+          width: size * 1.52,
+          height: size,
+          child: Stack(
+            children: [
+              Positioned(left: 0, child: portrait(peer)),
+              Positioned(right: 0, child: portrait(self)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Playback surfaces share the portrait sizes and live membership indicator.
+/// Presence updates stay local so they do not rebuild lyrics or transport.
+class TogetherPlaybackPresence extends StatelessWidget {
+  const TogetherPlaybackPresence({
+    required this.controller,
+    required this.size,
+    super.key,
+  });
+
+  final NeteaseTogetherController controller;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final self =
+          controller.members
+              .where((member) => member.id == controller.self.id)
+              .firstOrNull ??
+          controller.self;
+      final peer = controller.peers.firstOrNull;
+      final surface = Theme.of(context).colorScheme.onSurface;
+      return Row(
+        spacing: 10,
+        children: [
+          if (peer == null)
+            NeteasePersonAvatar(self, size: size)
+          else
+            TogetherAvatarPair(self: self, peer: peer, size: size),
+          PlaybackRhythmGlyph(
+            color: surface,
+            size: 17,
+            enabled: controller.active && peer != null,
+          ),
+          Flexible(
+            child: Text(
+              !controller.active
+                  ? '一起听已结束'
+                  : peer == null
+                  ? '等待朋友加入'
+                  : '正在一起听',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: surface, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
 
 /// One compact relationship row, using the capsule's overlapping circular
 /// portraits. Text remains independent so long nicknames and large fonts wrap

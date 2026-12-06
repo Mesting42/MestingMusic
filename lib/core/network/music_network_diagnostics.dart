@@ -15,6 +15,7 @@ enum MusicNetworkOperation {
   login,
   qr,
   restore,
+  logout,
   storage,
   read,
   other,
@@ -36,6 +37,14 @@ enum MusicNetworkOperation {
   kugouBiDevice,
   kugouBiHandshake,
   kugouBiEvent,
+  // Social stages carry numeric business receipts only. Never add user IDs,
+  // message text, audio addresses or login material to exported diagnostics.
+  kugouSocialRead,
+  kugouSocialFollow,
+  kugouPrivateSend,
+  kugouVoiceUpload,
+  kugouTogetherWrite,
+  kugouMessagePush,
 }
 
 enum MusicNetworkOutcome {
@@ -61,6 +70,10 @@ enum MusicDiagnosticPhase {
   storageVerify,
   recoveryWrite,
   accountPublish,
+  logoutPlaybackSave,
+  logoutRecoverySave,
+  logoutCredentialClear,
+  logoutPublish,
   networkPrepare,
   networkSend,
   responseDecode,
@@ -75,6 +88,9 @@ enum MusicDiagnosticPhase {
   playbackRecovery,
   audioRead,
   audioDecode,
+  qualityStreamOpen,
+  qualityStreamStart,
+  qualityStreamSeek,
   audioVerify,
   accountSigning,
   entitlementRead,
@@ -194,6 +210,8 @@ class MusicNetworkDiagnostics extends ChangeNotifier {
               'system',
               'dart',
               'nativeAudio',
+              'nativePcm',
+              'loopback',
               'cache',
               'local',
             }.contains(transport)

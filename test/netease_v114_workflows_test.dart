@@ -176,6 +176,70 @@ void main() {
       expect(sends, 1);
     },
   );
+  for (final note in ['', '先听这首']) {
+    test(
+      'private song sends a real resource with optional note: $note',
+      () async {
+        var calls = 0;
+        final api = NeteaseApi(
+          MockClient((request) async {
+            calls++;
+            expect(request.url.path, '/eapi/msg/private/send');
+            final body = eapiBody(request);
+            expect(body['userIds'], '[8]');
+            expect(body['type'], 'song');
+            expect(body['id'], '77');
+            expect(body['msg'], note);
+            return response({
+              'newMsgs': [
+                {
+                  'id': 201,
+                  'msg': jsonEncode({'msg': note}),
+                  'fromUser': {'userId': 7},
+                  'toUser': {'userId': 8},
+                },
+              ],
+            });
+          }),
+        )..configure(session);
+        final rows = await NeteaseMessagesRepository(
+          NeteaseMusicRepository(api),
+        ).sendResource('8', const NeteaseChatShare('song', '77', '合成歌曲'), note);
+        expect(calls, 1);
+        expect(rows.single.sharedSong?.platformSongId, '77');
+        expect(rows.single.sharedSong?.title, '合成歌曲');
+        expect(rows.single.shareNote, note);
+        expect(rows.single.text, '[歌曲] 合成歌曲');
+      },
+    );
+  }
+
+  test('a history song without an attached note remains a playable card', () {
+    final message = NeteaseChatMessage.parse({
+      'id': 201,
+      'msg': jsonEncode({
+        'type': 'song',
+        'msg': '',
+        'song': {
+          'id': 77,
+          'name': '合成歌曲',
+          'artists': [
+            {'name': '合成歌手'},
+          ],
+          'album': {
+            'name': '合成专辑',
+            'picUrl': 'https://p1.music.126.net/cover.jpg',
+          },
+        },
+      }),
+    });
+    expect(message.sharedSong?.platformSongId, '77');
+    expect(message.sharedSong?.artist, '合成歌手');
+    expect(message.sharedSong?.coverAsset, contains('cover.jpg'));
+    expect(message.shareNote, isEmpty);
+    expect(message.text, '[歌曲] 合成歌曲');
+  });
+
   test(
     'private pictures allocate, upload without cookies, then send picinfo',
     () async {

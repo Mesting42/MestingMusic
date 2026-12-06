@@ -1,4 +1,4 @@
-/// Public Android APK download SDK. compat.dart is migration-only.
+/// Public verified Android and Windows download SDK. compat.dart is migration-only.
 library;
 
 export 'src/sdk/client.dart' show RingDownloadSdk, RingDownloadTask;

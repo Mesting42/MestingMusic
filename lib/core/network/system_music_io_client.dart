@@ -10,19 +10,26 @@ import 'package:http/io_client.dart';
 /// audio and uploads do not pass through the small JSON method-channel limit.
 /// The actual socket still uses the OS default route, including its VPN.
 class MusicSystemNetwork {
-  MusicSystemNetwork({bool? android, MethodChannel? channel})
-    : _android = android ?? (!kIsWeb && Platform.isAndroid),
-      _channel = channel ?? const MethodChannel('com.mesting.music/network');
+  MusicSystemNetwork({
+    bool? android,
+    MethodChannel? channel,
+    this.proxyForDesktop,
+  }) : _android = android ?? (!kIsWeb && Platform.isAndroid),
+       _channel = channel ?? const MethodChannel('com.mesting.music/network');
   static final shared = MusicSystemNetwork();
   final bool _android;
   final MethodChannel _channel;
+  final String? Function(Uri)? proxyForDesktop;
   final _lookups = <String, Future<List<InternetAddress>>>{};
 
   static bool local(Uri uri) =>
       const {'127.0.0.1', 'localhost', '::1'}.contains(uri.host);
 
   Future<MusicNetworkPolicy> policy(Uri uri) async {
-    if (!_android || local(uri)) return const MusicNetworkPolicy(0, 'DIRECT');
+    if (local(uri)) return const MusicNetworkPolicy(0, 'DIRECT');
+    if (!_android) {
+      return MusicNetworkPolicy(0, proxyForDesktop?.call(uri) ?? 'DIRECT');
+    }
     // This precedes request finalization/dispatch, so retrying a missing plugin
     // cannot duplicate a remote SMS, login or write. No permanent missing cache.
     for (var attempt = 0; ; attempt++) {

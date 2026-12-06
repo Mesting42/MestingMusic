@@ -4,12 +4,18 @@ import 'package:just_audio/just_audio.dart';
 import '../../shared/models/track.dart';
 
 class PreparedTrack {
-  PreparedTrack(this.track, this.player, this.queueKey, this.sourceKey)
-    : created = DateTime.now();
+  PreparedTrack(
+    this.track,
+    this.player,
+    this.queueKey,
+    this.sourceKey, {
+    this.resumePosition,
+  }) : created = DateTime.now();
   final Track track;
   final AudioPlayer player;
   final String queueKey;
   final Object sourceKey;
+  final Duration? resumePosition;
   final DateTime created;
 }
 
@@ -23,6 +29,27 @@ class PlaybackTransition {
   Future<void>? fading;
   StreamSubscription<ProcessingState>? tailCompletion;
   bool crossing = false;
+  bool roomPreparation = false;
+  Future<void>? _decoderRelease;
+
+  /// Detach a retired silent decoder immediately. Its platform disposal can
+  /// wait until the screen transition that retired it has finished.
+  void Function() holdDecoderRelease() {
+    final release = Completer<void>();
+    final barrier = release.future;
+    _decoderRelease = barrier;
+    return () {
+      if (identical(_decoderRelease, barrier)) _decoderRelease = null;
+      if (!release.isCompleted) release.complete();
+    };
+  }
+
+  Future<void> retireDecoder(AudioPlayer player) async {
+    final barrier = _decoderRelease;
+    if (barrier != null) await barrier;
+    await player.dispose().catchError((Object _) {});
+  }
+
   void invalidate() {
     epoch++;
     attemptedKey = null;
@@ -32,8 +59,9 @@ class PlaybackTransition {
     final players = <AudioPlayer>{if (ready != null) ready!.player, ?loading};
     ready = null;
     loading = null;
+    roomPreparation = false;
     for (final player in players) {
-      await player.dispose().catchError((Object _) {});
+      await retireDecoder(player);
     }
   }
 }

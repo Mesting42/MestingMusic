@@ -1,11 +1,14 @@
 import 'android_playback_prefix.dart';
+import 'windows_playback_prefix.dart';
 import 'playback_source_cache.dart';
 import 'playback_preferences.dart';
 import 'playback_transition.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -15,6 +18,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../shared/models/track.dart';
+import '../../features/music_platform/domain/platform_audio_quality.dart';
 import 'pause_fade_controller.dart';
 import 'playback_completion_gate.dart';
 import 'playback_mode.dart';
@@ -22,15 +26,32 @@ import 'playback_start_guard.dart';
 import 'queue_engine.dart';
 import 'music_sleep_timer.dart';
 import '../platform/distribution_channel.dart';
+import '../platform/windows_desktop.dart';
+import '../network/kugou_playback_diagnostics.dart';
 import '../network/music_network_diagnostics.dart';
 import '../network/system_music_io_client.dart';
+import '../cache/playback_disk_storage.dart';
 
 part 'prepared_playback.dart';
 part 'playback_candidate_recovery.dart';
+part 'windows_quality_player.dart';
+part 'windows_streamed_pcm.dart';
+part 'windows_vivid_stream.dart';
+part 'windows_flac_stream.dart';
+part 'windows_pcm_bridge.dart';
 
 typedef RadioTrackLoader =
     Future<List<Track>> Function(Set<String> excludedTrackKeys);
 typedef TrackPlaybackResolver = Future<Track> Function(Track track);
+
+/// Explicit queue selections carry their original order and start point.
+typedef TogetherQueueSelection = ({
+  List<Track> tracks,
+  int initialIndex,
+  Duration position,
+  bool playing,
+  bool Function()? current,
+});
 typedef OwnedSourceResolver =
     Future<Track> Function(
       Track track,
@@ -41,6 +62,16 @@ typedef TrackLoadFailurePolicy = bool Function(Track track, Object error);
 
 /// An observation couples the committed decoder track to its playback state.
 typedef LoadedPlayback = ({Track? track, PlaybackState state});
+
+/// A decided room selection, captured before opening its source can mute the
+/// previous recording. The peer opens its own audio from this same intent.
+typedef SynchronizedTrackSelection = ({
+  List<Track> queue,
+  Track track,
+  Duration position,
+  bool playing,
+  bool shareQueue,
+});
 
 /// The only owner of the active `just_audio` source and media-session state.
 ///
@@ -61,9 +92,10 @@ class MestingAudioHandler extends BaseAudioHandler
        _player =
            player ??
            AudioPlayer(
-             // Android forwards public CDN headers natively; a fallback must
-             // not re-enter the Dart loopback proxy, especially under a VPN.
-             useProxyForRequestHeaders: false,
+             // WinRT does not accept per-source headers through just_audio.
+             // The local proxy forwards CDN headers on desktop. Android keeps
+             // its existing native path so a VPN never sees a second proxy.
+             useProxyForRequestHeaders: !kIsWeb && Platform.isWindows,
              androidAudioOutputOwner: DistributionChannel.isBeta
                  ? 'mesting-music'
                  : null,
@@ -76,7 +108,7 @@ class MestingAudioHandler extends BaseAudioHandler
        },
        _tracks = tracks.isEmpty ? <Track>[] : <Track>[tracks.first] {
     _pauseFadeController = PauseFadeController(
-      setVolume: (volume) => _player.setVolume(volume),
+      setVolume: (volume) => _player.setVolume(volume * _desktopVolume),
       pause: () => _player.pause(),
     );
     sleepTimer.addListener(_syncSleepBoundary);
@@ -94,6 +126,60 @@ class MestingAudioHandler extends BaseAudioHandler
       _setPlaybackPreferences(value);
   void configureSynchronizedPlayback(bool Function() active) =>
       _setSynchronizedPlayback(active);
+  void configureSynchronizedAddressWarmup(
+    bool Function() active, {
+    bool Function()? kugouRoom,
+    bool? Function()? neteasePlayIntent,
+  }) {
+    _synchronizedAddressWarmup = active;
+    _kugouRoomWarmup = kugouRoom;
+    _neteaseRoomPlayIntent = neteasePlayIntent;
+  }
+
+  PlaybackDiskStorage? _diskStorage;
+  String? Function()? _diskOwner;
+  StreamSubscription<double>? _cacheCompletion;
+
+  void configureDiskStorage(
+    PlaybackDiskStorage storage,
+    String? Function() owner,
+  ) {
+    _diskOwner = owner;
+    if (identical(_diskStorage, storage)) return;
+    _diskStorage = storage;
+    _scheduleCacheTrim();
+  }
+
+  Future<int> maintainPlaybackCache({bool clear = false}) async =>
+      await _diskStorage?.trim(
+        protectedPaths: _activeCachePaths,
+        clear: clear,
+      ) ??
+      0;
+
+  void _scheduleCacheTrim() {
+    unawaited(
+      maintainPlaybackCache().then<void>((_) {}, onError: (Object _) {}),
+    );
+  }
+
+  Future<Set<String>> _activeCachePaths() async {
+    final selection =
+        _refreshingSource ||
+            _transition.crossing ||
+            _transition.tail != null ||
+            _transition.loading != null
+        ? _remoteCachingSources.values.toList()
+        : [
+            for (final id in {
+              _loadedTrackId,
+              mediaItem.value?.id,
+              _transition.ready?.track.id,
+            })
+              ?_remoteCachingSources[id],
+          ];
+    return {for (final source in selection) (await source.cacheFile).path};
+  }
 
   final List<Track> _libraryTracks;
   List<Track> _playbackContextTracks = const <Track>[];
@@ -107,9 +193,47 @@ class MestingAudioHandler extends BaseAudioHandler
   final _transition = PlaybackTransition();
   StreamSubscription<AudioInterruptionEvent>? _transitionInterruptions;
   double _interruptionGain = 1;
+  double _desktopVolume = 1;
+
+  double get desktopPlaybackVolume => _desktopVolume;
+
+  double get _activePlaybackGain => _interruptionGain * _desktopVolume;
+
+  /// The desktop slider adjusts Mesting's own player. Fade and transition
+  /// envelopes consume the newest gain as they publish each decoder frame.
+  Future<void> setDesktopPlaybackVolume(double value) async {
+    _desktopVolume = value.clamp(0.0, 1.0);
+    if (!_pauseFadeController.isFading && !_transition.crossing) {
+      await _player.setVolume(_activePlaybackGain);
+    }
+  }
+
   PlaybackPreferences _playbackPreferences = const PlaybackPreferences();
   bool Function()? _synchronizedPlayback;
+  bool Function()? _synchronizedAddressWarmup;
+  bool Function()? _kugouRoomWarmup;
+  bool? Function()? _neteaseRoomPlayIntent;
+  bool _canWarmInRoom(TrackSource source) => switch (source) {
+    TrackSource.netease => _synchronizedAddressWarmup?.call() == true,
+    TrackSource.kugou => _kugouRoomWarmup?.call() == true,
+    _ => false,
+  };
+  bool get _roomWarmupActive =>
+      _canWarmInRoom(TrackSource.netease) || _canWarmInRoom(TrackSource.kugou);
+
+  // The current decoder can report paused while a newer song is opening.
+  // Carry the room's last explicit choice through another manual selection.
+  bool _keepPlayingOnRoomSelection() =>
+      !_canWarmInRoom(TrackSource.netease) ||
+      (_neteaseRoomPlayIntent?.call() ?? _player.playing);
+
+  bool get _allowsSourceRecovery =>
+      _synchronizedPlayback?.call() != true ||
+      _synchronizedAddressWarmup?.call() == true;
   String? _effectConfig;
+  String? _kugouEffectId;
+  DateTime? _kugouEffectValidUntil;
+  Future<void> _kugouEffectTail = Future.value();
   final _nativeSubscriptions = <StreamSubscription<dynamic>>[];
   final _positions = StreamController<Duration>.broadcast();
   final _durations = StreamController<Duration?>.broadcast();
@@ -154,6 +278,17 @@ class MestingAudioHandler extends BaseAudioHandler
     _nativeSubscriptions.add(
       player.positionStream.listen((position) {
         if (identical(_player, player)) {
+          final resumed = _resumeTiming;
+          if (resumed != null &&
+              player.playing &&
+              player.processingState == ProcessingState.ready &&
+              mediaItem.value?.id == resumed.id &&
+              position > resumed.position) {
+            _resumeTiming = null;
+            _trace(
+              'restore-first-progress elapsedMs=${resumed.clock.elapsedMilliseconds}',
+            );
+          }
           _positions.add(position);
           _handlePosition(position);
         }
@@ -162,8 +297,9 @@ class MestingAudioHandler extends BaseAudioHandler
     _nativeSubscriptions.add(
       player.durationStream.listen((duration) {
         if (identical(_player, player)) {
-          _durations.add(duration);
-          _handleDuration(duration);
+          final measured = _usableDuration(duration);
+          _durations.add(measured ?? mediaItem.value?.duration);
+          _handleDuration(measured);
         }
       }),
     );
@@ -181,6 +317,18 @@ class MestingAudioHandler extends BaseAudioHandler
             return;
           }
           final completedTrack = trackForId(mediaItem.value?.id ?? '');
+          if (kugouPlaybackDiagnosticsEnabled &&
+              completedTrack?.source == TrackSource.kugou) {
+            traceKugouPlayback(
+              'completed track=${completedTrack!.id.hashCode} '
+              'positionMs=${player.position.inMilliseconds} '
+              'eventMs=${player.playbackEvent.updatePosition.inMilliseconds} '
+              'decodedMs=${player.duration?.inMilliseconds} '
+              'catalogMs=${completedTrack.duration.inMilliseconds} '
+              'preview=${completedTrack.isPreview} seeking=$_isSeeking '
+              'room=${_canWarmInRoom(TrackSource.kugou)}',
+            );
+          }
           if (_completionGate.takeCompletion() && completedTrack != null) {
             _completedTrackController.add(completedTrack);
           }
@@ -236,6 +384,8 @@ class MestingAudioHandler extends BaseAudioHandler
   // received commands before async stream delivery can blur that boundary.
   final StreamController<String> _togetherUserCommandController =
       StreamController<String>.broadcast(sync: true);
+  final _togetherTrackSelections =
+      StreamController<SynchronizedTrackSelection>.broadcast(sync: true);
   final StreamController<bool> _seekingController =
       StreamController<bool>.broadcast(sync: true);
   bool _isSeeking = false;
@@ -256,6 +406,8 @@ class MestingAudioHandler extends BaseAudioHandler
   late final Future<void> _ready;
   late final PauseFadeController _pauseFadeController;
   PlaybackOrder _order = const PlaybackOrder();
+  // A deliberate Play All is a finite collection, independent of radio refill.
+  List<Track>? _playlistCycle;
   List<String> _unshuffledUpcomingIds = const [];
   PlaybackMode get _mode => _order.legacy;
   final _orderController = StreamController<PlaybackOrder>.broadcast();
@@ -287,10 +439,18 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   List<MediaItem> _upcomingMediaItems = const <MediaItem>[];
+  // The confirmed room's next recording may also be the current recording.
+  // The reserve is private until the host confirms it with the room service.
+  String? _togetherPreparationAnchor;
+  Track? _togetherNextTrack;
+  List<Track> _togetherWarmTracks = const [];
   bool _currentFavorite = false;
   bool _lyricsOverlayVisible = false;
   bool _lyricsOverlayLocked = false;
   final List<Track> _playbackHistory = <Track>[];
+  bool _awaitingRestoredPlayback = false;
+  ({String id, Duration position, Stopwatch clock})? _resumeTiming;
+  bool _restoringPlaybackOwner = false;
   bool _historyNavigation = false;
   bool _completionInFlight = false;
   _PendingAdvanceRequest? _pendingAdvanceRequest;
@@ -326,6 +486,7 @@ class MestingAudioHandler extends BaseAudioHandler
   RadioTrackLoader? _radioTrackLoader;
   bool _preserveServerOrder = false;
   bool _explicitPlaybackContext = false;
+  bool _orderedRecommendationContext = false;
   bool _continueAfterExplicitQueue = false;
   final Set<String> _recommendedUpcomingIds = {};
 
@@ -337,6 +498,102 @@ class MestingAudioHandler extends BaseAudioHandler
   );
   bool isAutomaticallyQueued(String id) => _recommendedUpcomingIds.contains(id);
   void Function()? _onExplicitPlayback;
+  Object? _togetherAdvanceOwner;
+  Future<bool> Function(bool forward, bool automatic)? _togetherAdvance;
+  Future<void>? Function(TogetherQueueSelection)? _togetherReplaceQueue;
+  Future<void>? Function(Duration)? _togetherSeek;
+  Future<void>? Function(Track, bool, bool Function()?)? _togetherSelectSong;
+  bool Function()? _togetherCanResume;
+
+  /// An active pair room owns Next/Previous from every audio-service entry
+  /// point. Return true only when that room consumed the request. Keeping this
+  /// hook at the decision boundary also routes natural completion once.
+  void bindTogetherAdvance(
+    Object owner,
+    Future<bool> Function(bool forward, bool automatic) advance, {
+    Future<void>? Function(TogetherQueueSelection)? replaceQueue,
+    Future<void>? Function(Duration)? seek,
+    Future<void>? Function(Track, bool, bool Function()?)? selectSong,
+    bool Function()? canResume,
+  }) {
+    _clearTogetherPrefetch();
+    _togetherAdvanceOwner = owner;
+    _togetherAdvance = advance;
+    _togetherReplaceQueue = replaceQueue;
+    _togetherSeek = seek;
+    _togetherSelectSong = selectSong;
+    _togetherCanResume = canResume;
+  }
+
+  void unbindTogetherAdvance(Object owner) {
+    if (!identical(owner, _togetherAdvanceOwner)) return;
+    _clearTogetherPrefetch();
+    _togetherAdvanceOwner = null;
+    _togetherAdvance = null;
+    _togetherReplaceQueue = null;
+    _togetherSeek = null;
+    _togetherSelectSong = null;
+    _togetherCanResume = null;
+  }
+
+  /// Supply the confirmed mode's next recording and an unpublished reserve
+  /// to the same warmup worker used by synchronized playback.
+  void prefetchTogetherTracks(
+    Object owner, {
+    Track? next,
+    Iterable<Track> recommendations = const [],
+  }) {
+    if (!identical(owner, _togetherAdvanceOwner)) return;
+    final anchor = mediaItem.value?.id;
+    final seen = <String?>{anchor, next?.id};
+    final fresh = recommendations
+        .where(
+          (track) =>
+              track.source == TrackSource.kugou &&
+              track.isPlayable &&
+              !track.isPreview &&
+              seen.add(track.id),
+        )
+        .take(PlaybackSourceCache.upcomingLimit)
+        .toList(growable: false);
+    final nextChanged =
+        _togetherPreparationAnchor != anchor ||
+        _togetherNextTrack?.id != next?.id ||
+        _togetherNextTrack?.playbackQuality != next?.playbackQuality;
+    if (!nextChanged &&
+        listEquals(
+          _togetherWarmTracks.map(_sourceKey).toList(),
+          fresh.map(_sourceKey).toList(),
+        )) {
+      return;
+    }
+    _togetherPreparationAnchor = anchor;
+    _togetherNextTrack = next;
+    _togetherWarmTracks = fresh;
+    if (nextChanged && _transition.roomPreparation) _invalidatePreparation();
+    _stopWarmup(cancelLookup: _pendingQueueEpoch == null);
+    if (_canWarmInRoom(TrackSource.kugou)) {
+      _tickSynchronizedWarmup(TrackSource.kugou);
+    }
+  }
+
+  void clearTogetherPrefetch(Object owner) {
+    if (identical(owner, _togetherAdvanceOwner)) _clearTogetherPrefetch();
+  }
+
+  void _clearTogetherPrefetch() {
+    if (_togetherPreparationAnchor == null &&
+        _togetherNextTrack == null &&
+        _togetherWarmTracks.isEmpty) {
+      return;
+    }
+    _togetherPreparationAnchor = null;
+    _togetherNextTrack = null;
+    _togetherWarmTracks = const [];
+    if (_transition.roomPreparation) _invalidatePreparation();
+    _stopWarmup(cancelLookup: _pendingQueueEpoch == null);
+  }
+
   TrackPlaybackResolver? _trackPlaybackResolver;
   TrackLoadFailurePolicy? _skipUnplayableTrack;
   void Function()? _cancelTrackResolution;
@@ -351,10 +608,33 @@ class MestingAudioHandler extends BaseAudioHandler
     _cancelPendingAdvance();
   }
 
-  bool _refreshingSource = false;
+  /// While the account store reads a destination checkpoint, controls still
+  /// on screen belong to the departing owner. Retire those transport intents.
+  void setPlaybackOwnerRestoring(bool restoring) {
+    _restoringPlaybackOwner = restoring;
+    if (restoring) {
+      _windowsPrefix.clear();
+      _interruptAdvance();
+      _stopWarmup();
+      _invalidatePreparation();
+      invalidateRadioRecommendations();
+      // A destination request must not wait for the departed owner's service.
+      _radioLoadInFlight = null;
+    }
+  }
+
+  /// The old queue and silent preload are invalidated during account handoff.
+  /// Return a release callback for the UI to run after its destination paints.
+  VoidCallback holdPreparedDecoderRelease() => _transition.holdDecoderRelease();
+
+  Object? _sourceRefresh;
+  bool get _refreshingSource => _sourceRefresh != null;
   final _sourceCache = PlaybackSourceCache();
   final _prefixCache = AndroidPlaybackPrefix();
+  final _windowsPrefix = WindowsPlaybackPrefix();
+  final _windowsQualityBuffers = _WindowsQualityBuffers();
   OwnedSourceResolver? _ownedResolver;
+  OwnedSourceResolver? _restoreResolver;
   Future<Track?> Function(Track, bool Function())? _localResolver;
   void Function(Track)? _rejectCachedSource;
   PlaybackCandidatePolicy? Function(Track)? _candidatePolicy;
@@ -363,6 +643,7 @@ class MestingAudioHandler extends BaseAudioHandler
   String? _warmupQueueKey;
   bool _warmupRunning = false;
   bool _warmupComplete = false;
+  DateTime? _warmupRetryAt;
   final _prefixAttempts = <Object>{};
   bool _warmingPrefix = false;
 
@@ -377,6 +658,9 @@ class MestingAudioHandler extends BaseAudioHandler
   Future<({Track track, bool reused})> _resolveForPlayback(
     Track track, {
     required bool speculative,
+    bool restoring = false,
+    bool previous = false,
+    bool Function()? warmupCurrent,
   }) async {
     // Hydration retires cached online URLs but is not a new user intent.
     // Consume the newly restored local file before taking a source-cache key.
@@ -385,15 +669,20 @@ class MestingAudioHandler extends BaseAudioHandler
       track,
       () => localIntent == _transportIntentEpoch,
     );
-    if (localIntent != _transportIntentEpoch) {
+    if (localIntent != _transportIntentEpoch ||
+        warmupCurrent?.call() == false) {
       throw const PlaybackContinuationException('播放请求已变化');
     }
     if (local != null) return (track: local, reused: false);
     final key = _sourceKey(track);
     Future<Track> resolver(Track track, bool Function() current) async {
-      bool stillCurrent() => current() && key == _sourceKey(track);
+      bool stillCurrent() =>
+          // The foreground can adopt this exact lookup when it plays
+          // the prefetched song. Cache ownership and source scope still apply.
+          current() && key == _sourceKey(track);
+      final resolveOwned = restoring ? _restoreResolver : _ownedResolver;
       final result =
-          await _ownedResolver?.call(
+          await resolveOwned?.call(
             track,
             stillCurrent,
             speculative: speculative,
@@ -408,7 +697,8 @@ class MestingAudioHandler extends BaseAudioHandler
     // preparation too. This gate covers direct play, media-session next,
     // restored queues and speculative preparation through the same owner.
 
-    if (_synchronizedPlayback?.call() == true) {
+    if (_synchronizedPlayback?.call() == true &&
+        !_canWarmInRoom(track.source)) {
       return (track: await resolver(track, () => true), reused: false);
     }
     final result = await _sourceCache.resolve(
@@ -416,6 +706,7 @@ class MestingAudioHandler extends BaseAudioHandler
       track,
       resolver,
       speculative: speculative,
+      previous: previous,
       abort: _cancelTrackResolution,
     );
     if (result.reused && result.track.source == TrackSource.qishui) {
@@ -427,6 +718,7 @@ class MestingAudioHandler extends BaseAudioHandler
           track,
           resolver,
           speculative: speculative,
+          previous: previous,
           abort: _cancelTrackResolution,
         );
       }
@@ -441,6 +733,7 @@ class MestingAudioHandler extends BaseAudioHandler
     TrackLoadFailurePolicy? skipUnplayableTrack,
     void Function()? cancelResolution,
     OwnedSourceResolver? ownedResolver,
+    OwnedSourceResolver? restoreResolver,
     void Function(Track)? rejectCachedSource,
     PlaybackCandidatePolicy? Function(Track)? candidatePolicy,
     Object? Function(Track)? sourceScope,
@@ -451,6 +744,7 @@ class MestingAudioHandler extends BaseAudioHandler
     _skipUnplayableTrack = skipUnplayableTrack;
     _cancelTrackResolution = cancelResolution;
     _ownedResolver = ownedResolver;
+    _restoreResolver = restoreResolver;
     _localResolver = localResolver;
     _rejectCachedSource = rejectCachedSource;
     _candidatePolicy = candidatePolicy;
@@ -466,13 +760,22 @@ class MestingAudioHandler extends BaseAudioHandler
     _refreshCurrentSource,
   );
 
-  /// Keep the original refresh contract for other controllers. Only this audio
-  /// owner may install a preflighted quality source, using the same epoch gate.
-  Future<bool> refreshVerifiedSource(TrackPlaybackResolver resolve) =>
-      _refreshCurrentSource(resolveSource: resolve);
+  /// A verified choice may refresh its own URL after a native open failure.
+  /// The audio owner retries the selected recording and tier on this decoder.
+  Future<bool> refreshVerifiedSource(
+    TrackPlaybackResolver resolve, {
+    Future<Track?> Function(bool Function() current)? retry,
+    bool Function()? stillCurrent,
+  }) => _refreshCurrentSource(
+    resolveSource: resolve,
+    retryVerified: retry,
+    stillCurrent: stillCurrent,
+  );
 
   Future<bool> _refreshCurrentSource({
     TrackPlaybackResolver? resolveSource,
+    Future<Track?> Function(bool Function() current)? retryVerified,
+    bool Function()? stillCurrent,
   }) async {
     await _ready;
     final current = _loadedTrack?.id == mediaItem.value?.id
@@ -497,7 +800,8 @@ class MestingAudioHandler extends BaseAudioHandler
     bool currentRequest() =>
         command == _userCommandEpoch &&
         epoch == _queueLoadEpoch &&
-        mediaItem.value?.id == current.id;
+        mediaItem.value?.id == current.id &&
+        (stillCurrent?.call() ?? true);
     final sourceKey = _sourceKey(current);
     Track resolved;
     try {
@@ -517,28 +821,77 @@ class MestingAudioHandler extends BaseAudioHandler
       MusicDiagnosticPhase.playbackResolve,
       MusicNetworkOutcome.success,
     );
-    final position = _player.position;
-    final playing = _player.playing;
-    _cancelPlaybackStartGuard();
-    _refreshingSource = true;
+    final previous = _player;
+    final position = previous.position;
+    final playing = previous.playing;
+    final stageWindowsQuality =
+        isWindowsDesktop &&
+        resolveSource != null &&
+        resolved.isRemote &&
+        resolved.audioOrigin?.isNetease == true;
+    if (!stageWindowsQuality) _cancelPlaybackStartGuard();
+    final refresh = Object();
+    _sourceRefresh = refresh;
+    AudioPlayer? stagingPlayer;
     var sourceCommitted = false;
     try {
-      final policy =
-          resolveSource == null && _synchronizedPlayback?.call() != true
+      final policy = resolveSource != null && resolved.isRemote
+          ? PlaybackCandidatePolicy(
+              verifiedQuality: true,
+              refresh: (_, valid) =>
+                  retryVerified?.call(valid) ?? Future.value(),
+            )
+          : resolveSource == null && _allowsSourceRecovery
           ? _candidatePolicy?.call(current)
           : null;
       final MediaItem item;
       if (policy != null && resolved.isRemote) {
+        final staged = !stageWindowsQuality
+            ? null
+            : _preparedPlayerFactory == null
+            ? _WindowsQualityPlayer(
+                _windowsQualityBuffers,
+                _sourceKey(resolved),
+              )
+            : _newPreparedPlayer();
+        stagingPlayer = staged;
+        if (staged != null) await staged.setVolume(0);
         final loaded = await _openPlaybackCandidates(
           initial: resolved,
           sourceKey: sourceKey,
           policy: policy,
           isCurrent: () => currentRequest() && sourceKey == _sourceKey(current),
           position: position,
+          latestPosition: staged == null ? null : () => previous.position,
+          streamLead: playing
+              ? Duration(milliseconds: (1800 * previous.speed).round())
+              : Duration.zero,
+          stagingPlayer: staged,
+          verifyOutput: staged == null
+              ? null
+              : (valid) => _prepareWindowsQualityHandoff(
+                  staged,
+                  previous,
+                  playing,
+                  valid,
+                ),
         );
         if (loaded == null || !currentRequest()) return false;
         resolved = loaded.track;
         item = loaded.item;
+        if (staged != null) {
+          if (!currentRequest() || !identical(previous, _player)) return false;
+          await staged
+              .setVolume(previous.volume)
+              .timeout(const Duration(seconds: 2));
+          if (!currentRequest() || !identical(previous, _player)) return false;
+          _cancelPlaybackStartGuard();
+          _beginListeningSourceSwitch();
+          _player = staged;
+          if (staged is _WindowsQualityPlayer) staged.allowBufferReuse();
+          _currentSourceFromCache = false;
+          stagingPlayer = null;
+        }
       } else {
         item = await _mediaItemFor(resolved);
         final source = await _audioSourceFor(resolved, item);
@@ -565,7 +918,12 @@ class MestingAudioHandler extends BaseAudioHandler
           if (old.id == resolved.id) item else old,
       ]);
       mediaItem.add(item);
-      if (playing) _startPlayer();
+      if (stageWindowsQuality) {
+        _bindPlayer(_player);
+        unawaited(previous.pause().catchError((Object _) {}));
+        unawaited(_transition.retireDecoder(previous));
+      }
+      if (playing) await _startPlayer();
       return true;
     } on Object catch (error) {
       if (!currentRequest()) return false;
@@ -574,12 +932,15 @@ class MestingAudioHandler extends BaseAudioHandler
         MusicDiagnosticPhase.playbackOpen,
         classifyMusicNetworkError(error),
       );
+      if (stageWindowsQuality) rethrow;
       // Restore the working source once. If that also fails, keep the original
       // selected-source error so the user knows why their switch failed.
       try {
         final previousItem = await _mediaItemFor(current);
         final previousSource = await _audioSourceFor(current, previousItem);
         if (currentRequest()) {
+          await _configureLoudness(_player, current);
+          if (!currentRequest()) return false;
           _beginListeningSourceSwitch();
           await _player.setAudioSources([
             previousSource,
@@ -587,7 +948,7 @@ class MestingAudioHandler extends BaseAudioHandler
           if (currentRequest()) {
             _loadedTrack = current;
             sourceCommitted = true;
-            if (playing) _startPlayer();
+            if (playing) await _startPlayer();
           }
         }
       } on Object {
@@ -596,7 +957,10 @@ class MestingAudioHandler extends BaseAudioHandler
       if (!currentRequest()) return false;
       rethrow;
     } finally {
-      _refreshingSource = false;
+      if (identical(_sourceRefresh, refresh)) _sourceRefresh = null;
+      if (stagingPlayer != null) {
+        unawaited(_transition.retireDecoder(stagingPlayer));
+      }
       if (_listeningSourceSwitch == listeningSwitch) {
         _listeningSourceSwitch = null;
         if (_queueLoadEpoch == epoch) {
@@ -622,6 +986,9 @@ class MestingAudioHandler extends BaseAudioHandler
   static const _lyricsOverlayChannel = MethodChannel(
     'com.mesting.music/lyrics_overlay',
   );
+  static const _windowsRhythm = MethodChannel(
+    'com.mesting.music/windows_audio_rhythm',
+  );
   static const _maximumRadioPoolSize = 360;
   static const _playbackStartGuard = PlaybackStartGuard();
 
@@ -630,7 +997,7 @@ class MestingAudioHandler extends BaseAudioHandler
 
   List<Track> get tracks => List.unmodifiable(_tracks);
 
-  Stream<Duration> get positionStream => Stream<Duration>.multi((events) {
+  late final Stream<Duration> positionStream = Stream<Duration>.multi((events) {
     var completed = 0;
     void done() {
       if (++completed == 2) events.close();
@@ -657,9 +1024,14 @@ class MestingAudioHandler extends BaseAudioHandler
       ? _deferredRestore?.position
       : null;
   Stream<Duration?> get durationStream async* {
-    yield _player.duration;
+    yield _usableDuration(_player.duration) ?? mediaItem.value?.duration;
     yield* _durations.stream;
   }
+
+  /// Windows reports zero before the decoder knows the new stream's length.
+  /// Keep the committed recording's length until the decoder measures it.
+  static Duration? _usableDuration(Duration? value) =>
+      value != null && value > Duration.zero ? value : null;
 
   /// Explicit seek work can leave just_audio's playing flag true. Listening
   /// accounting observes this edge instead of charging decoder seek latency.
@@ -712,8 +1084,16 @@ class MestingAudioHandler extends BaseAudioHandler
 
   /// The existing single player owns this PCM effect and its native lifetime.
   /// A UI meter never changes playback, audio focus, routing or permissions.
-  Future<Map<String, Object?>> musicRhythmFrame(bool enabled) =>
-      _player.musicRhythmFrame(enabled);
+  Future<Map<String, Object?>> musicRhythmFrame(bool enabled) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      return await _windowsRhythm.invokeMapMethod<String, Object?>(
+            'sample',
+            enabled,
+          ) ??
+          const {};
+    }
+    return _player.musicRhythmFrame(enabled);
+  }
 
   /// Account/entitlement checks belong to the Soda effect controller.
   Future<Map<String, Object?>> setQishuiAudioEffect(String? config) {
@@ -724,6 +1104,48 @@ class MestingAudioHandler extends BaseAudioHandler
 
   Future<Map<String, Object?>> qishuiAudioEffectStatus() =>
       _player.sodaAudioEffectStatus();
+
+  /// The desktop effect status follows the player that still owns the queue.
+  Future<Duration?> windowsSoundPlayingPosition() async {
+    final player = _player;
+    final position = await player.windowsPlayingPosition();
+    return identical(player, _player) ? position : null;
+  }
+
+  /// The platform effect controller owns account state. Prepared and fading
+  /// decoders must observe the same selection before another track is adopted.
+  Future<Map<String, Object?>> setKugouAudioEffect(
+    String? id, {
+    DateTime? validUntil,
+  }) {
+    if (id != null && !availableKugouPcmEffectIds.contains(id)) {
+      return Future.value({
+        'configured': false,
+        'failure': 'unsupported_effect',
+      });
+    }
+    final result = _kugouEffectTail.then((_) async {
+      _invalidatePreparation();
+      await _cancelTransition();
+      final status = await _player.setKugouAudioEffect(
+        id,
+        validUntil: validUntil,
+      );
+      if (status['failure'] == '') {
+        _kugouEffectId = id;
+        _kugouEffectValidUntil = validUntil;
+        // A prefetch started while the player switched can still hold the
+        // previous selection. Invalidate it before the next adoption.
+        _invalidatePreparation();
+      }
+      return status;
+    });
+    _kugouEffectTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<Map<String, Object?>> kugouAudioEffectStatus() =>
+      _player.kugouAudioEffectStatus();
   Stream<int?> get androidAudioSessionIdStream async* {
     yield _player.androidAudioSessionId;
     yield* _sessions.stream;
@@ -771,6 +1193,8 @@ class MestingAudioHandler extends BaseAudioHandler
   Stream<String> get userCommandStream => _userCommandController.stream;
   Stream<String> get togetherUserCommandStream =>
       _togetherUserCommandController.stream;
+  Stream<SynchronizedTrackSelection> get togetherTrackSelections =>
+      _togetherTrackSelections.stream;
 
   PlaybackMode get playbackMode => _mode;
   Duration get currentPosition =>
@@ -779,6 +1203,41 @@ class MestingAudioHandler extends BaseAudioHandler
           mediaItem.value?.id == _loadedTrackId
       ? _player.position
       : _deferredPosition ?? Duration.zero;
+
+  /// The decoder length can disagree with the room's canonical song length.
+  Duration? get currentDecodedDuration =>
+      mediaItem.value?.id == _loadedTrackId ? _player.duration : null;
+
+  /// Confirm an end event belongs to the active decoder, outside a seek or
+  /// source load. A stale media item can still be visible during both.
+  bool get kugouRoomDecoderCompleted =>
+      !_isSeeking &&
+      _pendingQueueEpoch == null &&
+      _loadedTrackId != null &&
+      mediaItem.value?.id == _loadedTrackId &&
+      _player.processingState == ProcessingState.completed;
+
+  /// Drop the suspect cache result and reopen the same recording once using
+  /// the official resolver and direct transport. Only the room owns the seek.
+  Future<void> recoverKugouRoomSource(
+    Track recording,
+    List<Track> queue, {
+    required Duration position,
+    required bool Function() current,
+    bool autoplay = true,
+  }) async {
+    if (!current() || mediaItem.value?.id != recording.id) return;
+    _directRemoteSourceIds.add(recording.id);
+    _sourceCache.forget(_sourceKey(recording));
+    await replaceQueue(
+      [recording, ...queue.where((track) => track.id != recording.id)],
+      initialPosition: position,
+      autoplay: autoplay,
+      togetherGuard: current,
+      roomUpdate: true,
+    );
+  }
+
   int get currentIndex => _player.currentIndex ?? 0;
   @visibleForTesting
   int get debugAudioSourceCount => _player.sequence.length;
@@ -795,8 +1254,10 @@ class MestingAudioHandler extends BaseAudioHandler
 
   @visibleForTesting
   Future<void> debugDispose() async {
+    await _cacheCompletion?.cancel();
     _stopWarmup();
     _sourceCache.clear(_cancelTrackResolution);
+    _windowsPrefix.clear();
     _transition.invalidate();
     await _cancelTransition();
     await _transition.clearPreparation();
@@ -816,6 +1277,7 @@ class MestingAudioHandler extends BaseAudioHandler
     await _cancelTransition();
     await _userCommandController.close();
     await _togetherUserCommandController.close();
+    await _togetherTrackSelections.close();
     await _seekingController.close();
     await _deferredPositions.close();
     await _randomUpcomingController.close();
@@ -824,6 +1286,50 @@ class MestingAudioHandler extends BaseAudioHandler
 
   List<MediaItem> get upcomingQueue =>
       List<MediaItem>.unmodifiable(_upcomingMediaItems);
+
+  /// Previous follows this session's transport history, independently of the
+  /// listening statistics recorded for the account.
+  List<Track> get playbackHistorySnapshot =>
+      List<Track>.unmodifiable(_playbackHistory);
+
+  /// Nearest Previous target first. The persisted window stores catalogue
+  /// metadata and never needs to store temporary stream addresses.
+  List<Track> get previousQueueSnapshot => [
+    for (final track in _previousWarmupTracks())
+      if (track.isRemote || track.source == TrackSource.qishui)
+        track.copyWith(
+          audioAsset: '',
+          audioAlternatives: const [],
+          audioHeaders: const {},
+          clearAudioOrigin: true,
+        )
+      else
+        track,
+  ];
+
+  List<Track> get playlistCycleSnapshot => _playlistCycle ?? const [];
+
+  TrackSource? get _currentCatalogue =>
+      trackForId(mediaItem.value?.id ?? '')?.source;
+
+  bool _acceptsQueueTrack(Track track) =>
+      _currentCatalogue?.acceptsQueueSource(track.source) ?? true;
+
+  List<MediaItem> get _advanceCandidates {
+    final manual = manuallyQueuedItems;
+    final candidates = _playlistCycle != null
+        ? manual
+        : _continueAfterExplicitQueue && manual.isNotEmpty
+        ? manual
+        : _upcomingMediaItems;
+    if (_currentCatalogue?.hasSeparatePlaybackQueue != true) return candidates;
+    return candidates
+        .where((item) {
+          final track = trackForId(item.id);
+          return track != null && _acceptsQueueTrack(track);
+        })
+        .toList(growable: false);
+  }
 
   /// Snapshot used for persistence: current track followed by upcoming tracks.
   ///
@@ -842,7 +1348,9 @@ class MestingAudioHandler extends BaseAudioHandler
     }
     for (final item in _upcomingMediaItems) {
       final track = trackForId(item.id);
-      if (track != null && seen.add(track.id)) result.add(track);
+      if (track != null && _acceptsQueueTrack(track) && seen.add(track.id)) {
+        result.add(track);
+      }
     }
     return List<Track>.unmodifiable(result);
   }
@@ -881,6 +1389,8 @@ class MestingAudioHandler extends BaseAudioHandler
     int? requiredTransportIntentEpoch,
     bool Function()? ownerCurrent,
     bool allowFailureRecovery = false,
+    bool? roomAutoplay,
+    bool shareRoomQueue = false,
   }) async {
     // Resolve one bounded queue snapshot, in order, without recursive loads or
     // recommendation refills. Each failed identity is removed for this round.
@@ -888,6 +1398,15 @@ class MestingAudioHandler extends BaseAudioHandler
     final intent = requiredTransportIntentEpoch ?? _transportIntentEpoch;
     var remaining = tracks;
     var index = initialIndex;
+    if (tracks.isNotEmpty) {
+      final selected = tracks[initialIndex.clamp(0, tracks.length - 1)];
+      if (selected.source.hasSeparatePlaybackQueue) {
+        remaining = tracks
+            .where((track) => selected.source.acceptsQueueSource(track.source))
+            .toList(growable: false);
+        index = remaining.indexOf(selected);
+      }
+    }
     var position = initialPosition;
     final attempted = <String>{};
     while (true) {
@@ -904,6 +1423,8 @@ class MestingAudioHandler extends BaseAudioHandler
             requiredUserCommandEpoch: requiredUserCommandEpoch,
             requiredTransportIntentEpoch: intent,
             ownerCurrent: ownerCurrent,
+            roomAutoplay: roomAutoplay,
+            shareRoomQueue: shareRoomQueue,
           ),
         );
       } on Object catch (error) {
@@ -951,6 +1472,8 @@ class MestingAudioHandler extends BaseAudioHandler
     int? requiredUserCommandEpoch,
     int? requiredTransportIntentEpoch,
     bool Function()? ownerCurrent,
+    bool? roomAutoplay,
+    bool shareRoomQueue = false,
   }) async {
     final transportEpoch =
         requiredTransportIntentEpoch ?? _transportIntentEpoch;
@@ -1029,35 +1552,69 @@ class MestingAudioHandler extends BaseAudioHandler
       _broadcastState(_player.playbackEvent);
       return true;
     }
+    final reopenDesktopRoom =
+        isWindowsDesktop &&
+        _deferredRestore != null &&
+        orderedTracks.first.source == TrackSource.netease &&
+        _canWarmInRoom(TrackSource.netease);
     if (_deferredRestore?.id != orderedTracks.first.id) _deferredRestore = null;
     _pendingQueueEpoch = loadEpoch;
     _resetConsumptionConfirmation();
     _completionGate.reset();
     final requestedTrack = orderedTracks.first;
+    if (roomAutoplay != null &&
+        requestedTrack.source == TrackSource.netease &&
+        _synchronizedAddressWarmup?.call() == true &&
+        _togetherTrackSelections.hasListener) {
+      _togetherTrackSelections.add((
+        queue: List.unmodifiable(orderedTracks),
+        track: requestedTrack,
+        position: initialPosition,
+        playing: roomAutoplay,
+        shareQueue: shareRoomQueue,
+      ));
+    }
     final sourceKey = _sourceKey(requestedTrack);
     _stopWarmup(keep: sourceKey);
     final joinedPreparation = _sourceCache.preparing(sourceKey);
     final prepared = _transition.ready;
-    if (initialPosition == Duration.zero &&
-        prepared != null &&
+    if (prepared != null &&
+        (prepared.resumePosition == null
+            ? initialPosition == Duration.zero ||
+                  (_transition.roomPreparation &&
+                      initialPosition <= const Duration(seconds: 5))
+            : _deferredRestore?.id == requestedTrack.id &&
+                  prepared.resumePosition == initialPosition) &&
         prepared.sourceKey == sourceKey &&
         prepared.player.processingState == ProcessingState.ready &&
         DateTime.now().difference(prepared.created) <
             PlaybackSourceCache.lifetime) {
       _transition.ready = null;
+      _transition.roomPreparation = false;
       final previous = _player;
       _player = prepared.player;
       _bindPlayer(_player);
       _currentSourceFromCache = false;
-      final restore = _player.setVolume(_interruptionGain);
+      final restore = _player.setVolume(_activePlaybackGain);
+      if (prepared.resumePosition == null && initialPosition > Duration.zero) {
+        // A follower may already be a few seconds into the same ready source.
+        // Seek locally instead of opening the warmed URL a second time.
+        await _player.seek(initialPosition);
+      }
+      if (isWindowsDesktop) {
+        if (previous.playing) await previous.pause().catchError((Object _) {});
+        unawaited(_transition.retireDecoder(previous));
+      } else {
+        await previous.stop();
+        await previous.dispose();
+      }
+      await restore;
+      if (!isCurrent()) return false;
       orderedTracks[0] = prepared.track;
       final publication = _publishPrepared(
         orderedTracks,
         isCurrent,
       ).catchError((Object _) => false);
-      await previous.stop();
-      await previous.dispose();
-      await restore;
       final published = await publication;
       if (!isCurrent()) return false;
       await _player.setMusicOutputOwner('mesting-music');
@@ -1084,6 +1641,17 @@ class MestingAudioHandler extends BaseAudioHandler
     try {
       await stopped;
       if (!isCurrent()) return false;
+      if (reopenDesktopRoom) {
+        // Media Foundation's previous deck was detached during account
+        // hydration. Open the verified room source on a fresh native session.
+        final previous = _player;
+        final decoder = _newPreparedPlayer();
+        _player = decoder;
+        _bindPlayer(decoder);
+        unawaited(_transition.retireDecoder(previous));
+        await decoder.setMusicOutputOwner('mesting-music');
+        if (!isCurrent()) return false;
+      }
       var reused = false;
       if (_trackPlaybackResolver != null || _ownedResolver != null) {
         try {
@@ -1118,7 +1686,8 @@ class MestingAudioHandler extends BaseAudioHandler
       phase = MusicDiagnosticPhase.playbackOpen;
       // A saved file is ready independently of every queue item's artwork.
       // URI artwork can be consumed by the notification layer on its own time.
-      final mediaItems = orderedTracks.first.hasLocalAudio
+      final restoring = _deferredRestore?.id == requestedTrack.id;
+      final mediaItems = orderedTracks.first.hasLocalAudio || restoring
           ? orderedTracks.map((track) => track.toMediaItem()).toList()
           : await Future.wait(orderedTracks.map(_mediaItemFor));
       if (!isCurrent()) {
@@ -1126,7 +1695,7 @@ class MestingAudioHandler extends BaseAudioHandler
         return false;
       }
 
-      final policy = preload && _synchronizedPlayback?.call() != true
+      final policy = preload && _allowsSourceRecovery
           ? _candidatePolicy?.call(requestedTrack)
           : null;
       if (policy != null && orderedTracks.first.isRemote) {
@@ -1137,6 +1706,7 @@ class MestingAudioHandler extends BaseAudioHandler
           isCurrent: () =>
               isCurrent() && sourceKey == _sourceKey(requestedTrack),
           position: initialPosition,
+          seekAfterOpen: reopenDesktopRoom,
         );
         if (loaded == null || !isCurrent()) return false;
         orderedTracks[0] = loaded.track;
@@ -1150,6 +1720,7 @@ class MestingAudioHandler extends BaseAudioHandler
         final activeSource = await _audioSourceFor(
           orderedTracks.first,
           mediaItems.first,
+          prefixScope: sourceKey,
         );
         if (!isCurrent()) {
           _trace('load-stale-after-source-resolution epoch=$loadEpoch');
@@ -1163,12 +1734,19 @@ class MestingAudioHandler extends BaseAudioHandler
         await _configureLoudness(_player, orderedTracks.first);
         if (!isCurrent()) return false;
         try {
-          await _player.setAudioSources(
+          final open = _player.setAudioSources(
             <AudioSource>[activeSource],
             preload: preload,
             initialIndex: 0,
             initialPosition: initialPosition,
           );
+          if (isWindowsDesktop && orderedTracks.first.hasLocalAudio) {
+            // Media Foundation can fail before delivering a final session
+            // state. Native errors remain visible and a stalled file can retry.
+            await open.timeout(const Duration(seconds: 12));
+          } else {
+            await open;
+          }
         } on Object catch (error) {
           if (!isCurrent()) return false;
           final selected = orderedTracks.first;
@@ -1183,7 +1761,11 @@ class MestingAudioHandler extends BaseAudioHandler
             );
             if (!isCurrent()) return false;
             final item = await _mediaItemFor(refreshed.track);
-            final source = await _audioSourceFor(refreshed.track, item);
+            final source = await _audioSourceFor(
+              refreshed.track,
+              item,
+              skipPrefix: true,
+            );
             if (!isCurrent()) return false;
             await _configureLoudness(_player, refreshed.track);
             if (!isCurrent()) return false;
@@ -1212,7 +1794,8 @@ class MestingAudioHandler extends BaseAudioHandler
             // Existing pinned cache API; the fork has bounded network regressions.
             // ignore: experimental_member_use
             if (activeSource is! LockCachingAudioSource &&
-                    !_usesAndroidPrefix(selected) ||
+                    !_usesAndroidPrefix(selected) &&
+                    !_currentSourceFromCache ||
                 !_recoverableNetworkLoad(error) ||
                 !selected.isRemote ||
                 !_directRemoteSourceIds.add(selected.id)) {
@@ -1424,6 +2007,7 @@ class MestingAudioHandler extends BaseAudioHandler
     MediaItem item, {
     bool direct = false,
     bool skipPrefix = false,
+    Object? prefixScope,
   }) async {
     if (track.isRemote) {
       final remoteUri = Uri.parse(track.audioAsset);
@@ -1439,21 +2023,61 @@ class MestingAudioHandler extends BaseAudioHandler
         );
       }
       // Existing pinned audio/cache or schema migration API; covered by regression tests.
+      File? cacheFile;
+      try {
+        cacheFile = await _diskStorage?.stableFile(
+          _diskOwner?.call(),
+          track,
+          remoteUri,
+        );
+      } on Object {
+        // A storage failure does not change which online source can play.
+      }
       // ignore: experimental_member_use
       final cachingSource = LockCachingAudioSource(
         remoteUri,
+        cacheFile: cacheFile,
         headers: publicAudioHeaders(track.audioHeaders),
         tag: item,
       );
       _remoteCachingSources[track.id] = cachingSource;
       final resolved = await cachingSource.resolve();
       if (!skipPrefix &&
+          cacheFile == null &&
           identical(resolved, cachingSource) &&
           _usesAndroidPrefix(track)) {
         _currentSourceFromCache = false;
         return _prefixCache.source(track, item);
       }
+      if (!skipPrefix &&
+          cacheFile == null &&
+          identical(resolved, cachingSource) &&
+          _usesWindowsPrefix(track)) {
+        final prefetched = _windowsPrefix.source(
+          prefixScope ?? _sourceKey(track),
+          track,
+          item,
+        );
+        if (prefetched != null) {
+          _currentSourceFromCache = true;
+          return prefetched;
+        }
+      }
       _currentSourceFromCache = !identical(resolved, cachingSource);
+      if (_diskStorage != null) {
+        if (_currentSourceFromCache) {
+          unawaited(
+            cachingSource.cacheFile
+                .then((file) => file.setLastModified(DateTime.now()))
+                .then<void>((_) {}, onError: (Object _) {}),
+          );
+        }
+        unawaited(_cacheCompletion?.cancel());
+        _cacheCompletion = cachingSource.downloadProgressStream
+            .where((progress) => progress >= 1)
+            .take(1)
+            .listen((_) => _scheduleCacheTrim(), onError: (Object _) {});
+      }
       _trace(
         'source-remote id=${track.id} strategy=cache '
         'cacheHit=$_currentSourceFromCache',
@@ -1488,6 +2112,10 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   void _recordPlaybackHistory(Track currentTrack) {
+    if (_playbackHistory.isNotEmpty &&
+        !currentTrack.source.acceptsQueueSource(_playbackHistory.last.source)) {
+      _playbackHistory.clear();
+    }
     if (!_historyNavigation &&
         (_playbackHistory.isEmpty ||
             _playbackHistory.last.id != currentTrack.id)) {
@@ -1530,6 +2158,8 @@ class MestingAudioHandler extends BaseAudioHandler
     final consumedTrack = trackForId(currentId);
     if (consumedTrack != null) {
       _consumedTrackController.add(consumedTrack);
+      _diskStorage?.notePlay(_diskOwner?.call(), consumedTrack);
+      _scheduleCacheTrim();
     }
 
     // Update application-level queue metadata only. Do not call
@@ -1592,7 +2222,9 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   void _handleDuration(Duration? duration) {
-    if (_pendingQueueEpoch != null || mediaItem.value?.id != _loadedTrackId) {
+    if (_usableDuration(duration) == null ||
+        _pendingQueueEpoch != null ||
+        mediaItem.value?.id != _loadedTrackId) {
       return;
     }
     final current = mediaItem.value;
@@ -1691,6 +2323,7 @@ class MestingAudioHandler extends BaseAudioHandler
     _handlingPlaybackFailure = true;
     _lastFailedTrackId = failedTrackId;
     _lastFailedLoadEpoch = failureEpoch;
+    var restartRecoveredTrack = false;
     try {
       _cancelPlaybackStartGuard();
       _completionGate.reset();
@@ -1709,7 +2342,7 @@ class MestingAudioHandler extends BaseAudioHandler
           final applied = await _loadQueue(_tracks);
           if (applied) {
             await _applyPlaybackOrder();
-            _startPlayer();
+            await _startPlayer();
             return;
           }
         } on Object catch (retryError, retryStackTrace) {
@@ -1776,11 +2409,10 @@ class MestingAudioHandler extends BaseAudioHandler
             requiredUserCommandEpoch: command,
             allowFailureRecovery: true,
           );
-          if (applied &&
+          restartRecoveredTrack =
+              applied &&
               intent == _transportIntentEpoch &&
-              command == _userCommandEpoch) {
-            _startPlayer();
-          }
+              command == _userCommandEpoch;
         } on Object {
           // The source loader has already published its classified terminal
           // state. Runtime recovery has no UI awaiting this Future to catch it.
@@ -1799,6 +2431,9 @@ class MestingAudioHandler extends BaseAudioHandler
       }
     } finally {
       _handlingPlaybackFailure = false;
+      // Play may fail synchronously. Release the previous failure before
+      // starting this track so its own error can advance the remaining queue.
+      if (restartRecoveredTrack) await _startPlayer();
     }
   }
 
@@ -1932,9 +2567,17 @@ class MestingAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play({bool Function()? togetherGuard}) async {
-    if (togetherGuard?.call() == false) return;
+    if (_restoringPlaybackOwner ||
+        togetherGuard?.call() == false ||
+        togetherGuard == null && _togetherCanResume?.call() == false) {
+      return;
+    }
+    _awaitingRestoredPlayback = false;
     final restartAfterSleep = _sleepStoppedAtCompletion;
     _markUserCommand('play', together: togetherGuard != null);
+    if (_deferredRestore case (id: final id, position: final position)) {
+      _resumeTiming = (id: id, position: position, clock: Stopwatch()..start());
+    }
     final togetherRevision = transportRevision;
     await _ready;
     if (!_togetherCurrent(togetherGuard, togetherRevision)) return;
@@ -1962,32 +2605,50 @@ class MestingAudioHandler extends BaseAudioHandler
         return;
       }
     }
-    _startPlayer();
+    await _startPlayer();
+    if (_continueAfterExplicitQueue) unawaited(_ensureRadioFallbackTracks());
   }
 
-  void _startPlayer() {
-    _trace('command-play id=${mediaItem.value?.id}');
-    _completionGate.onPlay(_player.position);
+  Future<void> _startPlayer() async {
+    _awaitingRestoredPlayback = false;
+    final decoder = _player;
     final expectedTrackId = mediaItem.value?.id;
     final expectedLoadEpoch = _queueLoadEpoch;
-    _armPlaybackStartGuard();
-    // just_audio deliberately completes play() only when playback completes,
-    // pauses, or stops. Awaiting that Future while _advancePlayback owns its
-    // command lock prevents every later next/previous request for the entire
-    // duration of the newly selected track.
-    unawaited(
-      _player.play().onError((Object error, StackTrace stackTrace) {
-        unawaited(
-          _handlePlaybackFailure(
-            error,
-            stackTrace: stackTrace,
-            origin: 'play-command',
-            expectedTrackId: expectedTrackId,
-            expectedLoadEpoch: expectedLoadEpoch,
-          ),
-        );
-      }),
-    );
+    final expectedIntentEpoch = _transportIntentEpoch;
+
+    void failed(Object error, StackTrace stackTrace) {
+      if (expectedIntentEpoch != _transportIntentEpoch) return;
+      unawaited(
+        _handlePlaybackFailure(
+          error,
+          stackTrace: stackTrace,
+          origin: 'play-command',
+          expectedTrackId: expectedTrackId,
+          expectedLoadEpoch: expectedLoadEpoch,
+        ),
+      );
+    }
+
+    try {
+      if (isWindowsDesktop && !decoder.playing) {
+        // A promoted or reopened Windows deck must have its audible gain
+        // before MediaPlayer starts the playback clock.
+        await decoder.setVolume(_activePlaybackGain);
+        if (!identical(decoder, _player) ||
+            expectedLoadEpoch != _queueLoadEpoch ||
+            expectedIntentEpoch != _transportIntentEpoch) {
+          return;
+        }
+      }
+      _trace('command-play id=$expectedTrackId');
+      _completionGate.onPlay(decoder.position);
+      _armPlaybackStartGuard();
+      // just_audio completes play() when the song ends, pauses, or stops.
+      // Return after dispatch so Next and Previous can still acquire the lock.
+      unawaited(decoder.play().onError(failed));
+    } on Object catch (error, stackTrace) {
+      failed(error, stackTrace);
+    }
   }
 
   @override
@@ -2021,7 +2682,9 @@ class MestingAudioHandler extends BaseAudioHandler
       'command-pause-fade id=${mediaItem.value?.id} '
       'durationMs=${_pauseFadeController.duration.inMilliseconds}',
     );
-    await _pauseFadeController.fadeOutAndPause(_player.volume);
+    await _pauseFadeController.fadeOutAndPause(
+      !kIsWeb && Platform.isWindows ? _interruptionGain : _player.volume,
+    );
   }
 
   @override
@@ -2042,6 +2705,11 @@ class MestingAudioHandler extends BaseAudioHandler
   @override
   Future<void> seek(Duration position, {bool Function()? togetherGuard}) async {
     if (togetherGuard?.call() == false) return;
+    // Capture the requested room position before the native seek completes.
+    if (togetherGuard == null) {
+      final roomSeek = _togetherSeek?.call(position);
+      if (roomSeek != null) return roomSeek;
+    }
     _markUserCommand('seek', together: togetherGuard != null);
     final togetherRevision = transportRevision;
     final trackId = mediaItem.value?.id;
@@ -2109,6 +2777,14 @@ class MestingAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> skipToQueueItem(int index) async {
+    if (_restoringPlaybackOwner) return;
+    if (index == 0) {
+      final seek = _togetherSeek?.call(Duration.zero);
+      if (seek != null) {
+        await seek;
+        return;
+      }
+    }
     _markUserCommand('skipToQueueItem');
     await _ready;
     await _pauseFadeController.cancel();
@@ -2127,7 +2803,41 @@ class MestingAudioHandler extends BaseAudioHandler
   @override
   Future<void> skipToPrevious() => _skip(forward: false);
 
+  /// Metadata for a visual swipe preview. The actual transport command still
+  /// resolves permissions, room ownership and sources through [_skip].
+  Track? previewSkipTarget({required bool forward}) {
+    if (_restoringPlaybackOwner || _togetherAdvance != null) return null;
+    if (forward) return _nextCandidate(predictableOnly: true);
+    final previous = _historyPrevious;
+    if (previous != null) return previous;
+    if (_continueAfterExplicitQueue || _preserveServerOrder) return null;
+    if (_explicitPlaybackContext) {
+      return _orderedPrevious(trackForId(mediaItem.value?.id ?? ''));
+    }
+    return _nextCandidate(predictableOnly: true);
+  }
+
+  Track? get _historyPrevious {
+    if (_playbackHistory.length < 2 ||
+        (_explicitPlaybackContext && !_continueAfterExplicitQueue)) {
+      return null;
+    }
+    final previous = _playbackHistory[_playbackHistory.length - 2];
+    return _acceptsQueueTrack(previous) ? previous : null;
+  }
+
+  Track? _orderedPrevious(Track? current) {
+    final tracks = _playbackContextTracks
+        .where(_acceptsQueueTrack)
+        .toList(growable: false);
+    final index = tracks.indexWhere((track) => track.id == current?.id);
+    return tracks.length > 1 && index >= 0
+        ? tracks[(index - 1) % tracks.length]
+        : null;
+  }
+
   Future<void> _skip({required bool forward}) async {
+    if (_restoringPlaybackOwner) return;
     _markUserCommand(forward ? 'skipNext' : 'skipPrevious');
     _interruptAdvance();
     final intent = _transportIntentEpoch;
@@ -2157,6 +2867,15 @@ class MestingAudioHandler extends BaseAudioHandler
     bool bypassSingleRepeat = false,
     Completer<void>? completion,
   }) async {
+    if (_restoringPlaybackOwner) {
+      if (completion?.isCompleted == false) completion!.complete();
+      return;
+    }
+    final together = _togetherAdvance;
+    if (together != null && await together(forward, automatic)) {
+      if (completion != null && !completion.isCompleted) completion.complete();
+      return;
+    }
     final request = _PendingAdvanceRequest(
       forward: forward,
       automatic: automatic,
@@ -2170,9 +2889,15 @@ class MestingAudioHandler extends BaseAudioHandler
     _completionInFlight = true;
     final advanceEpoch = ++_advanceEpoch;
     bool ownsAdvance() => advanceEpoch == _advanceEpoch;
+    // Completion belongs to a playing recording. Manual room navigation
+    // inherits the confirmed play or pause intent instead of engine readiness.
+    final autoplay = automatic
+        ? !_awaitingRestoredPlayback
+        : _keepPlayingOnRoomSelection();
     var advanced = false;
     var deferred = false;
     try {
+      if (automatic && !autoplay) return;
       if (automatic &&
           _order.repeat == PlaybackRepeat.one &&
           !bypassSingleRepeat) {
@@ -2181,15 +2906,14 @@ class MestingAudioHandler extends BaseAudioHandler
         return;
       }
 
-      if (!forward &&
-          _playbackHistory.length > 1 &&
-          (!_explicitPlaybackContext || _continueAfterExplicitQueue)) {
+      final historyPrevious = forward ? null : _historyPrevious;
+      if (historyPrevious != null) {
         // An interrupted selection can be visible before it owns a source.
         // History still belongs to the last successfully bound recording.
         final current = trackForId(_loadedTrackId ?? mediaItem.value?.id ?? '');
-        final previous = _playbackHistory[_playbackHistory.length - 2];
         await playSingleTrack(
-          previous,
+          historyPrevious,
+          autoplay: autoplay,
           fromHistory: true,
           preservePendingAdvance: true,
           returnToUpcoming: current,
@@ -2197,10 +2921,12 @@ class MestingAudioHandler extends BaseAudioHandler
         // Commit the history cursor only after the recording changes. A Pause
         // during lookup leaves both the live source and its history intact.
         advanced =
-            mediaItem.value?.id == previous.id && _loadedTrackId == previous.id;
+            mediaItem.value?.id == historyPrevious.id &&
+            _loadedTrackId == historyPrevious.id;
         if (ownsAdvance() &&
             advanced &&
-            _playbackHistory.last.id == current?.id) {
+            _playbackHistory.lastOrNull?.id == current?.id &&
+            _playbackHistory.isNotEmpty) {
           _playbackHistory.removeLast();
         }
         return;
@@ -2214,13 +2940,12 @@ class MestingAudioHandler extends BaseAudioHandler
       if (!forward && _explicitPlaybackContext) {
         // Cold/restored queues may have no previous playback history. Resolve
         // Previous from their ordered list BEFORE considering forward Up Next.
-        final context = _playbackContextTracks;
         final current = trackForId(mediaItem.value?.id ?? '');
-        final index = context.indexWhere((t) => t.id == current?.id);
-        if (context.length > 1 && index >= 0) {
-          final previous = context[(index - 1) % context.length];
+        final previous = _orderedPrevious(current);
+        if (previous != null) {
           await playSingleTrack(
             previous,
+            autoplay: autoplay,
             preservePendingAdvance: true,
             returnToUpcoming: current,
           );
@@ -2238,11 +2963,8 @@ class MestingAudioHandler extends BaseAudioHandler
         return;
       }
 
-      if (_upcomingMediaItems.isNotEmpty) {
-        final manual = manuallyQueuedItems;
-        final candidates = _continueAfterExplicitQueue && manual.isNotEmpty
-            ? manual
-            : _upcomingMediaItems;
+      final candidates = _advanceCandidates;
+      if (candidates.isNotEmpty) {
         final forcedIndex = candidates.indexWhere(
           (item) => item.id == _explicitNextId,
         );
@@ -2269,11 +2991,44 @@ class MestingAudioHandler extends BaseAudioHandler
         final target = trackForId(candidates[targetIndex].id);
         if (target != null) {
           _explicitNextId = null;
-          await playSingleTrack(target, preservePendingAdvance: true);
+          await playSingleTrack(
+            target,
+            autoplay: autoplay,
+            preservePendingAdvance: true,
+          );
           advanced = true;
           if (_preserveServerOrder) unawaited(_ensureRadioFallbackTracks());
           return;
         }
+      }
+
+      if (_playlistCycle case final cycle? when forward) {
+        if (_order.repeat != PlaybackRepeat.all) {
+          if (automatic) await _player.pause();
+          return;
+        }
+        final tracks = cycle.where(_acceptsQueueTrack).toList();
+        if (tracks.isEmpty) {
+          if (automatic) await _player.pause();
+          return;
+        }
+        final epoch = _transportIntentEpoch;
+        final applied = await _loadQueue(
+          tracks,
+          initialIndex: _order.startIndex(tracks.length),
+          requiredTransportIntentEpoch: epoch,
+          ownerCurrent: ownsAdvance,
+          roomAutoplay: autoplay,
+        );
+        if (!applied || !ownsAdvance() || epoch != _transportIntentEpoch) {
+          return;
+        }
+        if (_order.shuffle) _shuffleInstalledUpcoming();
+        await _applyPlaybackOrder();
+        if (!ownsAdvance() || epoch != _transportIntentEpoch) return;
+        advanced = true;
+        if (autoplay) await _startPlayer();
+        return;
       }
 
       if (forward &&
@@ -2290,7 +3045,11 @@ class MestingAudioHandler extends BaseAudioHandler
       );
       if (fallback != null) {
         _rememberAutoplaySelection(fallback);
-        await playSingleTrack(fallback, preservePendingAdvance: true);
+        await playSingleTrack(
+          fallback,
+          autoplay: autoplay,
+          preservePendingAdvance: true,
+        );
         advanced = true;
         unawaited(_ensureRadioFallbackTracks());
         return;
@@ -2404,7 +3163,9 @@ class MestingAudioHandler extends BaseAudioHandler
     if (_preserveServerOrder &&
         _explicitPlaybackContext &&
         !_continueAfterExplicitQueue) {
-      final context = _playbackContextTracks;
+      final context = _playbackContextTracks
+          .where(_acceptsQueueTrack)
+          .toList(growable: false);
       if (context.isEmpty) return null;
       final current = context.indexWhere((t) => t.id == mediaItem.value?.id);
       if (context.length == 1) return null;
@@ -2420,6 +3181,28 @@ class MestingAudioHandler extends BaseAudioHandler
           ? 0
           : (current + (forward ? 1 : -1)) % context.length;
       return context[index];
+    }
+    // An FM list loop still asks for fresh batches first. Only restart its
+    // selected window once the recommendation service has no more to append.
+    if (forward &&
+        _orderedRecommendationContext &&
+        !_explicitPlaybackContext &&
+        _order.repeat == PlaybackRepeat.all &&
+        _upcomingMediaItems.isEmpty &&
+        _consecutiveRadioRefillMisses >= _radioRefillAttemptLimit) {
+      final cycle = _playbackContextTracks.where(_acceptsQueueTrack).toList();
+      if (cycle.isNotEmpty) {
+        final currentIndex = cycle.indexWhere(
+          (track) => track.id == mediaItem.value?.id,
+        );
+        if (!_order.shuffle || cycle.length == 1) {
+          return cycle[(currentIndex + 1) % cycle.length];
+        }
+        final candidates = cycle
+            .where((track) => track.id != mediaItem.value?.id)
+            .toList();
+        return candidates[_random.nextInt(candidates.length)];
+      }
     }
     final pool = _fallbackPool;
     if (pool.isEmpty) return null;
@@ -2471,7 +3254,11 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   List<Track> get _fallbackPool {
-    if (_preserveServerOrder) return _radioFallbackTracks;
+    if (_preserveServerOrder) {
+      return _radioFallbackTracks
+          .where(_acceptsQueueTrack)
+          .toList(growable: false);
+    }
     final result = <Track>[];
     final seen = <String>{};
     final candidates = _order.shuffle
@@ -2490,7 +3277,9 @@ class MestingAudioHandler extends BaseAudioHandler
             ..._libraryTracks,
           ];
     for (final track in candidates) {
-      if (track.isPlayable && seen.add(_semanticTrackKey(track))) {
+      if (track.isPlayable &&
+          _acceptsQueueTrack(track) &&
+          seen.add(_semanticTrackKey(track))) {
         result.add(track);
       }
     }
@@ -2531,6 +3320,9 @@ class MestingAudioHandler extends BaseAudioHandler
     _preserveServerOrder = preserveServerOrder;
     _onExplicitPlayback = onExplicitPlayback;
     _radioTrackLoader = loader;
+    // Closures may hold the account and platform active at configuration time.
+    // Retire any response issued by the loader they replaced.
+    invalidateRadioRecommendations();
     unawaited(_ensureRadioFallbackTracks());
   }
 
@@ -2549,6 +3341,9 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _ensureRadioFallbackTracks({bool force = false}) async {
+    // The room owner publishes this queue's recommendations to both devices.
+    if (_canWarmInRoom(TrackSource.kugou)) return;
+    if (_restoringPlaybackOwner || _playlistCycle != null) return;
     if (_continueAfterExplicitQueue && mediaItem.value == null) return;
     final loader = _radioTrackLoader;
     if (loader == null) return;
@@ -2598,7 +3393,9 @@ class MestingAudioHandler extends BaseAudioHandler
             (_pendingAdvanceRequest != null || _continueAfterExplicitQueue)) {
           unawaited(_ensureRadioFallbackTracks(force: true));
         }
-        final pending = _pendingAdvanceRequest;
+        final pending = generation == _radioRecommendationGeneration
+            ? _pendingAdvanceRequest
+            : null;
         if (pending != null) {
           final fallback = _fallbackTrack(
             avoidRecent: pending.automatic || _order.shuffle,
@@ -2632,15 +3429,31 @@ class MestingAudioHandler extends BaseAudioHandler
     List<Track> tracks,
     int generation,
   ) async {
+    if (_playlistCycle != null || _canWarmInRoom(TrackSource.kugou)) return 0;
     final ids = {
       mediaItem.value?.id,
       ..._upcomingMediaItems.map((item) => item.id),
     };
     final fresh = tracks
-        .where((track) => track.isPlayable && ids.add(track.id))
+        .where(
+          (track) =>
+              track.isPlayable &&
+              _acceptsQueueTrack(track) &&
+              ids.add(track.id),
+        )
         .toList();
+    if (_orderedRecommendationContext &&
+        !_explicitPlaybackContext &&
+        _order.shuffle) {
+      fresh.shuffle(_random);
+    }
     final items = await Future.wait(fresh.map(_mediaItemFor));
-    if (generation != _radioRecommendationGeneration) return 0;
+    if (_playlistCycle != null ||
+        _canWarmInRoom(TrackSource.kugou) ||
+        generation != _radioRecommendationGeneration ||
+        fresh.any((track) => !_acceptsQueueTrack(track))) {
+      return 0;
+    }
     for (final track in fresh) {
       _knownTracks[track.id] = track;
       _recommendedUpcomingIds.add(track.id);
@@ -2682,6 +3495,7 @@ class MestingAudioHandler extends BaseAudioHandler
       final key = _semanticTrackKey(track);
       if (!track.isRemote ||
           !track.isPlayable ||
+          !_acceptsQueueTrack(track) ||
           _autoplaySessionTrackKeys.contains(key) ||
           !seen.add(key)) {
         continue;
@@ -2722,6 +3536,7 @@ class MestingAudioHandler extends BaseAudioHandler
 
   Future<void> playTrack(String id) async {
     await _ready;
+    if (_restoringPlaybackOwner) return;
     final track = trackForId(id);
     if (track == null || id == mediaItem.value?.id) return;
     await playSingleTrack(track);
@@ -2739,6 +3554,21 @@ class MestingAudioHandler extends BaseAudioHandler
     bool discardRecommendations = false,
   }) async {
     if (isCurrent != null && !isCurrent()) return;
+    // Publish an explicit room selection before opening a different recording.
+    // Internal source recovery for the current song stays on the local player.
+    if (!preservePendingAdvance &&
+        track.source == TrackSource.kugou &&
+        track.id != mediaItem.value?.id) {
+      final selected = _togetherSelectSong?.call(track, autoplay, isCurrent);
+      if (selected != null) {
+        await selected;
+        return;
+      }
+    }
+    if (!preservePendingAdvance && track.source == TrackSource.netease) {
+      autoplay = autoplay && _keepPlayingOnRoomSelection();
+    }
+    if (autoplay && !preservePendingAdvance) _awaitingRestoredPlayback = false;
     _markUserCommand('playSingleTrack');
     if (!preservePendingAdvance) _interruptAdvance();
     final transportEpoch = _transportIntentEpoch;
@@ -2780,22 +3610,28 @@ class MestingAudioHandler extends BaseAudioHandler
       requiredTransportIntentEpoch: transportEpoch,
       ownerCurrent: isCurrent,
       allowFailureRecovery: autoplay,
+      roomAutoplay: autoplay,
     );
     if (!applied) {
       _historyNavigation = false;
       return;
     }
+    if (!preservePendingAdvance && playbackContext != null) {
+      _playlistCycle = null;
+    }
     await _applyPlaybackOrder();
     if (transportEpoch != _transportIntentEpoch || isCurrent?.call() == false) {
       return;
     }
-    if (autoplay) _startPlayer();
+    if (autoplay) await _startPlayer();
     if (_continueAfterExplicitQueue) unawaited(_ensureRadioFallbackTracks());
   }
 
   Future<bool> appendToUpcomingQueue(Track track) async {
     _markUserCommand('appendUpcoming');
     await _ready;
+    if (!_acceptsQueueTrack(track)) return false;
+    final intent = _transportIntentEpoch;
     final canAppend = QueueEngine.canAppendTrack(
       candidateId: track.id,
       currentId: mediaItem.value?.id,
@@ -2807,8 +3643,11 @@ class MestingAudioHandler extends BaseAudioHandler
     }
     _recommendedUpcomingIds.remove(track.id);
 
-    _knownTracks[track.id] = track;
     final item = await _mediaItemFor(track);
+    if (intent != _transportIntentEpoch || !_acceptsQueueTrack(track)) {
+      return false;
+    }
+    _knownTracks[track.id] = track;
     // Consumption de-duplicates the current queue into a fixed-length list.
     // Rebuild here instead of mutating it so adding from any UI remains valid
     // after the current track has played for more than one second.
@@ -2885,9 +3724,10 @@ class MestingAudioHandler extends BaseAudioHandler
       initialPosition: safePosition,
     );
     if (!applied) return;
+    _playlistCycle = null;
     await _applyPlaybackOrder();
     if (playing) {
-      _startPlayer();
+      await _startPlayer();
     } else {
       await _player.pause();
     }
@@ -2921,9 +3761,40 @@ class MestingAudioHandler extends BaseAudioHandler
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
+    bool Function()? ownerCurrent,
+    bool roomUpdate = false,
   }) async {
-    if (togetherGuard?.call() == false) return;
+    if (togetherGuard?.call() == false || ownerCurrent?.call() == false) return;
+    // Page-scoped selections and synchronized loads can both have a guard.
+    // Only a load received from the room may bypass the shared queue write.
+    final publishRoomQueue = _togetherReplaceQueue;
+    if (!roomUpdate && publishRoomQueue != null && tracks.isNotEmpty) {
+      final index = initialIndex.clamp(0, tracks.length - 1);
+      if (tracks[index].source == TrackSource.kugou) {
+        final pending = publishRoomQueue((
+          tracks: List.unmodifiable(tracks),
+          initialIndex: index,
+          position: initialPosition,
+          playing: autoplay,
+          current: () =>
+              togetherGuard?.call() != false && ownerCurrent?.call() != false,
+        ));
+        if (pending != null) {
+          await pending;
+          return;
+        }
+      }
+    }
+    if (togetherGuard == null &&
+        tracks.isNotEmpty &&
+        tracks[initialIndex.clamp(0, tracks.length - 1)].source ==
+            TrackSource.netease) {
+      autoplay = autoplay && _keepPlayingOnRoomSelection();
+    }
+    if (autoplay) _awaitingRestoredPlayback = false;
     _explicitNextId = null;
     if (!recommendationContext) _onExplicitPlayback?.call();
     _recommendedUpcomingIds
@@ -2937,53 +3808,163 @@ class MestingAudioHandler extends BaseAudioHandler
     _markUserCommand('replaceQueue', together: togetherGuard != null);
     final togetherRevision = transportRevision;
     final transportEpoch = _transportIntentEpoch;
+    bool current() =>
+        ownerCurrent?.call() != false &&
+        _togetherCurrent(togetherGuard, togetherRevision);
     _consecutiveLoadFailures = 0;
     if (tracks.isNotEmpty) {
       _replacePlaybackContext(tracks);
     }
     await _ready;
-    if (!_togetherCurrent(togetherGuard, togetherRevision)) return;
+    if (!current()) return;
     await _pauseFadeController.cancel();
     await _cancelTransition();
-    if (!_togetherCurrent(togetherGuard, togetherRevision)) return;
+    if (!current()) return;
     final applied = await _loadQueue(
       tracks,
       initialIndex: initialIndex,
       initialPosition: initialPosition,
       requiredTransportIntentEpoch: transportEpoch,
+      // Local page ownership may cancel a playlist load without turning it
+      // into a synchronized room queue, where a different track cannot start.
+      ownerCurrent: ownerCurrent,
       allowFailureRecovery: autoplay && togetherGuard == null,
+      roomAutoplay: togetherGuard == null ? autoplay : null,
+      shareRoomQueue: true,
     );
-    if (!applied || !_togetherCurrent(togetherGuard, togetherRevision)) return;
-    if (_order.shuffle) {
+    if (!applied || transportEpoch != _transportIntentEpoch || !current()) {
+      return;
+    }
+    _orderedRecommendationContext =
+        recommendationContext && playbackOrder != null;
+    _playlistCycle =
+        recommendationContext || playbackOrder == null || tracks.isEmpty
+        ? null
+        : List<Track>.unmodifiable(tracks);
+    // A successful Play All starts the collection in order if the user was
+    // looping a single track. A canceled/failed read or ordinary queue load
+    // must leave the user's repeat and shuffle choices alone.
+    if (playbackOrder != null && tracks.isNotEmpty) {
+      await setRandomUpcoming(false);
+      if (transportEpoch != _transportIntentEpoch || !current()) {
+        return;
+      }
+      _order = playbackOrder;
+      _unshuffledUpcomingIds = const [];
+    } else if (resetSingleRepeat &&
+        tracks.isNotEmpty &&
+        _order.repeat == PlaybackRepeat.one) {
+      _order = const PlaybackOrder(repeat: PlaybackRepeat.all);
+      _unshuffledUpcomingIds = const [];
+    }
+    if (_order.shuffle && !_canWarmInRoom(TrackSource.kugou)) {
       // A newly selected album keeps the tapped recording active and shuffles
       // only its new pending recordings, without losing their original order.
-      _unshuffledUpcomingIds = _upcomingMediaItems
-          .map((item) => item.id)
-          .toList();
-      _upcomingMediaItems = [..._upcomingMediaItems]..shuffle(_random);
-      _publishUpcomingQueue();
+      _shuffleInstalledUpcoming();
     }
     await _applyPlaybackOrder();
-    if (!_togetherCurrent(togetherGuard, togetherRevision)) return;
-    if (autoplay && tracks.isNotEmpty) _startPlayer();
+    if (transportEpoch != _transportIntentEpoch || !current()) {
+      return;
+    }
+    if (autoplay && tracks.isNotEmpty) await _startPlayer();
+  }
+
+  void _shuffleInstalledUpcoming() {
+    _unshuffledUpcomingIds = _upcomingMediaItems
+        .map((item) => item.id)
+        .toList();
+    _upcomingMediaItems = [..._upcomingMediaItems]..shuffle(_random);
+    _publishUpcomingQueue();
+  }
+
+  /// Retire the old URL before resolving the same recording under a new room
+  /// policy. Retain the queue and let any newer transport command take over.
+  Future<void> reloadSynchronizedSource({
+    required bool Function() current,
+  }) async {
+    final trackId = mediaItem.value?.id;
+    final selected = _tracks.indexWhere((track) => track.id == trackId);
+    if (selected < 0 || !current()) return;
+    final tracks = List<Track>.of(_tracks);
+    final resumeAt = currentPosition;
+    final wasPlaying = playbackState.value.playing;
+    _markUserCommand('reloadRoomSource', together: true);
+    final revision = transportRevision;
+    final intent = _transportIntentEpoch;
+    bool ownsPlayback() => current() && revision == transportRevision;
+
+    // Clear the decoder's logical owner before the async pause so a concurrent
+    // Play cannot restart the previous source under the new room policy. Keep
+    // the checkpoint if a song has no shared source and can only play after exit.
+    _loadedTrack = null;
+    _deferredRestore = (id: tracks[selected].id, position: resumeAt);
+    _deferredPositions.add(resumeAt);
+    await _player.pause();
+    if (!ownsPlayback()) return;
+    final applied = await _loadQueue(
+      tracks,
+      initialIndex: selected,
+      initialPosition: resumeAt,
+      requiredUserCommandEpoch: revision,
+      requiredTransportIntentEpoch: intent,
+      ownerCurrent: current,
+    );
+    if (applied && ownsPlayback() && wasPlaying) await _startPlayer();
+  }
+
+  /// Update the shared upcoming list while keeping the bound audio source and
+  /// position. Artwork preparation can finish late, so both room identity and
+  /// the user's transport revision are rechecked before publishing metadata.
+  Future<void> updateSynchronizedQueue(
+    List<Track> tracks, {
+    required bool Function() current,
+  }) async {
+    if (tracks.isEmpty || !current()) return;
+    final revision = transportRevision;
+    final currentId = mediaItem.value?.id;
+    if (tracks.first.id != currentId) return;
+    await _ready;
+    // Keep the active recording's resolved URL, quality and audioOrigin. Queue
+    // metadata must not relabel audio already being reported as listened to.
+    final effective = [
+      trackForId(currentId ?? '') ?? tracks.first,
+      ...tracks.skip(1),
+    ];
+    final items = await Future.wait(effective.map(_mediaItemFor));
+    if (!current() ||
+        revision != transportRevision ||
+        mediaItem.value?.id != currentId) {
+      return;
+    }
+    _tracks = effective;
+    _replacePlaybackContext(effective);
+    _upcomingMediaItems = items.skip(1).toList(growable: false);
+    _explicitNextId = null;
+    _recommendedUpcomingIds.clear();
+    queue.add(items);
+    _publishUpcomingQueue();
+    _broadcastState(_player.playbackEvent);
   }
 
   /// Restores a persisted queue only if no newer user command has arrived.
   Future<void> restoreSession({
     required List<Track> tracks,
+    List<Track> history = const [],
+    List<Track> previousQueue = const [],
+    List<Track> playlistCycle = const [],
     required int currentIndex,
     required Duration position,
     required PlaybackMode mode,
     PlaybackOrder? order,
     bool deferSource = false,
+    bool prepareDeferredSource = true,
   }) async {
-    _explicitPlaybackContext = true;
     final restoreEpoch = _userCommandEpoch;
-    if (tracks.isNotEmpty) {
-      _replacePlaybackContext(tracks);
-    }
     await _ready;
     if (tracks.isEmpty || restoreEpoch != _userCommandEpoch) return;
+    _resetSessionTransport();
+    _explicitPlaybackContext = true;
+    _replacePlaybackContext(tracks);
     final applied = await _loadQueue(
       tracks,
       initialIndex: currentIndex,
@@ -2996,8 +3977,40 @@ class MestingAudioHandler extends BaseAudioHandler
       requiredUserCommandEpoch: restoreEpoch,
     );
     if (applied) {
+      _playlistCycle = playlistCycle.isEmpty
+          ? null
+          : List<Track>.unmodifiable(playlistCycle);
+      _awaitingRestoredPlayback = deferSource;
+      final current = trackForId(mediaItem.value?.id ?? '');
+      _playbackHistory
+        ..clear()
+        ..addAll(history.where(_acceptsQueueTrack));
+      if (current != null) {
+        _recordPlaybackHistory(current);
+        // The snapshot's visible queue starts at the current item. Restore the
+        // Previous cursor separately, including in legacy snapshots with history.
+        final ids = tracks.map((track) => track.id).toSet();
+        final previous =
+            (previousQueue.isEmpty ? history.reversed : previousQueue)
+                .where(
+                  (track) => _acceptsQueueTrack(track) && ids.add(track.id),
+                )
+                .take(PlaybackSourceCache.recentLimit)
+                .toList(growable: false);
+        if (previous.isNotEmpty) {
+          _replacePlaybackContext([...previous.reversed, ...tracks]);
+        }
+      }
       _order = order ?? PlaybackOrder.fromLegacy(mode);
       await _applyPlaybackOrder();
+      if (deferSource &&
+          prepareDeferredSource &&
+          _playbackPreferences.prepareNext &&
+          current != null &&
+          _deferredRestore?.id == current.id &&
+          restoreEpoch == _userCommandEpoch) {
+        unawaited(_warmRestoredQueue(current, _deferredRestore!.position));
+      }
       _trace('restore-applied id=${mediaItem.value?.id}');
     } else {
       _trace('restore-skipped-after-user-command');
@@ -3009,13 +4022,9 @@ class MestingAudioHandler extends BaseAudioHandler
     _markUserCommand('clearSession');
     _sourceCache.clear(_cancelTrackResolution);
     _prefixCache.retire();
-    _reservedRandomUpcoming.clear();
-    _pendingAdvanceRequest = null;
+    _windowsPrefix.clear();
+    _resetSessionTransport();
     _replacePlaybackContext(const <Track>[]);
-    _playbackHistory.clear();
-    _recommendedUpcomingIds.clear();
-    _autoplaySessionTrackKeys.clear();
-    invalidateRadioRecommendations();
     await _ready;
     await _pauseFadeController.cancel();
     await _cancelTransition();
@@ -3023,6 +4032,22 @@ class MestingAudioHandler extends BaseAudioHandler
     await _loadQueue(const <Track>[]);
     await setPlaybackMode(PlaybackMode.sequential);
     _trace('session-cleared');
+  }
+
+  /// Retire ephemeral state before the destination queue becomes visible.
+  void _resetSessionTransport() {
+    _playlistCycle = null;
+    _orderedRecommendationContext = false;
+    _interruptAdvance();
+    _explicitNextId = null;
+    _reservedRandomUpcoming.clear();
+    _unshuffledUpcomingIds = const [];
+    _playbackHistory.clear();
+    _historyNavigation = false;
+    _awaitingRestoredPlayback = false;
+    _recommendedUpcomingIds.clear();
+    _autoplaySessionTrackKeys.clear();
+    invalidateRadioRecommendations();
   }
 
   Track? trackForId(String id) {
@@ -3100,6 +4125,12 @@ class MestingAudioHandler extends BaseAudioHandler
     await _applyPlaybackOrder();
   }
 
+  /// Reapply the decoder policy when joining an existing room or leaving it.
+  Future<void> syncKugouRoomPlaybackOrder() async {
+    await _ready;
+    await _applyPlaybackOrder();
+  }
+
   /// Logical Up Next owns ordering. ExoPlayer shuffle stays disabled so manual
   /// queue edits, consumed tracks and persisted snapshots share one authority.
   Future<void> _applyPlaybackOrder() async {
@@ -3107,6 +4138,7 @@ class MestingAudioHandler extends BaseAudioHandler
     await _player.setShuffleModeEnabled(false);
     await _player.setLoopMode(
       _order.repeat == PlaybackRepeat.one &&
+              !_canWarmInRoom(TrackSource.kugou) &&
               sleepTimer.mode != MusicSleepMode.endOfTrack
           ? LoopMode.one
           : LoopMode.off,
@@ -3141,6 +4173,7 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   void _markUserCommand(String command, {bool together = false}) {
+    _resumeTiming = null;
     final selecting = const {
       'skipNext',
       'skipPrevious',
@@ -3148,6 +4181,9 @@ class MestingAudioHandler extends BaseAudioHandler
       'replaceQueue',
       'skipToQueueItem',
     }.contains(command);
+    if (selecting || command == 'stop' || command == 'clearSession') {
+      _windowsQualityBuffers.clear();
+    }
     if (selecting) {
       // The actual target is decided after this command. Keep a speculative
       // lookup until that target is known so a matching tap can join it.
@@ -3169,7 +4205,26 @@ class MestingAudioHandler extends BaseAudioHandler
     // Immediate invalidation prevents a late envelope from reversing a tap.
     _transition.invalidate();
     unawaited(_cancelTransition().catchError((Object _) {}));
-    if (command != 'skipNext' &&
+    // A paused decoder for exactly this saved track and checkpoint can
+    // transfer to Play. Other commands continue to retire it normally.
+    final keepRestored =
+        command == 'play' &&
+        !together &&
+        _transition.ready?.resumePosition != null &&
+        _transition.ready?.resumePosition == _deferredPosition;
+    final keepRoomPreparation =
+        _roomWarmupActive &&
+        const {
+          'play',
+          'pause',
+          'seek',
+          'replaceQueue',
+          'skipToQueueItem',
+          'skipPrevious',
+        }.contains(command);
+    if (!keepRestored &&
+        !keepRoomPreparation &&
+        command != 'skipNext' &&
         command != 'playSingleTrack' &&
         command != 'appendUpcoming') {
       _invalidatePreparation();

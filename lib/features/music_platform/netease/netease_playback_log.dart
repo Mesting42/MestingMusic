@@ -38,3 +38,43 @@ Map<String, Object?> neteasePlaybackLog({
     },
   };
 }
+
+/// Desktop NCBL events follow the Enhanced PLV/PLD format. Keep measured
+/// fields from the journal and omit navigation, quality and effect metadata
+/// that the resolver did not establish for this play.
+Map<String, Object?> neteaseDesktopPlaybackLog({
+  required String id,
+  required bool started,
+  required int mediaSeconds,
+  required int realSeconds,
+  required int durationSeconds,
+  required DateTime startedAt,
+  required String sourceId,
+  required bool downloaded,
+  required String endReason,
+}) {
+  if (!RegExp(r'^[1-9]\d*$').hasMatch(id) ||
+      mediaSeconds < 0 ||
+      realSeconds < 0 ||
+      durationSeconds < 0) {
+    throw ArgumentError('Invalid measured desktop playback event');
+  }
+  return {
+    'action': started ? '_plv' : '_pld',
+    'json': {
+      'id': id,
+      'type': 'song',
+      'source': 'list',
+      'sourceId': sourceId == '0' || sourceId.isEmpty ? id : sourceId,
+      'sourcetype': 'track',
+      'download': downloaded ? 1 : 0,
+      'startlogtime': startedAt.millisecondsSinceEpoch ~/ 1000,
+      if (durationSeconds > 0) 'resource_time': durationSeconds,
+      if (!started) ...{
+        'time': mediaSeconds,
+        'realtime': realSeconds,
+        'end': endReason,
+      },
+    },
+  };
+}

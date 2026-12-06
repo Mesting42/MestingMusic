@@ -51,6 +51,9 @@ public class MainMethodCallHandler implements MethodCallHandler {
     @Override
     public void onMethodCall(MethodCall call, @NonNull Result result) {
         switch (call.method) {
+        case "mestingKugouPlusAvailable":
+            result.success(KugouPlusResources.supportsRuntime());
+            break;
         case "mestCancelAudioPrefix":
             cancelPrefix();
             result.success(null);

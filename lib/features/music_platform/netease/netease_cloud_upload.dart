@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../data/music_platform_api.dart';
 import '../platform_backend_providers.dart';
 import 'netease_api.dart';
+import 'netease_cloud_file_picker.dart';
 import '../../themes/music_typography.dart';
 
 /// Streaming native upload. Music cookies only reach NeteaseApi; the NOS
@@ -27,7 +27,9 @@ class NeteaseCloudUploader {
     final name = '${file['name']}';
     final digest = '${file['md5']}';
     final length = await path.length();
-    if (length == 0 || length > 512 * 1024 * 1024 || length != file['length']) {
+    if (length == 0 ||
+        length > neteaseCloudFileLimit ||
+        length != file['length']) {
       throw const MusicPlatformException('上传文件已变化，请重新选择');
     }
     Future<Map<String, dynamic>> request(
@@ -127,21 +129,18 @@ class NeteaseCloudUploader {
   }
 }
 
-Future<void> chooseAndUploadNeteaseCloud(
+Future<bool> chooseAndUploadNeteaseCloud(
   BuildContext context,
   WidgetRef ref, {
   required bool Function() isCurrent,
 }) async {
   final music = ref.read(neteaseMusicRepositoryProvider);
   final credential = music.credential;
-  if (credential == null || !isCurrent()) return;
-  final file = await const MethodChannel(
-    'com.mesting.music/netease_cloud_file',
-  ).invokeMapMethod<Object?, Object?>('pick');
-  if (file == null) return;
-  final temporary = File('${file['path']}');
+  if (credential == null || !isCurrent()) return false;
+  final file = await pickNeteaseCloudFile();
+  if (file == null) return false;
   try {
-    if (!context.mounted || !isCurrent()) return;
+    if (!context.mounted || !isCurrent()) return false;
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (c) => CupertinoAlertDialog(
@@ -159,9 +158,10 @@ Future<void> chooseAndUploadNeteaseCloud(
         ],
       ),
     );
-    if (confirmed != true || !isCurrent()) return;
+    if (confirmed != true || !isCurrent()) return false;
     await NeteaseCloudUploader(music.api, credential).upload(file);
+    return true;
   } finally {
-    if (await temporary.exists()) await temporary.delete();
+    await discardNeteaseCloudFile(file);
   }
 }

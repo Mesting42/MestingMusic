@@ -11,6 +11,28 @@ class PlatformCredits {
     if (_registered) return;
     _registered = true;
     LicenseRegistry.addLicense(() async* {
+      const stageAssets = 'assets/lyric_stage';
+      yield LicenseEntryWithLineBreaks(
+        ['Mineradio-paused · XxHuberrr and contributors'],
+        '${await rootBundle.loadString('$stageAssets/NOTICE.txt')}\n\n'
+        '${await rootBundle.loadString('$stageAssets/GPL-3.0-Mineradio.txt')}',
+      );
+      for (final (name, file) in [
+        ('Inter', 'inter'),
+        ('Noto Sans SC', 'notosanssc'),
+        ('Libre Baskerville', 'librebaskerville'),
+        ('Noto Serif SC', 'NotoSerifSC'),
+        ('LXGW WenKai Lite', 'LXGWWenKaiLite'),
+        ('UnifrakturCook', 'unifrakturcook'),
+        ('Bodoni Moda', 'bodonimoda'),
+        ('Nunito', 'nunito'),
+        ('JetBrains Mono', 'jetbrainsmono'),
+        ('Barlow Semi Condensed', 'barlowsemicondensed'),
+      ]) {
+        yield LicenseEntryWithLineBreaks([
+          name,
+        ], await rootBundle.loadString('$stageAssets/OFL-$file.txt'));
+      }
       final license = await rootBundle.loadString(
         'third_party/md3music/LICENSE',
       );
@@ -30,6 +52,12 @@ class PlatformCredits {
       yield LicenseEntryWithLineBreaks([
         'Liquid Glass Widgets Apple Music example · Sebastian Degenaar',
       ], '$glassNotice\n\n$glassLicense');
+      const backdropAssets = 'third_party/android_liquid_glass';
+      yield LicenseEntryWithLineBreaks(
+        ['AndroidLiquidGlass (Backdrop) · Kyant'],
+        '${await rootBundle.loadString('$backdropAssets/NOTICE.md')}\n\n'
+        '${await rootBundle.loadString('$backdropAssets/LICENSE')}',
+      );
       final audioGlyphLicense = await rootBundle.loadString(
         'third_party/audio_glyphs/LICENSE',
       );

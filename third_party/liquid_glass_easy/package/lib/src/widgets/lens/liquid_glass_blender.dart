@@ -359,7 +359,7 @@ class _LiquidGlassBlenderState extends State<LiquidGlassBlender>
     final bool canBlend = (useImpeller || lensScope != null) && !lite;
     if (!canBlend && !lite) _warnSoloOnce();
 
-    _ensureShader(useImpeller);
+    if (canBlend) _ensureShader(useImpeller);
 
     // Adaptivity precedence: the group style's own config, else the
     // enclosing area's — and `LiquidGlassAdaptivity.none` opts out of
@@ -534,6 +534,9 @@ class LiquidGlassBlenderScope extends InheritedWidget {
       blur: style.blur,
       color: style.color,
       shadow: style.shadow,
+      // A motion budget belongs to the whole surface. If the group has
+      // chosen Lite, falling back to individual lenses must honor it too.
+      liteGlass: style.liteGlass || memberStyle.liteGlass,
     );
   }
 
@@ -876,6 +879,17 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
 
   _LiquidGlassBlenderRegistry _registry;
   ui.FragmentShader _shader;
+  double? _gaussianSigma;
+  ui.ImageFilter? _gaussian;
+
+  ui.ImageFilter _gaussianFor(double sigma) {
+    if (_gaussianSigma != sigma) {
+      // Bounds change throughout the spring, but the Gaussian is immutable.
+      _gaussian = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+      _gaussianSigma = sigma;
+    }
+    return _gaussian!;
+  }
   LiquidGlassStyle _style;
   double? _smoothness;
 
@@ -1114,6 +1128,12 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
     // origin (see fragOrigin in metaball_glass.frag). Sampling is against that
     // input size too, so the window always matches the texture 1:1.
     final Rect glassRect = _glassClipRect(members, this, Offset.zero & size);
+    if (glassRect.isEmpty) {
+      // Keep the transform probe to detect when the glass returns onscreen.
+      _shaderLayer.layer = null;
+      _clipLayer.layer = null;
+      return;
+    }
     final Rect glassRectInScreen =
         MatrixUtils.transformRect(getTransformTo(null), glassRect);
     final List<MetaballLensUniform> lenses = _lensesIn(members, null);
@@ -1142,10 +1162,7 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
             // so do NOT scale by dpr — that over-blurred by dpr (≈3×) and also
             // left the snapshot inflation out of sync with the `m = 3·sigma`
             // sampling margin, which is itself logical (the packer applies dpr).
-            inner: ui.ImageFilter.blur(
-              sigmaX: sigma,
-              sigmaY: sigma,
-            ),
+            inner: _gaussianFor(sigma),
           )
         : shaderFilter;
 
@@ -1222,6 +1239,9 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
 
     final Offset surfaceInView =
         MatrixUtils.transformPoint(getTransformTo(viewBox), Offset.zero);
+    final Rect drawRect =
+        _glassClipRect(members, viewBox, surfaceInView & size);
+    if (drawRect.isEmpty) return;
     _packShared(
       resolution: viewBox.size,
       lenses: _lensesIn(members, viewBox),
@@ -1235,9 +1255,6 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
     // Draw only the glass region (in viewBox space) rather than the whole
     // surface — fewer shaded fragments, same result (shapeMask still carves
     // the silhouette).
-    final Rect drawRect =
-        _glassClipRect(members, viewBox, surfaceInView & size);
-
     final ui.Canvas canvas = context.canvas;
     canvas
       ..save()
@@ -1334,8 +1351,9 @@ class _RenderLiquidGlassBlenderSurface extends RenderBox {
         .inflate(margin)
         .intersect(fullRect)
         .intersect(_screenRectIn(target));
-    // Degenerate (e.g. lenses fully off-surface): fall back to the full rect.
-    return (clip.isEmpty || !clip.isFinite) ? fullRect : clip;
+    // Invalid coordinates need the conservative bounds. A valid empty
+    // intersection has no samples to render, even with the rim margin.
+    return clip.isFinite ? clip : fullRect;
   }
 
   /// The screen's bounds in [target]'s coordinate space.

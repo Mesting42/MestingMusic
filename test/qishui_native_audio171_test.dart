@@ -119,6 +119,45 @@ void main() {
     );
   }
 
+  test('same-origin CDN redirect downloads without account headers', () async {
+    final requested = <String>[];
+    final cache = QishuiOfficialAudioCache(
+      MockClient((request) async {
+        requested.add(request.url.path);
+        expect(request.followRedirects, isFalse);
+        expect(request.headers.containsKey('authorization'), isFalse);
+        expect(request.headers.containsKey('cookie'), isFalse);
+        return request.url.path == '/entry'
+            ? http.Response('', 302, headers: {'location': '/track'})
+            : http.Response.bytes([1, 2, 3], 200);
+      }),
+      channel: channel,
+      temporaryDirectory: () async => directory,
+    );
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final args = call.arguments as Map;
+      if (call.method == 'prepare') {
+        await File(args['source'] as String).copy(args['output'] as String);
+        return {'path': args['output']};
+      }
+      return {'format': 'm4a', 'durationUs': 200000000};
+    });
+    final output = await cache.resolve(
+      const QishuiMedia(
+        'https://audio.example.test/entry',
+        Duration(seconds: 200),
+        128000,
+        false,
+      ),
+      ownerKey: 'synthetic-owner',
+      trackId: 'synthetic-track',
+      abort: Completer<void>().future,
+      current: () => true,
+    );
+    expect(requested, ['/entry', '/track']);
+    expect(await File(output).readAsBytes(), [1, 2, 3]);
+  });
+
   test('untrusted details and exception text become closed unknown fields', () {
     final result = QishuiNativeAudioFailure.from(
       PlatformException(

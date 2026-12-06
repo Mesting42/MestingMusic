@@ -18,6 +18,8 @@ import 'fallback/netease_kugou_account_source.dart';
 import 'netease_music_repository.dart';
 import 'netease_preview.dart';
 import 'netease_playback_options.dart';
+import '../guest_catalogue.dart';
+import 'together/netease_together_rights.dart';
 import 'fallback/netease_fallback_source.dart';
 import 'fallback/netease_public_sources.dart';
 import 'fallback/netease_kuwo_source.dart';
@@ -216,7 +218,8 @@ class AnonymousKugouFallback implements NeteaseFallbackSource {
           PlatformAudioQuality.fromCode(candidate.playbackQuality) ??
           PlatformAudioQuality.high,
     );
-    return result.isPreview ? null : result;
+    if (result.isPreview) throw const NeteaseSourceFailure('preview_rejected');
+    return result;
   }
 }
 
@@ -328,7 +331,11 @@ class NeteaseFallbackResolver {
     this.orderedParallelism = 1,
     this.sourceFactories = const [],
     this.sessionCurrent,
+    this.acceptQuality,
+    this.roomSearch = false,
   });
+  final bool roomSearch;
+  final bool Function(String)? acceptQuality;
   final List<NeteaseFallbackSource> sources;
   final http.Client client;
   final NeteasePlaybackOptions options;
@@ -505,7 +512,8 @@ class NeteaseFallbackResolver {
       bool terminal = false,
       Track? remembered,
     }) async {
-      if (!current() || (!terminal && groupWatch.elapsed >= groupTimeout)) {
+      if (!current() ||
+          (!roomSearch && !terminal && groupWatch.elapsed >= groupTimeout)) {
         return null;
       }
       final watch = Stopwatch()..start();
@@ -514,7 +522,9 @@ class NeteaseFallbackResolver {
       int? candidateCount, matchCount;
       NeteaseAudioProbe? media;
       bool valid() =>
-          alive && current() && (terminal || groupWatch.elapsed < groupTimeout);
+          alive &&
+          current() &&
+          (roomSearch || terminal || groupWatch.elapsed < groupTimeout);
       Future<Track?> work() async {
         final seen = <String>{};
         Stream<Track> matchingCandidates() async* {
@@ -570,7 +580,8 @@ class NeteaseFallbackResolver {
           }
         }
 
-        await for (final candidate in matchingCandidates().take(2)) {
+        final matches = matchingCandidates();
+        await for (final candidate in roomSearch ? matches : matches.take(2)) {
           if (!valid()) return null;
           final wanted =
               requiredQuality ??
@@ -580,143 +591,159 @@ class NeteaseFallbackResolver {
                       options.lossless
                   ? 'flac'
                   : original.playbackQuality);
-          Track? resolved;
-          try {
-            resolved = await source.resolve(
-              candidate.copyWith(
-                // A new provider must establish its own media requirements;
-                // history may still carry a previous provider's header/bitrate.
-                audioHeaders: const {},
-                audioBitrate: 0,
-                playbackQuality: options.lossless
-                    ? wanted
-                    : ({'flac', 'high'}.contains(wanted) ? '320' : wanted),
-              ),
-            );
-          } on NeteaseSourceFailure catch (error) {
-            if (error.httpStatus != null) addressUnavailable = true;
-            outcome = error.reason;
-            // One removed/preview candidate must not suppress another matched
-            // recording. All candidates still share the same time/I/O budget.
-            continue;
-          }
-          if (!valid()) return null;
-          if (resolved == null) {
-            addressUnavailable = true;
-            outcome = 'no_complete_stream';
-            continue;
-          }
-          if (resolved.isPreview) {
-            outcome = 'preview_rejected';
-            continue;
-          }
-          if (source is! AccountKugouFallback &&
-              requiredQuality != null &&
-              resolved.playbackQuality.isNotEmpty &&
-              resolved.playbackQuality != requiredQuality) {
-            outcome = 'requested_quality_unavailable';
-            continue;
-          }
-          var bitrate = resolved.audioBitrate > 0
-              ? resolved.audioBitrate
-              : (int.tryParse(resolved.playbackQuality) ?? 0) * 1000;
-          media = await inspectNeteaseAudio(
-            clients[source] ?? client,
-            resolved.audioAsset,
-            headers: resolved.audioHeaders,
-            requireLossless: {
-              'flac',
-              'high',
-            }.contains(resolved.playbackQuality),
-            minimumBytes: original.duration.inSeconds > 60 && bitrate > 0
-                ? (original.duration.inSeconds * bitrate / 8 * .4).round()
-                : 0,
-            expectedDuration: original.duration,
-            prefixBytes: source is LxNeteaseSource ? 64 * 1024 : 1024,
-          );
-          if (!media!.playable) {
-            outcome = media!.reason;
-            continue;
-          }
-          if (source is LxNeteaseSource) {
-            final measuredDuration =
-                media!.duration ??
-                (media!.bitrate > 0 && media!.totalBytes != null
-                    ? Duration(
-                        milliseconds:
-                            (media!.totalBytes! * 8000 / media!.bitrate)
-                                .round(),
-                      )
-                    : null);
-            if (measuredDuration == null ||
-                original.duration <= Duration.zero) {
-              outcome = 'media_duration_unknown';
+          for (final requestQuality in {
+            options.lossless
+                ? wanted
+                : ({'flac', 'high'}.contains(wanted) ? '320' : wanted),
+            if (roomSearch && requiredQuality == null) '128',
+          }) {
+            Track? resolved;
+            try {
+              resolved = await source.resolve(
+                candidate.copyWith(
+                  // A new provider must establish its own media requirements;
+                  // history may still carry a previous provider's header/bitrate.
+                  audioHeaders: const {},
+                  audioBitrate: 0,
+                  playbackQuality: requestQuality,
+                ),
+              );
+            } on NeteaseSourceFailure catch (error) {
+              if (error.httpStatus != null ||
+                  (roomSearch && !_definitiveRoomMiss(error.reason))) {
+                addressUnavailable = true;
+              }
+              outcome = error.reason;
+              // One removed/preview candidate must not suppress another matched
+              // recording. All candidates still share the same time/I/O budget.
               continue;
             }
-            final tolerance = Duration(
-              milliseconds: (original.duration.inMilliseconds * .015)
-                  .round()
-                  .clamp(3000, 5000),
-            );
-            if ((measuredDuration - original.duration).abs() > tolerance) {
-              outcome = 'recording_duration_mismatch';
+            if (!valid()) return null;
+            if (resolved == null) {
+              addressUnavailable = true;
+              outcome = 'no_complete_stream';
               continue;
             }
+            if (resolved.isPreview) {
+              outcome = 'preview_rejected';
+              continue;
+            }
+            if (source is! AccountKugouFallback &&
+                requiredQuality != null &&
+                resolved.playbackQuality.isNotEmpty &&
+                resolved.playbackQuality != requiredQuality) {
+              outcome = 'requested_quality_unavailable';
+              continue;
+            }
+            var bitrate = resolved.audioBitrate > 0
+                ? resolved.audioBitrate
+                : (int.tryParse(resolved.playbackQuality) ?? 0) * 1000;
+            final address = roomSearch
+                ? _roomAudioAddress(resolved.audioAsset)
+                : resolved.audioAsset;
+            media = await inspectNeteaseAudio(
+              clients[source] ?? client,
+              address,
+              headers: resolved.audioHeaders,
+              requireLossless: {
+                'flac',
+                'high',
+              }.contains(resolved.playbackQuality),
+              minimumBytes: original.duration.inSeconds > 60 && bitrate > 0
+                  ? (original.duration.inSeconds * bitrate / 8 * .4).round()
+                  : 0,
+              expectedDuration: original.duration,
+              prefixBytes: source is LxNeteaseSource ? 64 * 1024 : 1024,
+            );
+            if (!media!.playable) {
+              outcome = media!.reason;
+              if (roomSearch && !_definitiveRoomMiss(outcome)) {
+                addressUnavailable = true;
+              }
+              continue;
+            }
+            if (source is LxNeteaseSource) {
+              final measuredDuration =
+                  media!.duration ??
+                  (media!.bitrate > 0 && media!.totalBytes != null
+                      ? Duration(
+                          milliseconds:
+                              (media!.totalBytes! * 8000 / media!.bitrate)
+                                  .round(),
+                        )
+                      : null);
+              if (measuredDuration == null ||
+                  original.duration <= Duration.zero) {
+                outcome = 'media_duration_unknown';
+                if (roomSearch) addressUnavailable = true;
+                continue;
+              }
+              final tolerance = Duration(
+                milliseconds: (original.duration.inMilliseconds * .015)
+                    .round()
+                    .clamp(3000, 5000),
+              );
+              if ((measuredDuration - original.duration).abs() > tolerance) {
+                outcome = 'recording_duration_mismatch';
+                continue;
+              }
+            }
+            if (source is AccountKugouFallback || source is LxNeteaseSource) {
+              // Account adapters may echo the requested tier. Measured MP3
+              // frames and FLAC STREAMINFO, rather than that label, own the badge.
+              bitrate = media!.bitrate > 0
+                  ? media!.bitrate
+                  : resolved.audioBitrate;
+            } else if (bitrate == 0) {
+              bitrate = media!.bitrate;
+            }
+            final delivered =
+                (source is AccountKugouFallback || source is LxNeteaseSource) &&
+                    media!.format == 'flac'
+                ? (media!.hiRes ? 'high' : 'flac')
+                : source is AccountKugouFallback || source is LxNeteaseSource
+                ? (media!.bitrate > 0
+                      ? (media!.bitrate > 220000 ? '320' : '128')
+                      : '')
+                : resolved.playbackQuality.isNotEmpty
+                ? resolved.playbackQuality
+                : media!.format == 'mp3' && bitrate > 0 && bitrate <= 400000
+                ? (bitrate > 220000 ? '320' : '128')
+                : '';
+            if ((requiredQuality != null && delivered != requiredQuality) ||
+                acceptQuality?.call(delivered) == false) {
+              outcome = 'requested_quality_unavailable';
+              continue;
+            }
+            if (options.minimumBitrate > 0 &&
+                !{'flac', 'high'}.contains(delivered) &&
+                bitrate < options.minimumBitrate) {
+              outcome = bitrate == 0
+                  ? 'bitrate_unknown'
+                  : 'below_minimum_bitrate';
+              continue;
+            }
+            if (media!.totalBytes != null &&
+                original.duration.inSeconds > 90 &&
+                bitrate > 0 &&
+                !{'flac', 'high'}.contains(delivered) &&
+                media!.totalBytes! <
+                    original.duration.inSeconds * bitrate / 8 * .4) {
+              outcome = 'media_too_short';
+              continue;
+            }
+            if (!valid()) return null;
+            checkedRecordings[source.label] = candidate;
+            return original.copyWith(
+              audioAsset: address,
+              audioOrigin: AudioOrigin(source.label, candidate.id),
+              audioHeaders: publicAudioHeaders(resolved.audioHeaders),
+              audioBitrate: bitrate,
+              isPreview: false,
+              playbackQuality: delivered,
+              availabilityMessage: '备用音源 · ${source.label}',
+            );
           }
-          if (source is AccountKugouFallback || source is LxNeteaseSource) {
-            // Account adapters may echo the requested tier. Measured MP3
-            // frames and FLAC STREAMINFO, rather than that label, own the badge.
-            bitrate = media!.bitrate > 0
-                ? media!.bitrate
-                : resolved.audioBitrate;
-          } else if (bitrate == 0) {
-            bitrate = media!.bitrate;
-          }
-          final delivered =
-              (source is AccountKugouFallback || source is LxNeteaseSource) &&
-                  media!.format == 'flac'
-              ? (media!.hiRes ? 'high' : 'flac')
-              : source is AccountKugouFallback || source is LxNeteaseSource
-              ? (media!.bitrate > 0
-                    ? (media!.bitrate > 220000 ? '320' : '128')
-                    : '')
-              : resolved.playbackQuality.isNotEmpty
-              ? resolved.playbackQuality
-              : media!.format == 'mp3' && bitrate > 0 && bitrate <= 400000
-              ? (bitrate > 220000 ? '320' : '128')
-              : '';
-          if (requiredQuality != null && delivered != requiredQuality) {
-            outcome = 'requested_quality_unavailable';
-            continue;
-          }
-          if (options.minimumBitrate > 0 &&
-              !{'flac', 'high'}.contains(delivered) &&
-              bitrate < options.minimumBitrate) {
-            outcome = bitrate == 0
-                ? 'bitrate_unknown'
-                : 'below_minimum_bitrate';
-            continue;
-          }
-          if (media!.totalBytes != null &&
-              original.duration.inSeconds > 90 &&
-              bitrate > 0 &&
-              !{'flac', 'high'}.contains(delivered) &&
-              media!.totalBytes! <
-                  original.duration.inSeconds * bitrate / 8 * .4) {
-            outcome = 'media_too_short';
-            continue;
-          }
-          if (!valid()) return null;
-          checkedRecordings[source.label] = candidate;
-          return original.copyWith(
-            audioAsset: resolved.audioAsset,
-            audioOrigin: AudioOrigin(source.label, candidate.id),
-            audioHeaders: publicAudioHeaders(resolved.audioHeaders),
-            audioBitrate: bitrate,
-            isPreview: false,
-            playbackQuality: delivered,
-            availabilityMessage: '备用音源 · ${source.label}',
-          );
         }
         return null;
       }
@@ -737,7 +764,10 @@ class NeteaseFallbackResolver {
         }
         return result;
       } catch (error) {
-        if (error is TimeoutException ||
+        if ((roomSearch &&
+                (error is! NeteaseSourceFailure ||
+                    !_definitiveRoomMiss(error.reason))) ||
+            error is TimeoutException ||
             error is http.ClientException ||
             error is MusicPlatformException ||
             error is NeteaseSourceFailure && error.httpStatus != null) {
@@ -783,7 +813,36 @@ class NeteaseFallbackResolver {
         .where((s) => s is! BugpkNeteaseFallback && s is! AccountKugouFallback)
         .toList();
     Track? result = accountResult;
-    if (result == null && options.strategy == NeteaseSourceStrategy.ordered) {
+    if (result == null && roomSearch) {
+      // The explicit source has already had first refusal. Let the automatic
+      // repair use the first complete stream without waiting for slower peers.
+      final ready = Completer<Track?>();
+      var next = 0;
+      var remaining = 2;
+      Future<void> find() async {
+        try {
+          while (current() && !ready.isCompleted && next < newer.length) {
+            final source = newer[next++];
+            final recording = await attempt(
+              source,
+              remembered: rememberedFor(source),
+            );
+            if (recording != null && !ready.isCompleted) {
+              ready.complete(recording);
+            }
+          }
+        } finally {
+          // Report an empty search only after both workers have finished and
+          // neither already produced a playable recording.
+          if (--remaining == 0 && !ready.isCompleted) ready.complete(null);
+        }
+      }
+
+      unawaited(find());
+      unawaited(find());
+      result = await ready.future;
+    } else if (result == null &&
+        options.strategy == NeteaseSourceStrategy.ordered) {
       for (
         var index = 0;
         index < newer.length;
@@ -807,7 +866,7 @@ class NeteaseFallbackResolver {
       Future<void> worker() async {
         while (cursor < newer.length &&
             current() &&
-            groupWatch.elapsed < groupTimeout) {
+            (roomSearch || groupWatch.elapsed < groupTimeout)) {
           final source = newer[cursor++];
           final found = await attempt(
             source,
@@ -864,9 +923,42 @@ class NeteaseFallbackResolver {
   }
 }
 
-final neteaseFallbackResolverProvider = Provider<NeteaseFallbackResolver>((
-  ref,
-) {
+// An address, a decoder error or a transient HTTP failure cannot establish
+// that the recording is absent. Only explicit match/length/tier evidence can.
+bool _definitiveRoomMiss(String reason) => const {
+  'preview_rejected',
+  'media_duration_too_short',
+  'media_too_short',
+  'wrong_song_id',
+  'requested_quality_unavailable',
+}.contains(reason);
+
+String _roomAudioAddress(String address) {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return address;
+  final uri = Uri.tryParse(address);
+  if (uri == null || uri.scheme != 'http' || (uri.hasPort && uri.port != 80)) {
+    return address;
+  }
+  final host = uri.host.toLowerCase();
+  if (const [
+    'kugou.com',
+    'stream.tencentmusic.com',
+  ].any((domain) => host == domain || host.endsWith('.$domain'))) {
+    return address;
+  }
+  // The Android release player rejects other cleartext origins. Probe the
+  // exact TLS address handed to the player, preserving its path and query.
+  return uri.replace(scheme: 'https', port: 443).toString();
+}
+
+final neteaseFallbackResolverProvider = Provider<NeteaseFallbackResolver>(
+  (ref) => _makeFallbackResolver(ref),
+);
+NeteaseFallbackResolver _makeFallbackResolver(
+  Ref ref, {
+  bool room = false,
+  bool limited = false,
+}) {
   final client = SystemMusicIoClient();
   // A session epoch owns its own anonymous caches, even though no credential
   // is sent to these adapters. Account switches dispose all pending I/O.
@@ -878,12 +970,16 @@ final neteaseFallbackResolverProvider = Provider<NeteaseFallbackResolver>((
   final server = ref.watch(musicServerProvider);
   final bugpkGate = BugpkRequestGate();
   final lxPool = productionLxEnginePool;
-  final account = ref.watch(retainedKugouScopeProvider);
+  final account = room && limited
+      ? null
+      : ref.watch(retainedKugouScopeProvider);
   final resolver = NeteaseFallbackResolver(
     const [],
     client,
     sessionCurrent: () =>
-        ref.mounted && identical(ref.read(retainedKugouScopeProvider), account),
+        ref.mounted &&
+        ((room && limited) ||
+            identical(ref.read(retainedKugouScopeProvider), account)),
     sourceFactories: [
       if (account != null)
         NeteaseSourceFactory(
@@ -931,16 +1027,187 @@ final neteaseFallbackResolverProvider = Provider<NeteaseFallbackResolver>((
         (scoped) => BugpkNeteaseFallback(scoped, gate: bugpkGate),
       ),
     ],
-    options: options,
+    options: room ? options.copyWith(minimumBitrate: 0) : options,
     // More adapters need a fair, bounded opportunity. Probe pairs preserve
     // source preference order while keeping only two workers active.
     orderedParallelism: 2,
+    sourceTimeout: room
+        ? const Duration(seconds: 12)
+        : const Duration(seconds: 10),
+    roomSearch: room,
     groupTimeout: const Duration(seconds: 90),
     diagnostics: ref.watch(neteaseFallbackDiagnosticsProvider),
   );
   ref.onDispose(resolver.invalidate);
   return resolver;
-});
+}
+
+/// Separate lifetimes prevent member URLs or a solo source override from
+/// becoming a cached URL used under the room's common permissions.
+final neteaseTogetherPublicFallbackProvider = Provider<NeteaseFallbackResolver>(
+  (ref) => _makeFallbackResolver(ref, room: true, limited: true),
+);
+final _neteaseTogetherMemberFallbackProvider =
+    Provider<NeteaseFallbackResolver>(
+      (ref) => _makeFallbackResolver(ref, room: true),
+    );
+
+void rejectNeteaseRoomAddress(WidgetRef ref, Track track) {
+  ref
+      .read(
+        ref.read(neteaseTogetherLimitedProvider)
+            ? neteaseTogetherPublicFallbackProvider
+            : _neteaseTogetherMemberFallbackProvider,
+      )
+      .rejectCachedUrl(track);
+}
+
+NeteaseTrackSource? _roomSourceOf(Track track) {
+  if (track.audioOrigin?.isNetease == true) return NeteaseTrackSource.official;
+  final adapter = track.audioOrigin?.adapter;
+  if (adapter == null) return null;
+  return NeteaseTrackSource.values
+      .where((source) => source.adapter == adapter)
+      .firstOrNull;
+}
+
+/// Called by playback, warmup and the source picker. The picker probes only
+/// its displayed adapter, so a trial or a rescue from another source cannot
+/// make a row appear selectable.
+Future<Track> resolveNeteaseRoomPlayback(
+  WidgetRef ref,
+  Track track,
+  PlatformAudioQuality quality, {
+  required bool limited,
+  bool strict = false,
+  NeteaseTrackSource preferredSource = NeteaseTrackSource.automatic,
+  NeteaseTrackSource? onlySource,
+  Set<String> excluded = const {},
+  bool allowPreview = true,
+  bool freshAddress = false,
+  required bool Function() current,
+  required Future<void> abort,
+}) async {
+  if (Uri.tryParse(
+        track.lyricsAsset,
+      )?.queryParameters.containsKey('cloudUid') ==
+      true) {
+    throw const MusicPlatformException(
+      '这首云盘歌曲仅供上传账号播放，请换一首歌',
+      code: 'together_private_recording',
+    );
+  }
+  if (strict && limited && !togetherFreeQuality(quality)) {
+    throw const MusicPlatformException('一起听房间当前按非会员音质播放');
+  }
+  final preferred = limited ? togetherCappedQuality(quality) : quality;
+  final guest = ref.read(guestNeteaseRepositoryProvider);
+  final music = limited ? guest : ref.read(neteaseMusicRepositoryProvider);
+  final fallback = ref.read(
+    limited
+        ? neteaseTogetherPublicFallbackProvider
+        : _neteaseTogetherMemberFallbackProvider,
+  );
+  final original = await guest.playbackCatalog(
+    track.copyWith(
+      audioAsset: '',
+      audioAlternatives: const [],
+      audioHeaders: const {},
+      audioBitrate: 0,
+      clearAudioOrigin: true,
+    ),
+    abortTrigger: abort,
+  );
+  bool pending = !current();
+  Track? trial;
+
+  Future<Track?> official() async {
+    if (!current() || excluded.contains(AudioOrigin.netease)) return null;
+    try {
+      final result = await music
+          .resolveRoomOfficial(
+            original,
+            preferred,
+            limited: limited,
+            strict: strict,
+            current: current,
+            abortTrigger: abort,
+          )
+          .timeout(const Duration(seconds: 9));
+      pending |= result.pending;
+      trial = result.preview;
+      final song = result.full;
+      if (song == null || !current()) return null;
+      // This container is checked by the Windows AV3A decoder at open time.
+      if (song.playbackQuality == PlatformAudioQuality.vivid.code) return song;
+      final expected = original.duration;
+      final media = await inspectNeteaseAudio(
+        fallback.client,
+        song.audioAsset,
+        headers: song.audioHeaders,
+        expectedDuration: expected > Duration.zero ? expected : null,
+        minimumBytes: expected.inSeconds > 90 && song.audioBitrate > 0
+            ? (expected.inSeconds * song.audioBitrate / 8 * .4).floor()
+            : 0,
+        prefixBytes: 64 * 1024,
+        abortTrigger: abort,
+      ).timeout(const Duration(seconds: 6));
+      if (media.playable && current()) return song;
+      if (!_definitiveRoomMiss(media.reason)) pending = true;
+    } on Object {
+      pending = true;
+    }
+    return null;
+  }
+
+  final skipped = {...excluded};
+  Future<Track?> alternatives({String? only}) => fallback.resolve(
+    original.copyWith(playbackQuality: preferred.code),
+    current: current,
+    abortTrigger: abort,
+    requiredQuality: strict ? preferred.code : null,
+    onlySource: only,
+    excludedSources: skipped,
+    playbackReuse: true,
+    freshAddress: freshAddress,
+    onMiss: (result) {
+      pending |= result == NeteaseFallbackMiss.addressUnavailable;
+    },
+  );
+
+  Track? ready;
+  final priority = (onlySource ?? preferredSource).adapter;
+  if (priority != null && !skipped.contains(priority)) {
+    ready = await alternatives(only: priority);
+    skipped.add(priority);
+  }
+  if (ready == null &&
+      (onlySource == null || onlySource == NeteaseTrackSource.official)) {
+    ready = await official();
+  }
+  if (ready == null && onlySource == null && current()) {
+    ready = await alternatives();
+  }
+  if (!current()) {
+    throw const MusicPlatformException(
+      '一起听房间或播放请求已变化',
+      code: 'together_playback_cancelled',
+    );
+  }
+  if (ready != null) return ready;
+  if (!pending &&
+      !strict &&
+      onlySource == null &&
+      allowPreview &&
+      excluded.isEmpty &&
+      trial != null) {
+    return trial!.copyWith(availabilityMessage: '网易云官方试听 · 完整音源均不可用');
+  }
+  throw MusicPlatformException(
+    pending ? '还有同曲音源暂时无法确认，请重试或在房间内选择音源' : '未找到同一录音的完整音源，可在房间内重新检测',
+    code: pending ? 'together_check_pending' : 'together_no_complete_recording',
+  );
+}
 
 /// A newer explicit selection cancels the previous playback lookup, including
 /// its HTTP requests. Downloads call the resolver independently and keep their
@@ -979,26 +1246,61 @@ Future<Track> resolveNeteasePlayback(
   Track track,
   PlatformAudioQuality quality, {
   bool requireQuality = false,
+  bool officialPreparation = false,
+  bool speculative = false,
   bool Function()? ownerCurrent,
   Track? refreshSource,
   Set<String> excludedPlaybackAdapters = const {},
+  bool joinedRoom = false,
+  NeteaseTrackSource roomSource = NeteaseTrackSource.automatic,
+  bool allowRoomPreview = true,
 }) async {
   final music = ref.read(neteaseMusicRepositoryProvider);
   final credential = music.credential;
-  final requests = ref.read(neteasePlaybackRequestsProvider);
+  // Room warmup can overlap a foreground retry. Each speculative read owns
+  // its own abort signal and is also scoped by the queue cache's current check.
+  final requests = speculative
+      ? NeteasePlaybackRequests()
+      : ref.read(neteasePlaybackRequestsProvider);
   final request = requests.begin();
+  final limited = ref.read(neteaseTogetherLimitedProvider);
   bool current() =>
       ref.context.mounted &&
       ownerCurrent?.call() != false &&
       requests.current(request.epoch) &&
+      ref.read(neteaseTogetherLimitedProvider) == limited &&
       ref.read(usesNeteaseProvider) &&
       ref.read(neteaseMusicRepositoryProvider).credential == credential;
+  if (limited || joinedRoom) {
+    try {
+      return await resolveNeteaseRoomPlayback(
+        ref,
+        track,
+        quality,
+        limited: limited,
+        strict: requireQuality,
+        preferredSource: roomSource,
+        onlySource: refreshSource == null ? null : _roomSourceOf(refreshSource),
+        excluded: excludedPlaybackAdapters,
+        allowPreview: allowRoomPreview,
+        freshAddress: refreshSource != null,
+        current: current,
+        abort: request.abort,
+      );
+    } finally {
+      requests.finish(request.epoch);
+    }
+  }
   final fallback = ref.read(neteaseFallbackResolverProvider);
   final selected =
       ref.read(neteaseTrackSourcesProvider)[track.id] ??
       NeteaseTrackSource.automatic;
   final auto = selected == NeteaseTrackSource.automatic;
-  final allowFallback = ref.read(neteaseFallbackEnabledProvider);
+  if (officialPreparation && !auto && selected != NeteaseTrackSource.official) {
+    throw const MusicPlatformException('已指定其他音源');
+  }
+  final allowFallback =
+      !officialPreparation && ref.read(neteaseFallbackEnabledProvider);
   final exclusions = {...excludedPlaybackAdapters};
   try {
     Future<Track> resolve() async {
@@ -1126,6 +1428,20 @@ Future<Track> resolveNeteaseTrack({
   Set<String> excludedPlaybackAdapters = const {},
   Future<void>? abortTrigger,
 }) async {
+  final cloud = Uri.tryParse(track.lyricsAsset)?.queryParameters['cloudUid'];
+  if (cloud != null) {
+    // A private upload uses its cloud recording ID and the active owner.
+    // The normal cross-source search can return a different recording.
+    if (!current()) throw const MusicPlatformException('播放请求已取消或账号已变化');
+    final resolved = await music.resolve(
+      track,
+      quality,
+      requireQuality: requireQuality,
+      abortTrigger: abortTrigger,
+    );
+    if (!current()) throw const MusicPlatformException('播放请求已取消或账号已变化');
+    return resolved;
+  }
   // This enrichment belongs to playback only. In particular a persisted 30s
   // preview must not become the matching duration for every alternate source.
   track = await music.playbackCatalog(track, abortTrigger: abortTrigger);

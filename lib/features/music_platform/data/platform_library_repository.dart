@@ -1,3 +1,4 @@
+import '../../../shared/models/playlist_play_count.dart';
 import 'cloud_library_repository.dart';
 import 'dart:async';
 import 'dart:io';
@@ -62,6 +63,26 @@ class PlatformLibraryRepository extends CloudLibraryRepository {
   bool canManage(String id) => _snapshot.any(
     (row) => _id(row) == id && _owned(row) && !_systemPlaylist(row),
   );
+
+  @override
+  int? playlistTrackCount(String id) {
+    final row = _snapshot.where((row) => _id(row) == id).firstOrNull;
+    if (row == null) return null;
+    return int.tryParse(
+      '${row['count'] ?? row['songcount'] ?? row['song_count']}',
+    );
+  }
+
+  @override
+  int? publicPlaylistPlayCount(String id) {
+    final row = _snapshot.where((row) => _id(row) == id).firstOrNull;
+    if (row == null ||
+        '${row['privacy']}' == '10' ||
+        row['is_private'] == true) {
+      return null;
+    }
+    return playlistPlayCount(row);
+  }
 
   @override
   Future<String> commentId(String id) async {
@@ -175,6 +196,17 @@ class PlatformLibraryRepository extends CloudLibraryRepository {
   // longer being selected as the destination of the liked-song heart button.
   bool _systemPlaylist(Map<String, dynamic> row) =>
       _likes(row) || row['name'] == '默认收藏';
+
+  /// The same uniquely identified folder used by the heart button supplies
+  /// the library cover and is excluded from the ordinary playlist groups.
+  UserPlaylist? get likedPlaylist {
+    final candidates = KugouFavoritePlaylist.candidates(
+      _snapshot,
+      identity.userId,
+    );
+    return candidates.length == 1 ? _playlist(candidates.single) : null;
+  }
+
   bool _owned(Map<String, dynamic> row) {
     final creator = '${row['list_create_userid'] ?? ''}';
     if (creator.isNotEmpty) return creator == identity.userId;

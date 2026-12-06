@@ -3,6 +3,7 @@ import 'beta_control_scope.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/platform/windows_desktop.dart';
 import 'beta_glass_controls.dart';
 import 'beta_glass_popover.dart';
 
@@ -179,6 +180,7 @@ class BetaSelectionChip extends StatelessWidget {
     this.labelPadding,
     this.avatarBoxConstraints,
     this.showCheckmark,
+    this.castShadow = true,
     super.key,
   });
   final Widget label;
@@ -189,6 +191,7 @@ class BetaSelectionChip extends StatelessWidget {
   final EdgeInsetsGeometry? padding, labelPadding;
   final BoxConstraints? avatarBoxConstraints;
   final bool? showCheckmark;
+  final bool castShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +215,7 @@ class BetaSelectionChip extends StatelessWidget {
         height: 44,
         horizontalPadding: insets == null ? 14 : insets.horizontal / 2,
         accent: selected,
+        castShadow: castShadow,
         onPressed: onSelected == null ? null : () => onSelected!(!selected),
         child: DefaultTextStyle.merge(
           style: labelStyle,
@@ -245,16 +249,18 @@ class BetaSwitchTile extends StatelessWidget {
     this.title,
     this.subtitle,
     this.contentPadding,
+    this.desktopHoverColor,
     super.key,
   });
   final bool value;
   final ValueChanged<bool>? onChanged;
   final Widget? title, subtitle;
   final EdgeInsetsGeometry? contentPadding;
+  final Color? desktopHoverColor;
 
   @override
   Widget build(BuildContext context) {
-    if (!_appleControls(context)) {
+    if (!isWindowsDesktop && !_appleControls(context)) {
       return SwitchListTile.adaptive(
         value: value,
         onChanged: onChanged,
@@ -266,6 +272,7 @@ class BetaSwitchTile extends StatelessWidget {
     return MergeSemantics(
       child: ListTile(
         contentPadding: contentPadding,
+        hoverColor: isWindowsDesktop ? desktopHoverColor : null,
         title: title,
         subtitle: subtitle,
         enabled: onChanged != null,

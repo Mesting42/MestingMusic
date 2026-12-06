@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../library/library_providers.dart';
 import 'data/platform_explore.dart';
+import 'domain/platform_session.dart';
+import 'guest_platform.dart';
 import 'platform_catalog_providers.dart';
 import 'platform_explore_providers.dart';
 import 'qishui/qishui_browse_providers.dart';
@@ -19,6 +21,22 @@ void prepareRootContent(WidgetRef ref, int index) {
     }
   }
 
+  final guest = ref.read(activeGuestPlatformProvider);
+  if (guest != null && index < 2) {
+    if (guest == MusicPlatform.qishui) {
+      warm(
+        () => ref.read(
+          guestQishuiBrowseProvider(index == 0 ? 'discover' : 'music').future,
+        ),
+      );
+    } else if (index == 0) {
+      warm(
+        () =>
+            ref.read(platformExploreProvider(PlatformExploreKind.rank).future),
+      );
+    }
+    return;
+  }
   if (ref.read(usesQishuiProvider)) {
     switch (index) {
       case 0:

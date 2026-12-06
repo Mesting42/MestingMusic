@@ -1,3 +1,5 @@
+import '../../app/windows/windows_playback_dock_material.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'song_list_bookmark_capsule.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -40,7 +42,9 @@ class SongListTools extends StatefulWidget {
     this.loadMore,
     this.hasMore = false,
     this.bookmarkEnabled = true,
+    this.requireBookmarkMembership = false,
     this.skipDistantTop = false,
+    this.viewportController,
     this.bottom,
     super.key,
   });
@@ -52,7 +56,11 @@ class SongListTools extends StatefulWidget {
   /// Transient Up Next queues have no meaningful resume bookmark. Keep the
   /// surrounding list tools (including back-to-top) without storing a hint.
   final bool bookmarkEnabled;
+  final bool requireBookmarkMembership;
   final bool skipDistantTop;
+
+  /// Use the page's vertical viewport even when its last song row unmounts.
+  final ScrollController? viewportController;
   final double? bottom;
   static _SongListToolsState? _of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_SongListScope>()?.state;
@@ -76,12 +84,22 @@ class _SongListToolsState extends State<SongListTools> {
   int _epoch = 0;
   bool _showTop = false;
 
+  ScrollPosition? get _topPosition => widget.viewportController == null
+      ? _position
+      : widget.viewportController!.positions.singleOrNull;
+
   bool get _shouldShowTop {
-    final position = _position;
+    final position = _topPosition;
     return position != null &&
         position.hasContentDimensions &&
         position.pixels - position.minScrollExtent >
             math.max(400, position.viewportDimension * .65);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.viewportController?.addListener(_positionChanged);
   }
 
   /// Only crossing the visibility threshold changes the floating controls.
@@ -129,6 +147,10 @@ class _SongListToolsState extends State<SongListTools> {
   void didUpdateWidget(covariant SongListTools old) {
     super.didUpdateWidget(old);
     if (widget.listId != old.listId) didChangeDependencies();
+    if (widget.viewportController != old.viewportController) {
+      old.viewportController?.removeListener(_positionChanged);
+      widget.viewportController?.addListener(_positionChanged);
+    }
   }
 
   void _changed() {
@@ -308,7 +330,7 @@ class _SongListToolsState extends State<SongListTools> {
 
   Future<void> _top() async {
     _cancelLocate();
-    final position = _position;
+    final position = _topPosition;
     if (position == null || !position.hasContentDimensions) return;
     await SongListScrollMotion.move(
       position,
@@ -336,6 +358,7 @@ class _SongListToolsState extends State<SongListTools> {
     _epoch++;
     _owner?.memory.removeListener(_changed);
     _position?.removeListener(_positionChanged);
+    widget.viewportController?.removeListener(_positionChanged);
     _highlightTimer?.cancel();
     highlight.dispose();
     super.dispose();
@@ -347,77 +370,103 @@ class _SongListToolsState extends State<SongListTools> {
     final bookmark = widget.bookmarkEnabled
         ? _owner!.memory.read(_owner!.owner, _listId)
         : null;
-    final showHint = bookmark != null && bookmark.updatedAt != _dismissed;
+    final showHint =
+        bookmark != null &&
+        bookmark.updatedAt != _dismissed &&
+        (!widget.requireBookmarkMembership ||
+            _sources.find(bookmark.trackId) != null);
     final currentCover = showHint
         ? _sources.find(bookmark.trackId)?.coverAsset
         : null;
     final showTop = _showTop = _shouldShowTop;
     return _SongListScope(
       state: this,
-      child: NotificationListener<UserScrollNotification>(
-        onNotification: _userScroll,
-        child: KeyboardVisibilityBuilder(
-          builder: (context, keyboard) => LayoutBuilder(
-            builder: (context, constraints) {
-              if (!constraints.hasBoundedHeight) return widget.child;
-              return Stack(
-                fit: StackFit.passthrough,
-                children: [
-                  widget.child,
-                  if (!keyboard && (showHint || showTop))
-                    Positioned(
-                      key: const ValueKey('song-list-tools'),
-                      right: 18,
-                      bottom:
-                          widget.bottom ??
-                          (BetaContentInsets.musicBottomOf(context) + 10).clamp(
-                            12,
-                            math.max(12, constraints.maxHeight - 150),
-                          ),
-                      width: math.min(
-                        210,
-                        math.max(100, constraints.maxWidth - 36),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (showTop)
-                            BetaGlassButton(
-                              key: const ValueKey('song-list-top'),
-                              onPressed: _top,
-                              width: 48,
-                              height: 48,
-                              horizontalPadding: 0,
-                              label: '回到列表顶部',
-                              child: const Icon(
-                                CupertinoIcons.arrow_up,
-                                size: 23,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (event) {
+          if (widget.viewportController != null &&
+              event.depth == 0 &&
+              event.metrics.axis == Axis.vertical) {
+            _positionChanged();
+          }
+          return false;
+        },
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: _userScroll,
+          child: KeyboardVisibilityBuilder(
+            builder: (context, keyboard) => LayoutBuilder(
+              builder: (context, constraints) {
+                if (!constraints.hasBoundedHeight) return widget.child;
+                final bottom =
+                    widget.bottom ??
+                    (BetaContentInsets.musicBottomOf(context) + 10).clamp(
+                      12.0,
+                      math.max(12.0, constraints.maxHeight - 150),
+                    );
+                final width = math.min(
+                  210.0,
+                  math.max(100.0, constraints.maxWidth - 36),
+                );
+                final overlay = !keyboard && (showHint || showTop)
+                    ? Positioned(
+                        key: const ValueKey('song-list-tools'),
+                        right: 18,
+                        bottom: bottom,
+                        width: width,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showTop)
+                              BetaGlassButton(
+                                key: const ValueKey('song-list-top'),
+                                onPressed: _top,
+                                width: 48,
+                                height: 48,
+                                horizontalPadding: 0,
+                                label: '回到列表顶部',
+                                child: const Icon(
+                                  CupertinoIcons.arrow_up,
+                                  size: 23,
+                                ),
                               ),
-                            ),
-                          if (showTop && showHint) const SizedBox(height: 8),
-                          if (showHint)
-                            SongListBookmarkCapsule(
-                              title: bookmark.title,
-                              cover: currentCover?.isNotEmpty == true
-                                  ? currentCover!
-                                  : bookmark.cover,
-                              locating: _locating,
-                              onLocate: () => _locate(bookmark),
-                              onDismiss: () => setState(() {
-                                // Stop after the in-flight request, without erasing
-                                // the bookmark or starting any playback command.
-                                _epoch++;
-                                _locating = false;
-                                _dismissed = bookmark.updatedAt;
-                              }),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              );
-            },
+                            if (showTop && showHint) const SizedBox(height: 8),
+                            if (showHint)
+                              SongListBookmarkCapsule(
+                                title: bookmark.title,
+                                cover: currentCover?.isNotEmpty == true
+                                    ? currentCover!
+                                    : bookmark.cover,
+                                locating: _locating,
+                                onLocate: () => _locate(bookmark),
+                                onDismiss: () => setState(() {
+                                  // Invalidate only the pending locate operation.
+                                  _epoch++;
+                                  _locating = false;
+                                  _dismissed = bookmark.updatedAt;
+                                }),
+                              ),
+                          ],
+                        ),
+                      )
+                    : null;
+                if (isWindowsDesktop) {
+                  // Keep the list mounted when the overlay changes and sample
+                  // only the corner directly underneath the resume capsule.
+                  return WindowsPlaybackDockScene(
+                    background: widget.child,
+                    dock: Stack(children: [?overlay]),
+                    dockClearance:
+                        bottom + SongListBookmarkCapsule.heightOf(context),
+                    captureEnabled: showHint && !keyboard,
+                    captureWidth: width + 34,
+                  );
+                }
+                return Stack(
+                  fit: StackFit.passthrough,
+                  children: [widget.child, ?overlay],
+                );
+              },
+            ),
           ),
         ),
       ),

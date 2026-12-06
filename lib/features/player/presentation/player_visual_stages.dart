@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/layout/adaptive_layout.dart';
 import '../../../shared/widgets/artwork_image.dart';
@@ -37,14 +38,43 @@ class PlayerArtworkStage extends StatelessWidget {
         playing && !GlassMotionPreferences.decorationsDisabledOf(context);
     final stage = switch (style) {
       PlayerVisualStyle.rhythm => MusicRhythmArtwork(track: track),
-      PlayerVisualStyle.cover => ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: ArtworkImage(
-          uri: track.coverAsset,
-          width: 640,
-          height: 640,
-          fit: BoxFit.cover,
-        ),
+      PlayerVisualStyle.cover => LayoutBuilder(
+        builder: (context, bounds) {
+          final halo = ((bounds.maxWidth - 48) / 180).clamp(0.0, 1.0);
+          final corners = BorderRadius.circular(8 + 10 * halo);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: corners,
+              boxShadow: [
+                if (halo > 0) ...[
+                  BoxShadow(
+                    color: const Color(
+                      0x32ffffff,
+                    ).withValues(alpha: .20 * halo),
+                    blurRadius: 27 * halo,
+                    spreadRadius: halo,
+                  ),
+                  BoxShadow(
+                    color: const Color(
+                      0x23000000,
+                    ).withValues(alpha: .14 * halo),
+                    blurRadius: 16 * halo,
+                    offset: Offset(0, 8 * halo),
+                  ),
+                ],
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: corners,
+              child: ArtworkImage(
+                uri: track.coverAsset,
+                width: 640,
+                height: 640,
+                fit: BoxFit.cover,
+              ),
+            ),
+          );
+        },
       ),
       PlayerVisualStyle.classic => ClassicVinylArtwork(
         track: track,
@@ -1949,8 +1979,15 @@ class ClassicVinylArtwork extends StatelessWidget {
     builder: (context, c) {
       final side = math.min(c.maxWidth, c.maxHeight);
       final reduced = GlassMotionPreferences.decorationsDisabledOf(context);
-      final recordDiameter = side * .85;
-      final recordTop = side * .15;
+      // Taller windows have room to lift and enlarge the whole assembly.
+      // Scale the adjustment down in short windows to clear the toolbar.
+      final lift = isWindowsDesktop
+          ? ((MediaQuery.sizeOf(context).height - 540) / 420).clamp(.28, 1.0)
+          : 0.0;
+      final recordDiameter = side * (.85 + .05 * lift);
+      final recordTop = side * (.15 - .09 * lift);
+      final recordLeft = (side - recordDiameter) / 2;
+      final rim = side * .039;
       // Measure against the platter so the lifted stylus clears the rim and
       // the lowered stylus stays in the grooves at every stage size.
       final armWidth = recordDiameter * .62;
@@ -1963,17 +2000,17 @@ class ClassicVinylArtwork extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               Positioned(
-                left: side * .036,
-                top: side * .111,
-                width: side * .928,
-                height: side * .928,
+                left: recordLeft - rim,
+                top: recordTop - rim,
+                width: recordDiameter + rim * 2,
+                height: recordDiameter + rim * 2,
                 child: const OfficialRecordBackdrop(),
               ),
               Positioned(
-                left: side * .075,
-                top: side * .15,
-                width: side * .85,
-                height: side * .85,
+                left: recordLeft,
+                top: recordTop,
+                width: recordDiameter,
+                height: recordDiameter,
                 child: VinylDisc(
                   coverAsset: track.coverAsset,
                   playing: playing && !reduced,

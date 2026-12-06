@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../data/platform_recommendations.dart';
 import '../../themes/music_typography.dart';
 
@@ -9,10 +10,12 @@ class AppleHotSearchBoards extends StatefulWidget {
   const AppleHotSearchBoards({
     required this.boards,
     required this.onSearch,
+    this.header,
     super.key,
   });
   final List<PlatformHotSearchBoard> boards;
   final ValueChanged<String> onSearch;
+  final Widget Function(Widget? pagination)? header;
   @override
   State<AppleHotSearchBoards> createState() => _AppleHotSearchBoardsState();
 }
@@ -26,51 +29,65 @@ class _AppleHotSearchBoardsState extends State<AppleHotSearchBoards> {
     final words = widget.boards[index].keywords;
     final pages = (words.length / 10).ceil();
     final page = pages == 0 ? 0 : _page.clamp(0, pages - 1);
+    final header = widget.header;
+    void nextPage() => setState(() => _page = (page + 1) % pages);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < widget.boards.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 7, bottom: 12),
-                  child: Semantics(
-                    selected: index == i,
-                    child: CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 9,
-                      ),
-                      minimumSize: const Size(44, 44),
-                      color: index == i
-                          ? theme.colorScheme.surfaceContainerHigh
-                          : theme.colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      onPressed: () => setState(() {
-                        _board = i;
-                        _page = 0;
-                      }),
-                      child: Text(
-                        widget.boards[i].name,
-                        style: TextStyle(
-                          fontSize: MusicTypography.subheadlineSize,
-                          fontWeight: MusicTypography.bodyWeight,
-                          color: index == i
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurface,
+        if (header != null)
+          header(
+            pages > 1
+                ? TextButton(onPressed: nextPage, child: const Text('换一页'))
+                : null,
+          ),
+        if (widget.boards.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < widget.boards.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 7, bottom: 12),
+                    child: Semantics(
+                      selected: index == i,
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        minimumSize: const Size(44, 44),
+                        color: index == i
+                            ? theme.colorScheme.surfaceContainerHigh
+                            : theme.colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(12),
+                        onPressed: () => setState(() {
+                          _board = i;
+                          _page = 0;
+                        }),
+                        child: Text(
+                          widget.boards[i].name,
+                          style: TextStyle(
+                            fontSize: MusicTypography.subheadlineSize,
+                            fontWeight: MusicTypography.bodyWeight,
+                            color: index == i
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
         LayoutBuilder(
           builder: (context, bounds) {
-            final columns = bounds.maxWidth >= 650 ? 3 : 2;
+            final columns = switch (bounds.maxWidth) {
+              >= 940 when isWindowsDesktop => 5,
+              >= 540 when isWindowsDesktop => 3,
+              >= 650 => 3,
+              _ => 2,
+            };
             final width = bounds.maxWidth / columns;
             return Wrap(
               children: [
@@ -88,8 +105,15 @@ class _AppleHotSearchBoardsState extends State<AppleHotSearchBoards> {
                         borderRadius: BorderRadius.circular(10),
                         onTap: () => widget.onSearch(words[i]),
                         child: Container(
-                          constraints: const BoxConstraints(minHeight: 58),
-                          padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+                          constraints: BoxConstraints(
+                            minHeight: isWindowsDesktop ? 36 : 58,
+                          ),
+                          padding: EdgeInsets.fromLTRB(
+                            0,
+                            isWindowsDesktop ? 6 : 12,
+                            12,
+                            isWindowsDesktop ? 6 : 12,
+                          ),
                           child: Row(
                             children: [
                               SizedBox(
@@ -128,11 +152,11 @@ class _AppleHotSearchBoardsState extends State<AppleHotSearchBoards> {
             );
           },
         ),
-        if (pages > 1)
+        if (pages > 1 && header == null)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () => setState(() => _page = (page + 1) % pages),
+              onPressed: nextPage,
               icon: const Icon(CupertinoIcons.arrow_2_circlepath, size: 16),
               label: Text('换一页 · ${page + 1}/$pages'),
             ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -85,6 +86,10 @@ class LiquidGlassSlider extends StatefulWidget {
   /// Whether value changes are reported continuously while dragging
   /// (`true`, the default) or once at gesture end.
   final bool isContinuous;
+
+  /// Media scrubbing uses absolute position across the full control height.
+  /// Settings keep the default relative drag and compact interaction area.
+  final bool absoluteScrub;
 
   /// Color of the filled (minimum-side) track portion. Defaults to the
   /// iOS system blue.
@@ -186,6 +191,7 @@ class LiquidGlassSlider extends StatefulWidget {
     this.minimumValue = 0,
     this.maximumValue = 1,
     this.isContinuous = true,
+    this.absoluteScrub = false,
     this.activeColor = const Color(0xFF0088FF),
     this.inactiveColor = const Color(0x14000000),
     this.thumbColor = Colors.white,
@@ -278,10 +284,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
   bool _didMinHaptic = false;
   bool _didMaxHaptic = false;
 
-  /// Generation guard for the tap's delayed contraction, standing in
-  /// for the delayed contraction plus its re-check that no new touch
-  /// has claimed the thumb.
-  int _contractGen = 0;
+  Timer? _contraction;
 
   Ticker? _ticker;
   Duration? _tickerLast;
@@ -328,6 +331,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
 
   @override
   void dispose() {
+    _contraction?.cancel();
     _ticker?.dispose();
     super.dispose();
   }
@@ -451,7 +455,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
     _thumbSpringTarget = null;
     _thumbVel = 0;
     _gestureValue = widget.value;
-    _contractGen++;
+    _contraction?.cancel();
     // Expand immediately, tap or drag alike; the pill starts its own
     // motion tracking on activation.
     _thumbActive = true;
@@ -470,7 +474,12 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
 
     final currentX = _localX(globalPosition);
     _lastFingerX = currentX;
-    final newCenterX = _startThumbCX + (currentX - _startFingerX);
+    if (widget.absoluteScrub && (currentX - _startFingerX).abs() >= 1) {
+      _isDragging = true;
+    }
+    final newCenterX = widget.absoluteScrub
+        ? currentX
+        : _startThumbCX + (currentX - _startFingerX);
 
     // The sqrt rubber band: past a bound the thumb advances
     // by the square root of the overrun.
@@ -503,7 +512,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
     _pointerDown = false;
     final elapsed = DateTime.now().difference(_downTime).inMicroseconds / 1e6;
 
-    if (elapsed < _tapTimeThreshold) {
+    if (widget.absoluteScrub ? !_isDragging : elapsed < _tapTimeThreshold) {
       // A tap: glide the thumb to the tapped spot and report the value.
       final clampedX = _lastFingerX.clamp(_minThumbCX, _maxThumbCX).toDouble();
       final newValue = _valueAt(clampedX);
@@ -522,10 +531,8 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
 
       // Contract 0.2 s later, unless a new touch claimed the thumb.
       // Deactivating the pill is its own instant tracking reset.
-      final gen = ++_contractGen;
-      Future.delayed(const Duration(milliseconds: 200), () {
-        if (!mounted || gen != _contractGen || _pointerDown) return;
-        setState(() => _thumbActive = false);
+      _contraction = Timer(const Duration(milliseconds: 200), () {
+        if (mounted && !_pointerDown) setState(() => _thumbActive = false);
       });
     } else {
       // A drag: the track relaxes, the thumb contracts and glides home.
@@ -589,7 +596,9 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider>
     // Only the START is bounded. The pointer is captured once the drag
     // is under way, so carrying the finger off the track — and past
     // either end into the rubber band — still works exactly as before.
-    final hitHeight = math.max(_trackHeight, _contractedH);
+    final hitHeight = widget.absoluteScrub
+        ? _viewHeight
+        : math.max(_trackHeight, _contractedH);
     final hitTop = centerY - hitHeight / 2;
 
     final gestureSurface = RawGestureDetector(

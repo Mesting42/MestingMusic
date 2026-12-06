@@ -1,0 +1,56 @@
+[
+  {
+    "id": "A1",
+    "name": "3D丽音",
+    "description": "智能均衡环绕技术，仿佛歌神降临",
+    "icon": "assets/images/kugou_effects/A1.png"
+  },
+  {
+    "id": "A2",
+    "name": "超重低音",
+    "description": "低频动态增强，醇正澎湃重低音",
+    "icon": "assets/images/kugou_effects/A2.png"
+  },
+  {
+    "id": "A12",
+    "name": "空间音效",
+    "description": "空间声场智能环绕，随你而动",
+    "icon": "assets/images/kugou_effects/A12.png"
+  },
+  {
+    "id": "A11",
+    "name": "演唱会",
+    "description": "还原live现场，多种座位随你选择",
+    "icon": "assets/images/kugou_effects/A11.png"
+  },
+  {
+    "id": "A9",
+    "name": "声乐古风",
+    "description": "复刻古风音色，听感任你调配",
+    "icon": "assets/images/kugou_effects/A9.png"
+  },
+  {
+    "id": "A3",
+    "name": "纯净人声",
+    "description": "智能主动调节，人声音色明亮通透",
+    "icon": "assets/images/kugou_effects/A3.png"
+  },
+  {
+    "id": "A6",
+    "name": "5.1全景",
+    "description": "完美模拟5.1专业全景声场效果",
+    "icon": "assets/images/kugou_effects/A6.png"
+  },
+  {
+    "id": "A4",
+    "name": "3D旋转",
+    "description": "VR音效技术，动态旋转的音乐",
+    "icon": "assets/images/kugou_effects/A4.png"
+  },
+  {
+    "id": "A7",
+    "name": "黑胶唱片",
+    "description": "唱片机声场效果，黑胶经典听感",
+    "icon": "assets/images/kugou_effects/A7.png"
+  }
+]

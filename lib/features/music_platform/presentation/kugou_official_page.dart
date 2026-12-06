@@ -1,3 +1,5 @@
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/widgets/music_activity_indicator.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../core/network/system_music_io_client.dart';
 import 'dart:async';
@@ -340,7 +342,12 @@ class _KugouOfficialPageState extends ConsumerState<KugouOfficialPage> {
                     ],
                   ),
                 ),
-                if (_loading) const LinearProgressIndicator(minHeight: 2),
+                if (_loading)
+                  (isWindowsDesktop
+                      ? const Center(
+                          child: MusicActivityIndicator.windows(radius: 8),
+                        )
+                      : const LinearProgressIndicator(minHeight: 2)),
                 Expanded(
                   child: _error != null
                       ? Center(

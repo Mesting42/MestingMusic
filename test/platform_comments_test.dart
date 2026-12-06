@@ -76,6 +76,32 @@ void main() {
   );
 
   test(
+    'audiobook routes read and write the album resource and reply code',
+    () async {
+      const book = PlatformCommentResource(
+        kind: PlatformCommentKind.album,
+        id: '87654',
+        name: '听书专辑',
+      );
+      await repository.load(book, page: 2);
+      expect(requests.last.url.path, '/comment/album');
+      expect(requests.last.url.queryParameters['id'], '87654');
+      expect(requests.last.url.queryParameters['page'], '2');
+      expect(requests.last.url.queryParameters, isNot(contains('mixsongid')));
+      await repository.send(book, '评论');
+      expect(requests.last.url.path, '/comment/album/send');
+      expect(requests.last.url.queryParameters['name'], '听书专辑');
+      await repository.load(book, thread: _ownComment);
+      expect(requests.last.url.path, '/comment/floor');
+      expect(requests.last.url.queryParameters['resource_type'], 'album');
+      expect(
+        requests.last.url.queryParameters['code'],
+        '94f1792ced1df89aa68a7939eaf2efca',
+      );
+    },
+  );
+
+  test(
     'old hash-only songs resolve nested audio lists and Audioid alias',
     () async {
       response = {

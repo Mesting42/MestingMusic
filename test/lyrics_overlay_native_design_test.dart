@@ -13,6 +13,12 @@ void main() {
       File(
         'android/app/src/main/kotlin/com/mesting/mesting_music/LyricsOverlayGlassHost.kt',
       ).readAsStringSync();
+  final statusBarLyricsSource = File(
+    'android/app/src/main/kotlin/com/mesting/mesting_music/StatusBarLyricsPlugin.kt',
+  ).readAsStringSync();
+  final hyperOsIslandSource = File(
+    'android/app/src/main/kotlin/com/mesting/mesting_music/HyperOsLyricsIsland.kt',
+  ).readAsStringSync();
   final manifest = File(
     'android/app/src/main/AndroidManifest.xml',
   ).readAsStringSync();
@@ -57,11 +63,11 @@ void main() {
 
   test('桌面歌词使用有界系统背景模糊与可读降级材质', () {
     expect(source, contains('"Mesting Music"'));
-    expect(source, contains('R.drawable.mesting_mark_foreground'));
+    expect(source, contains('R.mipmap.ic_launcher'));
     expect(source, contains('setBackgroundBlurRadius'));
     expect(source, contains('isCrossWindowBlurEnabled'));
-    expect(source, contains('Color.parseColor("#EB35404B")'));
-    expect(source, contains('Color.parseColor("#FF0A84FF")'));
+    expect(source, contains('Color.parseColor("#E8FFFFFF")'));
+    expect(source, contains('Color.rgb(0, 122, 255)'));
     expect(source, isNot(contains('#FFFF8DA8')));
     expect(source, isNot(contains('#FFFF668A')));
     expect(source, isNot(contains('Color.parseColor("#42FF9CB4")')));
@@ -81,7 +87,8 @@ void main() {
     expect(source, contains('setLineSpacing(dp(2).toFloat(), 1.04f)'));
     expect(source, contains('dp(if (action == "playPause") 50 else 48)'));
     expect(source, isNot(contains('Color.parseColor("#CC292C37")')));
-    expect(source, contains('LinearLayout.LayoutParams(dp(44), dp(44))'));
+    expect(source, contains('maximumObscuringOpacityForTouch'));
+    expect(source, contains('setBackgroundBlurRadius(0)'));
   });
 
   test('控制栏使用可着色矢量图标而非字形伪图标', () {
@@ -150,12 +157,40 @@ void main() {
   });
 
   test('字体大小与颜色设置保留即时预览、调色和恢复默认', () {
-    expect(source, contains('settingText(appContext, "桌面歌词", 18f'));
+    expect(source, contains('settingText(appContext, "桌面歌词设置", 18f'));
     expect(source, contains('settingText(appContext, "字体颜色", 14f'));
-    expect(source, contains('settingsPreview = settingText'));
-    expect(source, contains('colorPalette.toList().chunked(4)'));
-    expect(source, contains('glassHost?.appearance(settingsExpanded)'));
-    expect(source, contains('Color.parseColor("#20FFFFFF")'));
+    expect(source, contains('settingsPreview = lyricTextView'));
+    expect(source, contains('colorPalette.toList().chunked(8)'));
+    expect(
+      source,
+      contains('expanded -> LyricsOverlayGlassHost.Surface.CONTROLS'),
+    );
+    expect(
+      source,
+      contains('settingsExpanded -> LyricsOverlayGlassHost.Surface.SETTINGS'),
+    );
+    expect(source, contains('includeFontPadding = true'));
+    expect(
+      source,
+      contains(
+        'LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)',
+      ),
+    );
+    expect(source, contains('marginStart = dp(8)'));
+    expect(source, contains('settingsNextPreview?.text = next'));
+    expect(source, contains('OverlayLyricSlider.apply(seek, IOS_BLUE)'));
+    expect(source, contains('OverlayLyricFont.entries'));
+    expect(source, contains('addView(OverlayFontChoiceRow(appContext)'));
+    expect(source, contains('card.measure(cardWidth, cardHeight)'));
+    expect(source, contains('val button = OverlayColorDot(appContext, color)'));
+    expect(source, contains('canvas.drawCircle('));
+    expect(source, isNot(contains('colorDotBackground')));
+    expect(source, contains('setPadding(dp(16), dp(16), dp(16), dp(24))'));
+    expect(
+      source,
+      contains('roundedBackground("#2A0A84FF", "#900A84FF", 10f)'),
+    );
+    expect(source, contains('compactControls?.background = if (expanded)'));
     expect(source, contains('settingButton(appContext, "恢复默认样式")'));
   });
 
@@ -188,5 +223,21 @@ void main() {
       contains('android:name=".LyricsOverlayPermissionActivity"'),
     );
     expect(manifest, contains('android:excludeFromRecents="true"'));
+  });
+
+  test('灵动岛歌词固定槽宽并避免逐帧通知刷新', () {
+    expect(hyperOsIslandSource, contains('SLOT_COLUMNS = 8'));
+    expect(hyperOsIslandSource, contains('fixedSlot'));
+    expect(statusBarLyricsSource, isNot(contains('beginOnePassScroll')));
+    expect(statusBarLyricsSource, isNot(contains('SCROLL_FRAME_MS')));
+    expect(statusBarLyricsSource, isNot(contains('postDelayed(tick')));
+    expect(
+      statusBarLyricsSource,
+      contains('lyric.paddedSegment ?: lyric.segment else lyric.segment'),
+    );
+    expect(
+      statusBarLyricsSource,
+      contains('setShortCriticalText(compactText)'),
+    );
   });
 }

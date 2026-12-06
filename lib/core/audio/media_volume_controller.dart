@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../platform/windows_desktop.dart';
+import 'playback_providers.dart';
 
 @immutable
 class MediaVolumeState {
@@ -21,6 +23,7 @@ class MediaVolumeController extends Notifier<MediaVolumeState>
   bool _disposed = false;
   Future<void>? _write;
   double? _pendingVolume;
+  double _lastAudibleVolume = .5;
 
   @override
   MediaVolumeState build() {
@@ -32,6 +35,11 @@ class MediaVolumeController extends Notifier<MediaVolumeState>
       WidgetsBinding.instance.removeObserver(this);
       _subscription?.cancel();
     });
+    if (isWindowsDesktop) {
+      final volume = ref.read(audioHandlerProvider).desktopPlaybackVolume;
+      _lastAudibleVolume = volume > .001 ? volume : .5;
+      return MediaVolumeState(value: volume, available: true);
+    }
     unawaited(Future<void>.microtask(_attach));
     return const MediaVolumeState();
   }
@@ -63,6 +71,7 @@ class MediaVolumeController extends Notifier<MediaVolumeState>
   }
 
   Future<void> refresh() async {
+    if (isWindowsDesktop) return;
     try {
       _accept(await methods.invokeMethod<double>('getVolume'));
     } on MissingPluginException {
@@ -74,21 +83,36 @@ class MediaVolumeController extends Notifier<MediaVolumeState>
 
   Future<void> setVolume(double value) {
     if (_disposed || !state.available) return Future.value();
-    _pendingVolume = value.clamp(0, 1);
+    final normalized = value.clamp(0.0, 1.0);
+    if (normalized > .001) _lastAudibleVolume = normalized;
+    _pendingVolume = normalized;
     // One in-flight native write, with the newest drag sample retained. This
     // prevents out-of-order responses and bounds platform work without adding
     // delay to the slider's local, every-frame visual feedback.
     return _write ??= _flushVolume().whenComplete(() => _write = null);
   }
 
+  /// The Windows dock restores the last audible application volume after mute.
+  Future<void> toggleMuted() => setVolume(
+    (_pendingVolume ?? state.value) > .001 ? 0 : _lastAudibleVolume,
+  );
+
   Future<void> _flushVolume() async {
     while (!_disposed && _pendingVolume != null) {
       final requested = _pendingVolume!;
       _pendingVolume = null;
       try {
-        final actual = await methods.invokeMethod<double>('setVolume', {
-          'value': requested,
-        });
+        final double? actual;
+        if (isWindowsDesktop) {
+          await ref
+              .read(audioHandlerProvider)
+              .setDesktopPlaybackVolume(requested);
+          actual = requested;
+        } else {
+          actual = await methods.invokeMethod<double>('setVolume', {
+            'value': requested,
+          });
+        }
         if (_pendingVolume == null) _accept(actual);
       } on PlatformException {
         if (_pendingVolume == null) await refresh();

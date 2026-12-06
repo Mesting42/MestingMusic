@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'beta_appearance.dart';
+import 'desktop_music_typography.dart';
 import 'mesting_palette.dart';
 import 'music_theme_preset.dart';
 import 'music_theme_tokens.dart';
@@ -49,9 +51,38 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
         )
       : generated;
   final tokens = MusicThemeTokens.forBrightness(scheme.brightness);
+  final desktop = isWindowsDesktop;
+  final type = desktop
+      ? DesktopMusicTypography.textTheme(
+          primary: tokens.textPrimary,
+          secondary: tokens.textSecondary,
+        )
+      : MusicTypography.textTheme(
+          primary: tokens.textPrimary,
+          secondary: tokens.textSecondary,
+        );
+  // Cupertino and ListTile accept explicit styles outside Material's text
+  // theme, so they need the desktop font stack as well.
+  TextStyle platformFont(TextStyle style) => desktop
+      ? style.copyWith(
+          fontFamily: DesktopMusicTypography.fontFamily,
+          fontFamilyFallback: DesktopMusicTypography.fontFamilyFallback,
+        )
+      : style;
+  final body = platformFont(
+    desktop ? DesktopMusicTypography.trackTitle : MusicTypography.body,
+  );
+  final item = desktop ? body : MusicTypography.headline;
+  final caption = platformFont(
+    desktop ? DesktopMusicTypography.detail : MusicTypography.subheadline,
+  );
 
   return ThemeData(
     useMaterial3: true,
+    visualDensity: desktop ? VisualDensity.compact : null,
+    tooltipTheme: desktop
+        ? const TooltipThemeData(waitDuration: Duration(milliseconds: 450))
+        : null,
     pageTransitionsTheme: DistributionChannel.isBeta
         ? const PageTransitionsTheme(
             builders: {
@@ -83,18 +114,18 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
                 ? const Color(0xFF0A84FF)
                 : const Color(0xFF007AFF),
             textTheme: CupertinoTextThemeData(
-              textStyle: MusicTypography.body.copyWith(
-                color: tokens.textPrimary,
-              ),
-              actionTextStyle: MusicTypography.body.copyWith(
-                color: scheme.primary,
-              ),
-              navTitleTextStyle: MusicTypography.headline.copyWith(
-                color: tokens.textPrimary,
-              ),
-              navLargeTitleTextStyle: MusicTypography.largeTitle.copyWith(
-                color: tokens.textPrimary,
-              ),
+              textStyle: body.copyWith(color: tokens.textPrimary),
+              actionTextStyle: body.copyWith(color: scheme.primary),
+              navTitleTextStyle: platformFont(
+                desktop
+                    ? DesktopMusicTypography.accountName
+                    : MusicTypography.headline,
+              ).copyWith(color: tokens.textPrimary),
+              navLargeTitleTextStyle: platformFont(
+                desktop
+                    ? DesktopMusicTypography.pageTitle
+                    : MusicTypography.largeTitle,
+              ).copyWith(color: tokens.textPrimary),
             ),
             selectionHandleColor: preset.dark
                 ? const Color(0xFF0A84FF)
@@ -103,11 +134,11 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
         : null,
     extensions: [tokens],
     scaffoldBackgroundColor: Colors.transparent,
-    fontFamilyFallback: const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
-    textTheme: MusicTypography.textTheme(
-      primary: tokens.textPrimary,
-      secondary: tokens.textSecondary,
-    ),
+    fontFamily: desktop ? DesktopMusicTypography.fontFamily : null,
+    fontFamilyFallback: desktop
+        ? DesktopMusicTypography.fontFamilyFallback
+        : const ['Noto Sans SC', 'Microsoft YaHei', 'sans-serif'],
+    textTheme: type,
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         backgroundColor: tokens.glassSubtle,
@@ -129,17 +160,19 @@ ThemeData buildMestingTheme(MusicThemePreset preset) {
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: tokens.border),
       ),
+      focusedBorder: isWindowsDesktop
+          ? OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide(color: tokens.border),
+            )
+          : null,
     ),
     dividerColor: tokens.border,
     listTileTheme: ListTileThemeData(
       textColor: tokens.textPrimary,
       iconColor: tokens.textSecondary,
-      titleTextStyle: MusicTypography.headline.copyWith(
-        color: tokens.textPrimary,
-      ),
-      subtitleTextStyle: MusicTypography.subheadline.copyWith(
-        color: tokens.textSecondary,
-      ),
+      titleTextStyle: item.copyWith(color: tokens.textPrimary),
+      subtitleTextStyle: caption.copyWith(color: tokens.textSecondary),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: tokens.glassSubtle,

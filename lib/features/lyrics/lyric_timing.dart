@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/audio/playback_providers.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../shared/models/track.dart';
+import 'desktop_lyric_media.dart';
 import 'domain/lyrics_document.dart';
 import 'lyrics_providers.dart';
 
@@ -68,7 +70,12 @@ abstract class LyricOffsetController extends AsyncNotifier<int> {
 /// timestamps. A scope reset affects only that scope, never the other value.
 final currentTimedLyricsProvider = FutureProvider<LyricsDocument>((ref) async {
   final track = ref.watch(currentTrackProvider);
-  final original = ref.watch(lyricsProvider(track.resolvedLyricsAsset).future);
+  final custom = isWindowsDesktop
+      ? ref.watch(desktopCustomLyricsProvider(lyricTimingKey(track)))
+      : null;
+  final original = custom == null
+      ? ref.watch(lyricsProvider(track.resolvedLyricsAsset).future)
+      : Future.value(custom);
   final timing = ref.watch(lyricTimingProvider(lyricTimingKey(track)).future);
   final global = ref.watch(globalLyricTimingProvider.future);
   final document = await original;
@@ -81,6 +88,17 @@ final currentTimedLyricsProvider = FutureProvider<LyricsDocument>((ref) async {
         LyricsLine(
           time: line.time + Duration(milliseconds: milliseconds),
           text: line.text,
+          translation: line.translation,
+          endTime: line.endTime == null
+              ? null
+              : line.endTime! + Duration(milliseconds: milliseconds),
+          words: [
+            for (final word in line.words)
+              (
+                text: word.text,
+                at: word.at + Duration(milliseconds: milliseconds),
+              ),
+          ],
         ),
     ],
   );

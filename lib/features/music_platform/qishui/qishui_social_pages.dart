@@ -1,3 +1,6 @@
+import '../../../shared/widgets/music_refresh_indicator.dart';
+import '../../../app/windows/desktop_glass.dart';
+import '../../../core/platform/windows_desktop.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -223,80 +226,99 @@ class _QishuiFollowListPageState extends ConsumerState<QishuiFollowListPage>
   Widget build(BuildContext context) {
     if (!watchOwner()) return changedAccount();
     final rows = _people.values.toList(growable: false);
+    Widget item(BuildContext context, int index) {
+      if (index == 0) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SocialFilterGlass(
+                child: SegmentedButton<QishuiFollowSource>(
+                  segments: [
+                    for (final source in QishuiFollowSource.values)
+                      ButtonSegment(value: source, label: Text(source.label)),
+                  ],
+                  selected: {_source},
+                  showSelectedIcon: false,
+                  onSelectionChanged: _busy == null
+                      ? (values) => _selectSource(values.single)
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text('${_source.label}分组，已读取 ${rows.length} 项'),
+              if (_notice != null)
+                Semantics(liveRegion: true, child: Text(_notice!)),
+            ],
+          ),
+        );
+      }
+      if (index > rows.length) return _footer(rows.isEmpty);
+      final person = rows[index - 1];
+      final ownUser = person.userId == _social.owner;
+      return ListTile(
+        key: ValueKey('qishui-social-${person.key}'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        leading: PlatformAvatar(url: person.avatar, size: 48),
+        title: Text(
+          person.name.isEmpty ? '汽水用户' : person.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          person.artistEntity ? '歌手 · 点击查看作品' : person.signature,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () => _open(person),
+        trailing: !person.artistEntity && (person.userId == null || ownUser)
+            ? const Icon(Icons.chevron_right)
+            : BetaGlassButton(
+                height: 48,
+                horizontalPadding: 12,
+                label: '${person.relationshipLabel} ${person.name}',
+                loading: _busy == person.key,
+                interactionEnabled: _busy == null && !_loading,
+                onPressed: () => _follow(person),
+                child: Text(person.relationshipLabel),
+              ),
+      );
+    }
+
     return _minePage(
       context,
       title: widget.kind.label,
-      child: RefreshIndicator(
+      child: MusicRefreshIndicator(
+        windowsOnly: true,
         onRefresh: () => _load(refresh: true),
-        child: ListView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.only(
-            top: 12,
-            bottom: BetaContentInsets.musicBottomOf(context),
-          ),
-          itemCount: rows.length + 2,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-                child: Column(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final columns = isWindowsDesktop && bounds.maxWidth >= 920 ? 2 : 1;
+            final rowCount = (rows.length / columns).ceil();
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                top: 12,
+                bottom: BetaContentInsets.musicBottomOf(context),
+              ),
+              itemCount: rowCount + 2,
+              itemBuilder: (context, index) {
+                if (columns == 1 || index == 0) return item(context, index);
+                if (index > rowCount) return _footer(rows.isEmpty);
+                final first = 1 + (index - 1) * columns;
+                return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SegmentedButton<QishuiFollowSource>(
-                      segments: [
-                        for (final source in QishuiFollowSource.values)
-                          ButtonSegment(
-                            value: source,
-                            label: Text(source.label),
-                          ),
-                      ],
-                      selected: {_source},
-                      showSelectedIcon: false,
-                      onSelectionChanged: _busy == null
-                          ? (values) => _selectSource(values.single)
-                          : null,
+                    Expanded(child: item(context, first)),
+                    Expanded(
+                      child: first < rows.length
+                          ? item(context, first + 1)
+                          : const SizedBox(),
                     ),
-                    const SizedBox(height: 14),
-                    Text('${_source.label}分组，已读取 ${rows.length} 项'),
-                    if (_notice != null)
-                      Semantics(liveRegion: true, child: Text(_notice!)),
                   ],
-                ),
-              );
-            }
-            if (index > rows.length) return _footer(rows.isEmpty);
-            final person = rows[index - 1];
-            final ownUser = person.userId == _social.owner;
-            return ListTile(
-              key: ValueKey('qishui-social-${person.key}'),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 8,
-              ),
-              leading: PlatformAvatar(url: person.avatar, size: 48),
-              title: Text(
-                person.name.isEmpty ? '汽水用户' : person.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                person.artistEntity ? '歌手 · 点击查看作品' : person.signature,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () => _open(person),
-              trailing:
-                  !person.artistEntity && (person.userId == null || ownUser)
-                  ? const Icon(Icons.chevron_right)
-                  : BetaGlassButton(
-                      height: 48,
-                      horizontalPadding: 12,
-                      label: '${person.relationshipLabel} ${person.name}',
-                      loading: _busy == person.key,
-                      interactionEnabled: _busy == null && !_loading,
-                      onPressed: () => _follow(person),
-                      child: Text(person.relationshipLabel),
-                    ),
+                );
+              },
             );
           },
         ),
@@ -441,7 +463,8 @@ class _QishuiLikesPageState extends ConsumerState<QishuiLikesPage>
           message: _message(error),
           onRetry: () => ref.invalidate(qishuiSocialStatsProvider),
         ),
-        data: (stats) => RefreshIndicator(
+        data: (stats) => MusicRefreshIndicator(
+          windowsOnly: true,
           onRefresh: () async {
             ref.invalidate(qishuiSocialStatsProvider);
             await ref.read(qishuiSocialStatsProvider.future);
@@ -486,4 +509,13 @@ class _QishuiLikesPageState extends ConsumerState<QishuiLikesPage>
       ),
     );
   }
+}
+
+class _SocialFilterGlass extends StatelessWidget {
+  const _SocialFilterGlass({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      isWindowsDesktop ? DesktopGlass(radius: 22, child: child) : child;
 }

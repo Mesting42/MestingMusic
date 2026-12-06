@@ -74,11 +74,7 @@ class _PlayerOutputRoutesState extends ConsumerState<PlayerOutputRoutes> {
                 child: Row(
                   children: [
                     AppleAudioGlyph(
-                      route.local
-                          ? AppleAudioGlyphKind.phone
-                          : route.headphones
-                          ? AppleAudioGlyphKind.earphones
-                          : AppleAudioGlyphKind.speakerLoud,
+                      appleGlyphForOutput(route.deviceKind),
                       size: 29,
                       color: route.selected ? colors.primary : colors.onSurface,
                     ),

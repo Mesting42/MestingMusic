@@ -128,81 +128,95 @@ class _OfficialReportFrame extends StatelessWidget {
         child: Scaffold(
           backgroundColor: skin.pageColor,
           body: SafeArea(
-            child: Column(
-              children: [
-                ColoredBox(
-                  color: skin.isDarkSurface ? Colors.black : Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: '返回',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const Icon(
-                            CupertinoIcons.chevron_back,
-                            size: 21,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        ?headerAction,
-                        IconButton(
-                          tooltip: '刷新',
-                          onPressed: onRefresh == null || loading
-                              ? null
-                              : () => unawaited(onRefresh!()),
-                          icon: loading
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: BetaActivityIndicator(),
-                                )
-                              : const Icon(CupertinoIcons.refresh, size: 21),
-                        ),
-                      ],
-                    ),
-                  ),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isWindowsDesktop ? 1100 : double.infinity,
                 ),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      if (!skin.isMagazine)
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: 320,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(gradient: skin.backdrop),
-                          ),
+                child: Column(
+                  children: [
+                    ColoredBox(
+                      color: skin.isDarkSurface ? Colors.black : Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
                         ),
-                      CustomScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
+                        child: Row(
+                          children: [
+                            BetaGlassBackButton(compact: isWindowsDesktop),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            ?headerAction,
+                            IconButton(
+                              tooltip: '刷新',
+                              onPressed: onRefresh == null || loading
+                                  ? null
+                                  : () => unawaited(onRefresh!()),
+                              icon: loading
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: BetaActivityIndicator(),
+                                    )
+                                  : const Icon(
+                                      CupertinoIcons.refresh,
+                                      size: 21,
+                                    ),
+                            ),
+                          ],
                         ),
-                        slivers: [
-                          if (onRefresh != null)
-                            CupertinoSliverRefreshControl(onRefresh: onRefresh),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(15, 8, 15, 32),
-                            sliver: SliverList.list(children: children),
+                      ),
+                    ),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          if (!skin.isMagazine)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              height: 320,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: skin.backdrop,
+                                ),
+                              ),
+                            ),
+                          CustomScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            slivers: [
+                              if (onRefresh != null)
+                                CupertinoSliverRefreshControl(
+                                  onRefresh: onRefresh,
+                                ),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  15,
+                                  8,
+                                  15,
+                                  32,
+                                ),
+                                sliver: SliverList.list(children: children),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -675,6 +689,7 @@ class _PeriodReportSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = KugouStatisticsAppearance.of(context);
+    final weekly = statistics.period == KugouListenPeriod.week;
     final songRows = statistics.rows('rank_song');
     final singerRows = statistics.rows('rank_singer');
     final loopRows = statistics.rows('rank_song_loop');
@@ -687,11 +702,20 @@ class _PeriodReportSections extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ReportHero(statistics: statistics, songs: songRows),
-        if (!skin.isMagazine && songRows.isNotEmpty)
-          _ReportCoverWall(
-            songs: songRows,
-            count: count,
-            annual: statistics.annual,
+        if (!weekly && !skin.isMagazine && songRows.isNotEmpty)
+          Align(
+            alignment: Alignment.center,
+            child: ConstrainedBox(
+              // Large windows should reveal the summary below the artwork.
+              constraints: BoxConstraints(
+                maxWidth: isWindowsDesktop ? 720 : double.infinity,
+              ),
+              child: _ReportCoverWall(
+                songs: songRows,
+                count: count,
+                annual: statistics.annual,
+              ),
+            ),
           ),
         _ReportSummary(statistics: statistics, latest: latest),
         if (!statistics.annual &&
@@ -714,10 +738,15 @@ class _PeriodReportSections extends StatelessWidget {
           _ReportFavoriteModules(statistics: statistics),
         ],
         if (songRows.isNotEmpty)
-          _ReportSongRank(title: '歌曲收听榜', songs: songRows),
+          if (weekly)
+            _WeeklySongRank(songs: songRows)
+          else
+            _ReportSongRank(title: '歌曲收听榜', songs: songRows),
         if (loopRows.isNotEmpty && !statistics.annual)
           _ReportSongRank(title: '单曲循环榜', songs: loopRows),
-        if (singerRows.isNotEmpty) ...[
+        if (weekly && singerRows.isNotEmpty)
+          _WeeklySingerRank(singers: singerRows),
+        if (!weekly && singerRows.isNotEmpty) ...[
           const _SectionTitle('歌手收听榜'),
           _ReportSurface(
             child: Column(
@@ -725,7 +754,11 @@ class _PeriodReportSections extends StatelessWidget {
             ),
           ),
         ],
-        if (!statistics.annual && memorySongs is List && memorySongs.isNotEmpty)
+        if (weekly)
+          _WeeklyMemories(statistics: statistics)
+        else if (!statistics.annual &&
+            memorySongs is List &&
+            memorySongs.isNotEmpty)
           _ReportSpecialMemory(statistics: statistics),
       ],
     );

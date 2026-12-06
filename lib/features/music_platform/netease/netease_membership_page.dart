@@ -99,6 +99,23 @@ class _NeteaseMembershipPageState extends ConsumerState<NeteaseMembershipPage>
     final uid = account!.userId;
     return PlatformPageFrame(
       title: '我的会员',
+      backgroundColor: Theme.of(context).brightness == Brightness.light
+          ? Colors.white
+          : null,
+      actions: [
+        BetaGlassCircleButton(
+          label: '刷新网易云会员信息',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed:
+              ref.watch(
+                neteaseOfficialMembershipProvider.select(
+                  (state) => state.isLoading,
+                ),
+              )
+              ? null
+              : () => ref.invalidate(neteaseOfficialMembershipProvider),
+        ),
+      ],
       child: ListView(
         padding: BetaContentInsets.musicPaddingOf(
           context,
@@ -106,31 +123,7 @@ class _NeteaseMembershipPageState extends ConsumerState<NeteaseMembershipPage>
         ),
         children: [
           _OfficialMembershipCard(account: account, localEnabled: enabled),
-          const SizedBox(height: 16),
-          BetaSwitchTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('当前账号启用本地功能'),
-            subtitle: Text(
-              settings.allowedUids.isNotEmpty &&
-                      !settings.allowedUids.contains(uid)
-                  ? '当前 UID 不在指定名单中，修改名单后生效'
-                  : '启用时同时开启同曲补源',
-            ),
-            value: settings.accounts[uid] ?? true,
-            onChanged: _busy
-                ? null
-                : (value) => _change(() async {
-                    await ref
-                        .read(neteaseLocalMembershipSettingsProvider.notifier)
-                        .setEnabled(uid, value);
-                    if (value && mounted && _current) {
-                      await ref
-                          .read(neteaseFallbackEnabledProvider.notifier)
-                          .setEnabled(true);
-                    }
-                  }),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 26),
           const Text(
             '本地功能',
             style: TextStyle(
@@ -138,23 +131,59 @@ class _NeteaseMembershipPageState extends ConsumerState<NeteaseMembershipPage>
               fontWeight: MusicTypography.titleWeight,
             ),
           ),
-          const ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.high_quality_outlined),
-            title: Text('无损与高品质音源选择'),
-            subtitle: Text('实际音质以音源提供的文件为准'),
-          ),
-          const ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.multitrack_audio),
-            title: Text('同曲完整版本补源'),
-            subtitle: Text('官方 → 新音源 → BugPk，保留网易云收藏与评论关联'),
-          ),
-          const ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.badge_outlined),
-            title: Text('本地会员铭牌'),
-            subtitle: Text('官版确认无会员时，按对应 UID 的设置展示'),
+          const SizedBox(height: 12),
+          PlatformPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+            child: Column(
+              children: [
+                BetaSwitchTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('当前账号启用本地功能'),
+                  subtitle: Text(
+                    settings.allowedUids.isNotEmpty &&
+                            !settings.allowedUids.contains(uid)
+                        ? '当前 UID 不在指定名单中，修改名单后生效'
+                        : '启用时同时开启同曲补源',
+                  ),
+                  value: settings.accounts[uid] ?? true,
+                  onChanged: _busy
+                      ? null
+                      : (value) => _change(() async {
+                          await ref
+                              .read(
+                                neteaseLocalMembershipSettingsProvider.notifier,
+                              )
+                              .setEnabled(uid, value);
+                          if (value && mounted && _current) {
+                            await ref
+                                .read(neteaseFallbackEnabledProvider.notifier)
+                                .setEnabled(true);
+                          }
+                        }),
+                ),
+                const Divider(height: 1),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.high_quality_outlined),
+                  title: Text('无损与高品质音源选择'),
+                  subtitle: Text('实际音质以音源提供的文件为准'),
+                ),
+                const Divider(height: 1),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.multitrack_audio),
+                  title: Text('同曲完整版本补源'),
+                  subtitle: Text('官方 → 新音源 → BugPk，保留网易云收藏与评论关联'),
+                ),
+                const Divider(height: 1),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.badge_outlined),
+                  title: Text('本地会员铭牌'),
+                  subtitle: Text('官版确认无会员时，按对应 UID 的设置展示'),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
           TextField(
@@ -207,70 +236,123 @@ class _OfficialMembershipCard extends ConsumerWidget {
     final name = account.nickname.trim().isEmpty ? '网易云音乐账号' : account.nickname;
     final expiration = membership?.expiresAt?.toLocal();
     final level = membership?.level;
-    return PlatformPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.workspace_premium_outlined,
-            color: theme.colorScheme.primary,
-            size: 38,
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(child: Text(name, style: theme.textTheme.headlineSmall)),
-              IconButton(
-                tooltip: '刷新网易云会员信息',
-                onPressed: state.isLoading
-                    ? null
-                    : () => ref.invalidate(neteaseOfficialMembershipProvider),
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (state.isLoading) const Text('正在查询网易云官方会员'),
-          if (!state.isLoading && membership == null) ...[
-            const Text('暂未确认网易云官方会员状态'),
-            TextButton(
-              onPressed: () =>
-                  ref.invalidate(neteaseOfficialMembershipProvider),
-              child: const Text('重新查询'),
-            ),
-          ],
-          if (tier != null) ...[
+    final scheme = theme.colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final accent = dark ? const Color(0xFFFFB5C2) : const Color(0xFF9C3852);
+    final tint = Color.alphaBlend(
+      accent.withValues(alpha: dark ? .11 : .07),
+      scheme.surface,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tint,
+        border: Border.all(color: accent.withValues(alpha: .16)),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                AnimatedMembershipBadge(tier: tier),
-                const SizedBox(width: 10),
-                const Flexible(child: Text('网易云官方会员')),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      if (tier != null)
+                        Row(
+                          children: [
+                            Icon(Icons.circle, size: 8, color: accent),
+                            const SizedBox(width: 8),
+                            const Flexible(child: Text('网易云官方会员')),
+                          ],
+                        )
+                      else if (state.isLoading)
+                        const Text('正在查询网易云官方会员')
+                      else if (membership == null)
+                        const Text('暂未确认网易云官方会员状态')
+                      else
+                        const Text('当前账号未开通网易云官方会员'),
+                    ],
+                  ),
+                ),
+                if (tier != null && level != null) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: .08),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          'Lv.$level',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: accent,
+                            fontWeight: MusicTypography.titleWeight,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            if (level != null) ...[
-              const SizedBox(height: 8),
-              Text('会员等级 Lv.$level'),
-            ],
-            if (expiration != null) ...[
-              const SizedBox(height: 5),
-              Text(
-                '有效期至 ${expiration.year} 年 ${expiration.month} 月 ${expiration.day} 日',
+            if (!state.isLoading && membership == null) ...[
+              TextButton(
+                onPressed: () =>
+                    ref.invalidate(neteaseOfficialMembershipProvider),
+                child: const Text('重新查询'),
               ),
             ],
-          ],
-          if (membership != null && tier == null) ...[
-            const Text('当前账号未开通网易云官方会员'),
-            if (localEnabled) ...[
+            if (membership != null && tier == null && localEnabled) ...[
               const SizedBox(height: 8),
               const AnimatedMembershipBadge(tier: MembershipBadgeTier.supreme),
             ],
+            const SizedBox(height: 14),
+            Divider(height: 1, color: accent.withValues(alpha: .18)),
+            const SizedBox(height: 10),
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
+              overflowSpacing: 8,
+              children: [
+                if (tier != null && expiration != null)
+                  Text(
+                    '有效期至 ${expiration.year} 年 ${expiration.month} 月 ${expiration.day} 日',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                BetaGlassButton(
+                  label: '查看网易云官方会员权益',
+                  onPressed: () => openNeteaseOfficialMembership(context),
+                  height: 40,
+                  horizontalPadding: 12,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('官方权益'),
+                      SizedBox(width: 3),
+                      Icon(Icons.chevron_right_rounded, size: 16),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ],
-          const SizedBox(height: 15),
-          BetaGlassButton(
-            onPressed: () => openNeteaseOfficialMembership(context),
-            child: const Text('查看网易云官方会员权益'),
-          ),
-        ],
+        ),
       ),
     );
   }

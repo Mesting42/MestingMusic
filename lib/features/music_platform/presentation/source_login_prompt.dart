@@ -1,7 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/models/track.dart';
-import '../../../shared/widgets/beta_page_motion.dart';
+import '../../auth/presentation/beta_welcome_page.dart' show betaLoginRoute;
 import '../domain/platform_session.dart';
 import '../music_platform_providers.dart';
 import '../source_media_scope.dart';
@@ -64,7 +64,7 @@ Future<bool> ensureSourceLogin(
     if (accept != true || !current()) return false;
     if (!context.mounted) return false;
     await Navigator.of(context, rootNavigator: true).push<bool>(
-      betaContentRoute(
+      betaLoginRoute(
         PlatformLoginOptionsPage(
           platform: source == TrackSource.kugou
               ? MusicPlatform.kugou

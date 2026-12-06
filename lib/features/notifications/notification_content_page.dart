@@ -25,11 +25,14 @@ import '../music_platform/presentation/platform_recommendations_page.dart';
 import '../music_platform/presentation/platform_comments_page.dart';
 import '../music_platform/presentation/platform_design.dart';
 import '../player/presentation/beta_playback_actions.dart';
-import 'kugou_notice_history.dart';
 import 'notification_pages.dart';
 import 'notification_sources.dart';
 import 'notification_target.dart';
 import 'notification_comment_target.dart';
+import '../kugou_together/kugou_friend_listen_page.dart';
+import '../kugou_together/kugou_friend_listen_repository.dart';
+import '../music_platform/data/kugou_social_repository.dart';
+import '../music_platform/presentation/kugou_social_pages.dart';
 
 /// Cold/warm notifications share this destination. Account verification happens
 /// before the page is constructed and after awaited metadata resolves; changing
@@ -63,6 +66,15 @@ class _NoticeContentState extends ConsumerState<MusicNoticeContentPage> {
       throw const FormatException('Retired notification');
     }
     final target = widget.target;
+    if (widget.platform == MusicPlatform.kugou &&
+        target.kind == NoticeTargetKind.togetherInvitation) {
+      final invite = KugouFriendInvitation.fromTarget(target);
+      if (invite == null) throw const FormatException('Invalid invitation');
+      return KugouFriendListenInvitesPage(
+        retained!.identity,
+        invitation: invite,
+      );
+    }
     if (target.kind == NoticeTargetKind.conversation) {
       if (widget.platform == MusicPlatform.netease) {
         return NeteaseChatPage(
@@ -73,7 +85,13 @@ class _NoticeContentState extends ConsumerState<MusicNoticeContentPage> {
         );
       }
       if (target.tag.isNotEmpty) {
-        return _KugouNoticeChatPage(account: retained!, target: target);
+        // Warm and cold notification entries use the same interactive chat as
+        // a profile/contact entry, with the exact server conversation tag.
+        return KugouPrivateChat(
+          retained!.identity,
+          KugouContact(id: target.id, name: target.name),
+          target: target,
+        );
       }
     }
     if (target.kind == NoticeTargetKind.user &&
@@ -83,6 +101,13 @@ class _NoticeContentState extends ConsumerState<MusicNoticeContentPage> {
           id: target.id,
           nickname: target.name.isEmpty ? '网易云用户' : target.name,
         ),
+      );
+    }
+    if (target.kind == NoticeTargetKind.user &&
+        widget.platform == MusicPlatform.kugou) {
+      return KugouUserProfilePage(
+        retained!.identity,
+        KugouContact(id: target.id, name: target.name),
       );
     }
     if (target.kind == NoticeTargetKind.comment ||
@@ -329,79 +354,6 @@ class _NoticeSongPage extends ConsumerWidget {
           child: const Text('查看评论'),
         ),
       ],
-    ),
-  );
-}
-
-class _KugouNoticeChatPage extends StatefulWidget {
-  const _KugouNoticeChatPage({required this.account, required this.target});
-  final NoticeAccount account;
-  final NoticeTarget target;
-  @override
-  State<_KugouNoticeChatPage> createState() => _KugouNoticeChatState();
-}
-
-class _KugouNoticeChatState extends State<_KugouNoticeChatPage> {
-  late Future<List<KugouNoticeChatMessage>> messages = _load();
-  Future<List<KugouNoticeChatMessage>> _load() async {
-    final rows = await readKugouNoticeHistory(widget.account, widget.target);
-    if ((await readNoticeAccount(MusicPlatform.kugou))?.scope !=
-        widget.account.scope) {
-      throw const FormatException('Retired conversation');
-    }
-    return rows;
-  }
-
-  @override
-  Widget build(BuildContext context) => PlatformPageFrame(
-    title: widget.target.name.isEmpty ? '酷狗好友' : widget.target.name,
-    child: FutureBuilder<List<KugouNoticeChatMessage>>(
-      future: messages,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return MusicNoticeCategoryPage(
-            platform: MusicPlatform.kugou,
-            target: widget.target,
-            reason: '会话暂时无法读取，已打开私信分类。',
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CupertinoActivityIndicator());
-        }
-        final rows = snapshot.data!;
-        return RefreshIndicator(
-          onRefresh: () async {
-            setState(() => messages = _load());
-            await messages;
-          },
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 160),
-            children: [
-              if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('暂时没有可读取的聊天记录'),
-                ),
-              for (final row in rows)
-                Align(
-                  alignment: row.sender == widget.account.identity.userId
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(16),
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: SelectableText(row.text),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
     ),
   );
 }

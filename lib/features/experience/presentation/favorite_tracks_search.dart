@@ -1,8 +1,12 @@
+import '../../../app/windows/desktop_search_field.dart';
+import '../../../shared/widgets/collection_track_search.dart';
 import '../../library/favorite_pins_provider.dart';
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/widgets/collection_header_chrome.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../../../shared/widgets/beta_music_chrome_scope.dart';
@@ -50,6 +54,7 @@ class FavoriteTracksSearch extends ConsumerStatefulWidget {
 
 class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   final _text = TextEditingController();
+  final _desktopFocus = FocusNode();
   Object? _owner;
   String _query = '';
   bool _editing = false;
@@ -131,6 +136,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
   void dispose() {
     _debounce?.cancel();
     ++_searchGeneration;
+    _desktopFocus.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -159,7 +165,25 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
           );
   }
 
+  Widget _desktopSearch() => DesktopSearchField(
+    controller: _text,
+    focus: _desktopFocus,
+    hint: '搜索收藏的歌名、歌手、专辑',
+    submitLabel: '搜索我的喜欢',
+    capsule: true,
+    expanded: true,
+    onChanged: _setQuery,
+    onClear: () {
+      _text.clear();
+      _setQuery('');
+    },
+    onSubmitted: _setQuery,
+  );
+
   Widget _body(BuildContext context, FavoriteTrackWindow? window) {
+    final dockClearance = isWindowsDesktop
+        ? BetaContentInsets.bottomOf(context)
+        : 0.0;
     final searching = _query.trim().isNotEmpty && window != null;
     final pins = ref.watch(favoritePinsProvider);
     final owner = ref.watch(activeLibraryOwnerProvider);
@@ -207,7 +231,8 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
                               ? 0
                               : MediaQuery.paddingOf(context).top + 14,
                           bottom: _editing
-                              ? lift +
+                              ? dockClearance +
+                                    lift +
                                     88 +
                                     MediaQuery.viewPaddingOf(context).bottom
                               : BetaContentInsets.musicBottomOf(context, 12),
@@ -218,21 +243,42 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
                               child: Builder(
                                 builder: (context) {
                                   if (widget.coverHeader) {
+                                    final cover =
+                                        widget.tracks.firstOrNull?.coverAsset ??
+                                        '';
                                     return LibraryCollectionMasthead(
                                       title: '我的喜欢',
-                                      cover: widget.tracks.isEmpty
-                                          ? ''
-                                          : widget.tracks.first.coverAsset,
+                                      showBackButton: !isWindowsDesktop,
+                                      hidePlaylistPlatformLabel: true,
+                                      search: isWindowsDesktop
+                                          ? _desktopSearch()
+                                          : CollectionSearchControl(
+                                              onPressed: () => setState(
+                                                () => _editing = true,
+                                              ),
+                                            ),
+                                      cover: cover,
+                                      showCount: false,
                                       total: ref.watch(
                                         favoriteCollectionCountProvider,
                                       ),
                                       toolbarActions: [
-                                        IconButton(
-                                          tooltip: '新建歌单',
-                                          onPressed: widget.onCreatePlaylist,
-                                          icon: const Icon(Icons.add_rounded),
-                                        ),
+                                        if (!isWindowsDesktop)
+                                          CollectionCreatePlaylistButton(
+                                            onPressed: widget.onCreatePlaylist,
+                                          ),
                                       ],
+                                    );
+                                  }
+                                  if (isWindowsDesktop) {
+                                    return Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        22,
+                                        10,
+                                        16,
+                                        8,
+                                      ),
+                                      child: _desktopSearch(),
                                     );
                                   }
                                   return EditorialHeader(
@@ -253,7 +299,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
                                           icon: Icon(
                                             _editing
                                                 ? CupertinoIcons.xmark
-                                                : CupertinoIcons.search,
+                                                : musicSearchIcon,
                                           ),
                                           onPressed: () => _editing
                                               ? _close()
@@ -309,12 +355,12 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
                   ),
                 ),
               ),
-              if (_editing)
+              if (!isWindowsDesktop && _editing)
                 Positioned(
                   key: const ValueKey('favorite-keyboard-composer'),
                   left: 0,
                   right: 0,
-                  bottom: lift,
+                  bottom: lift + dockClearance,
                   child: SafeArea(
                     top: false,
                     bottom: !keyboard,
@@ -328,7 +374,7 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
                         singleLine: true,
                         autofocus: true,
                         expandOnPress: false,
-                        actionIcon: CupertinoIcons.search,
+                        actionIcon: musicSearchIcon,
                         sendLabel: '搜索我的喜欢',
                         onChanged: _setQuery,
                         onSubmitted: _setQuery,

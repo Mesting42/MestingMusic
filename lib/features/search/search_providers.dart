@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/persistence/app_preferences.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../music_platform/data/embedded_kugou_music_source.dart';
 import '../music_platform/data/platform_search_repository.dart';
 import '../music_platform/data/music_platform_api.dart';
@@ -169,6 +170,9 @@ class MusicSearchController extends Notifier<MusicSearchState> {
   int _page = 0;
   Completer<void>? _platformAbort;
 
+  bool get _usesWindowsQishuiResults =>
+      isWindowsDesktop && ref.read(usesQishuiProvider);
+
   void _cancelPlatform() {
     final abort = _platformAbort;
     _platformAbort = null;
@@ -275,10 +279,17 @@ class MusicSearchController extends Notifier<MusicSearchState> {
     ref.read(musicSearchRepositoryProvider).cancelActiveSearch();
     _scheduledQuery = query;
     _beginQuery(query);
+    if (_usesWindowsQishuiResults) _rememberQuery(query);
     await _search(query, _generation);
   }
 
   Future<void> retry() => submit(state.query);
+
+  /// Search pages with their own repository share the account-scoped history.
+  void rememberRecentSearch(String value) {
+    final query = value.trim();
+    if (query.isNotEmpty) _rememberQuery(query);
+  }
 
   void removeRecentSearch(String query) {
     final recent = [...state.recentSearches]..remove(query);
@@ -289,6 +300,11 @@ class MusicSearchController extends Notifier<MusicSearchState> {
 
   Future<void> _search(String query, int generation) async {
     if (DistributionChannel.isBeta) {
+      // The embedded Soda catalogue owns its cursor and result requests.
+      if (_usesWindowsQishuiResults) {
+        state = state.copyWith(isLoading: false);
+        return;
+      }
       await _searchPlatform(query, generation, reset: true);
       return;
     }

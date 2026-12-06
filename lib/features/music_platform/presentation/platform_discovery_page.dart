@@ -14,6 +14,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/artwork_image.dart';
+import '../../../shared/models/playlist_play_count.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import '../../../shared/widgets/track_artwork.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
 import '../../player/presentation/music_hub_top_bar.dart';
@@ -208,8 +210,10 @@ class _TrackList extends ConsumerWidget {
         ),
         onTap: () async {
           try {
-            SongListTools.remember(context, track);
-            await playBetaSelection(context, ref, track);
+            final played = await playBetaSelection(context, ref, track);
+            if (played && context.mounted) {
+              SongListTools.remember(context, track);
+            }
           } catch (error) {
             if (context.mounted) {
               showPlatformFailure(context, error);
@@ -265,12 +269,16 @@ class _FeaturedPlaylists extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               leading: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: ArtworkImage(
-                  uri:
-                      '${row['sizable_cover'] ?? row['imgurl'] ?? row['pic'] ?? ''}'
-                          .replaceAll('{size}', '400'),
-                  width: 56,
-                  height: 56,
+                child: PlaylistPlayCountOverlay(
+                  count: playlistPlayCount(row),
+                  compact: true,
+                  child: ArtworkImage(
+                    uri:
+                        '${row['sizable_cover'] ?? row['imgurl'] ?? row['pic'] ?? ''}'
+                            .replaceAll('{size}', '400'),
+                    width: 56,
+                    height: 56,
+                  ),
                 ),
               ),
               title: Text(

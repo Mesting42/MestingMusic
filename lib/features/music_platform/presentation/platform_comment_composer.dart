@@ -5,6 +5,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../experience/presentation/beta_bottom_bar.dart';
 import '../../../shared/widgets/beta_glass_action.dart';
 import '../../../shared/widgets/beta_activity_indicator.dart';
+import '../../../app/windows/desktop_glass.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../themes/music_typography.dart';
 
 /// Input and send are sibling glass surfaces. Nesting a glass button inside a
@@ -19,6 +21,7 @@ class PlatformCommentComposer extends StatelessWidget {
     this.reply,
     this.onCancelReply,
     this.hintText,
+    this.leading,
     this.sendLabel = '发送评论',
     this.actionIcon = CupertinoIcons.arrow_up,
     this.expandOnPress = true,
@@ -40,6 +43,7 @@ class PlatformCommentComposer extends StatelessWidget {
   /// Chat uses exactly the same optical surfaces as comments; only the copy
   /// changes. Keep the renderer and keyboard behaviour in this one component.
   final String? hintText;
+  final Widget? leading;
   final String sendLabel;
   final IconData actionIcon;
   final bool expandOnPress, singleLine, autofocus;
@@ -75,13 +79,9 @@ class PlatformCommentComposer extends StatelessWidget {
           children: [
             Expanded(
               child: RepaintBoundary(
-                child: GlassContainer(
-                  key: const ValueKey('comment-liquid-glass-input'),
-                  useOwnLayer: true,
-                  quality: GlassQuality.premium,
-                  settings: betaMusicPillGlass(context),
-                  shape: const LiquidRoundedRectangle(borderRadius: 24),
-                  child: TextField(
+                child: _inputSurface(
+                  context,
+                  TextField(
                     contextMenuBuilder: buildBetaEditingMenu,
                     selectionControls: mestingTextSelectionControls,
                     cursorRadius: const Radius.circular(1),
@@ -107,6 +107,7 @@ class PlatformCommentComposer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText:
                           hintText ?? (reply == null ? '写下你的评论…' : '回复评论…'),
+                      prefixIcon: leading,
                       counterText: '',
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
@@ -137,28 +138,42 @@ class PlatformCommentComposer extends StatelessWidget {
                   child: IgnorePointer(
                     ignoring: sending,
                     child: RepaintBoundary(
-                      child: GlassButton.custom(
-                        key: const ValueKey('comment-blue-glass-send'),
-                        // Busy is not a faded disabled material. Block interaction
-                        // above while keeping blue glass and white spinner opaque.
-                        onTap: () {
-                          if (!sending) onSend();
-                        },
-                        width: 48,
-                        height: 48,
-                        useOwnLayer: true,
-                        quality: GlassQuality.premium,
-                        stretch: expandOnPress ? .15 : 0,
-                        interactionScale: expandOnPress ? null : 1,
-                        shape: const LiquidRoundedRectangle(borderRadius: 24),
-                        settings: betaBlueActionGlass,
-                        child: sending
-                            ? const BetaActivityIndicator(
-                                color: Colors.white,
-                                radius: 12,
-                              )
-                            : Icon(actionIcon, color: Colors.white, size: 23),
-                      ),
+                      child: isWindowsDesktop
+                          ? BetaGlassAction(
+                              key: const ValueKey('comment-blue-glass-send'),
+                              label: sendLabel,
+                              icon: actionIcon,
+                              loading: sending,
+                              onPressed: onSend,
+                            )
+                          : GlassButton.custom(
+                              key: const ValueKey('comment-blue-glass-send'),
+                              // Busy is not a faded disabled material. Block interaction
+                              // above while keeping blue glass and white spinner opaque.
+                              onTap: () {
+                                if (!sending) onSend();
+                              },
+                              width: 48,
+                              height: 48,
+                              useOwnLayer: true,
+                              quality: GlassQuality.premium,
+                              stretch: expandOnPress ? .15 : 0,
+                              interactionScale: expandOnPress ? null : 1,
+                              shape: const LiquidRoundedRectangle(
+                                borderRadius: 24,
+                              ),
+                              settings: betaBlueActionGlass,
+                              child: sending
+                                  ? const BetaActivityIndicator(
+                                      color: Colors.white,
+                                      radius: 12,
+                                    )
+                                  : Icon(
+                                      actionIcon,
+                                      color: Colors.white,
+                                      size: 23,
+                                    ),
+                            ),
                     ),
                   ),
                 ),
@@ -169,4 +184,19 @@ class PlatformCommentComposer extends StatelessWidget {
       ],
     ),
   );
+
+  Widget _inputSurface(BuildContext context, Widget field) {
+    const key = ValueKey('comment-liquid-glass-input');
+    if (isWindowsDesktop) {
+      return DesktopGlass.playbackDock(key: key, radius: 24, child: field);
+    }
+    return GlassContainer(
+      key: key,
+      useOwnLayer: true,
+      quality: GlassQuality.premium,
+      settings: betaMusicPillGlass(context),
+      shape: const LiquidRoundedRectangle(borderRadius: 24),
+      child: field,
+    );
+  }
 }

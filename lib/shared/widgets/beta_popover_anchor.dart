@@ -8,10 +8,12 @@ class BetaPopoverAnchor extends StatefulWidget {
     required this.foreground,
     required this.child,
     this.radius = 24,
+    this.surfaceTint,
     super.key,
   });
   final Widget foreground, child;
   final double radius;
+  final Color? surfaceTint;
 
   static BetaPopoverLease? claim(Rect rect) {
     for (final state in _anchors.toList().reversed) {
@@ -54,6 +56,7 @@ class BetaPopoverLease {
   final TextStyle textStyle;
   Widget get foreground => _owner.widget.foreground;
   double get radius => _owner.widget.radius;
+  Color? get surfaceTint => _owner.widget.surfaceTint;
   void activate() => _owner.setBorrowed(true);
   void release() => _owner.setBorrowed(false);
 }

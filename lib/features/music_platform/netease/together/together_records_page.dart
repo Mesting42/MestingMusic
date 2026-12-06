@@ -1,4 +1,5 @@
 import '../../../../shared/widgets/beta_page_motion.dart';
+import '../../../../core/platform/windows_desktop.dart';
 import '../../presentation/platform_lazy_list.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -189,6 +190,7 @@ class _RecordPageState extends ConsumerState<NeteaseTogetherRecordPage> {
         MediaQuery.textScalerOf(context).scale(18) > 22;
     return PlatformPageFrame(
       title: '和TA的一起听',
+      desktopMaxWidth: 720,
       centerTitle: true,
       titleFontSize: compactHeader ? 16 : 18,
       musicChrome: false,
@@ -219,62 +221,32 @@ class _RecordPageState extends ConsumerState<NeteaseTogetherRecordPage> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
               children: [
                 PlatformPanel(
-                  child: Column(
-                    children: [
-                      Row(
+                  child: LayoutBuilder(
+                    builder: (context, area) {
+                      final inline =
+                          isWindowsDesktop &&
+                          area.maxWidth >= 440 &&
+                          MediaQuery.textScalerOf(context).scale(16) <= 22;
+                      return Flex(
+                        direction: inline ? Axis.horizontal : Axis.vertical,
                         children: [
-                          _Avatar(peer, size: 64),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _name(peer),
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(switch (record.online ?? peer?.online) {
-                                  true => '在线',
-                                  false => '离线',
-                                  _ => '在线状态暂未获取',
-                                }),
-                              ],
-                            ),
+                          if (inline)
+                            Expanded(
+                              child: _friendIdentity(context, peer, record),
+                            )
+                          else
+                            _friendIdentity(context, peer, record),
+                          SizedBox(
+                            width: inline ? 12 : 0,
+                            height: inline ? 0 : 16,
                           ),
+                          _friendActions(context, record, peer, canAct),
                         ],
-                      ),
-                      const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          BetaGlassButton(
-                            onPressed: canAct
-                                ? () => _open<void>(
-                                    context,
-                                    NeteaseChatPage(peer: _person(peer!)),
-                                  )
-                                : null,
-                            child: const Text('聊天'),
-                          ),
-                          BetaGlassButton(
-                            onPressed: canAct && record.canInvite != false
-                                ? () => _open<void>(
-                                    context,
-                                    NeteaseTogetherPage(
-                                      invitee: _person(peer!),
-                                    ),
-                                  )
-                                : null,
-                            child: const Text('再次邀请'),
-                          ),
-                        ],
-                      ),
-                    ],
+                      );
+                    },
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 _ReportPanel(
                   record: record,
                   peer: peer,
@@ -305,6 +277,58 @@ class _RecordPageState extends ConsumerState<NeteaseTogetherRecordPage> {
             ),
     );
   }
+
+  Widget _friendIdentity(
+    BuildContext context,
+    NeteaseTogetherProfile? peer,
+    NeteaseTogetherRecord record,
+  ) => Row(
+    children: [
+      _Avatar(peer, size: isWindowsDesktop ? 50 : 64),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_name(peer), style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(switch (record.online ?? peer?.online) {
+              true => '在线',
+              false => '离线',
+              _ => '在线状态暂未获取',
+            }),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _friendActions(
+    BuildContext context,
+    NeteaseTogetherRecord record,
+    NeteaseTogetherProfile? peer,
+    bool canAct,
+  ) => Wrap(
+    spacing: 10,
+    runSpacing: 10,
+    children: [
+      BetaGlassButton(
+        onPressed: canAct
+            ? () => _open<void>(context, NeteaseChatPage(peer: _person(peer!)))
+            : null,
+        child: const Text('聊天'),
+      ),
+      BetaGlassButton(
+        onPressed: canAct && record.canInvite != false
+            ? () => _open<void>(
+                context,
+                NeteaseTogetherPage(invitee: _person(peer!)),
+              )
+            : null,
+        child: const Text('再次邀请'),
+      ),
+    ],
+  );
 }
 
 class _ReportPanel extends StatelessWidget {
@@ -324,127 +348,148 @@ class _ReportPanel extends StatelessWidget {
   final VoidCallback? collect;
   final VoidCallback share;
   @override
-  Widget build(BuildContext context) => Container(
-    key: const ValueKey('together-report-panel'),
-    decoration: BoxDecoration(
-      color: const Color(0xFFC72C43),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                '一起听',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: MusicTypography.bodySize,
-                  fontWeight: MusicTypography.titleWeight,
+  Widget build(BuildContext context) {
+    final desktop = isWindowsDesktop;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final heading = desktop ? scheme.onSurface : Colors.white;
+    final metricInk = desktop && dark
+        ? const Color(0xfff6a4ae)
+        : const Color(0xFF9D2137);
+    return Container(
+      key: const ValueKey('together-report-panel'),
+      decoration: BoxDecoration(
+        color: desktop
+            ? (dark ? const Color(0xff2d2927) : const Color(0xfff7f1ec))
+            : const Color(0xFFC72C43),
+        border: desktop ? Border.all(color: scheme.outlineVariant) : null,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '一起听',
+                  style: TextStyle(
+                    color: heading,
+                    fontSize: MusicTypography.bodySize,
+                    fontWeight: MusicTypography.titleWeight,
+                  ),
                 ),
               ),
-            ),
-            Text(_date(date), style: const TextStyle(color: Colors.white)),
-          ],
-        ),
-        const SizedBox(height: 26),
-        _AvatarPair(self: record.self, peer: peer),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
+              Text(_date(date), style: TextStyle(color: heading)),
+            ],
           ),
-          child: DefaultTextStyle.merge(
-            style: const TextStyle(
-              color: Color(0xFF9D2137),
-              fontSize: MusicTypography.subheadlineSize,
-              height: 1.5,
+          const SizedBox(height: 26),
+          _AvatarPair(self: record.self, peer: peer),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+            decoration: BoxDecoration(
+              color: desktop ? scheme.surfaceContainerLowest : Colors.white,
+              borderRadius: BorderRadius.circular(20),
             ),
-            child: Column(
-              children: [
-                Text(
-                  record.distanceKilometres == null
-                      ? '距离暂未提供'
-                      : record.distanceKilometres! <= .1
-                      ? '我们近在彼此身边'
-                      : '我们相距${record.distanceKilometres!.toStringAsFixed(2)}公里',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 28),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final metrics = [
-                      _ReportMetric(
-                        label: '本次一起听了',
-                        value: _count(record.songCount),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                color: metricInk,
+                fontSize: MusicTypography.subheadlineSize,
+                height: 1.5,
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    record.distanceKilometres == null
+                        ? '距离暂未提供'
+                        : record.distanceKilometres! <= .1
+                        ? '我们近在彼此身边'
+                        : '我们相距${record.distanceKilometres!.toStringAsFixed(2)}公里',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 28),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final metrics = [
+                        _ReportMetric(
+                          label: '本次一起听了',
+                          value: _count(record.songCount),
+                        ),
+                        _ReportMetric(
+                          label: '本次陪伴彼此',
+                          value: togetherRecordDuration(record.duration),
+                        ),
+                      ];
+                      return constraints.maxWidth < 240 ||
+                              MediaQuery.textScalerOf(context).scale(16) > 20
+                          ? Column(
+                              children: [
+                                metrics[0],
+                                const SizedBox(height: 20),
+                                metrics[1],
+                              ],
+                            )
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: metrics[0]),
+                                const SizedBox(width: 16),
+                                Expanded(child: metrics[1]),
+                              ],
+                            );
+                    },
+                  ),
+                  if (collect != null) ...[
+                    const SizedBox(height: 20),
+                    // Keep the normal clear glass button, with a readable light-theme
+                    // foreground on the intentionally white report in either mode.
+                    Theme(
+                      data: Theme.of(context).copyWith(
+                        brightness: desktop
+                            ? scheme.brightness
+                            : Brightness.light,
+                        colorScheme: ColorScheme.fromSeed(
+                          brightness: desktop
+                              ? scheme.brightness
+                              : Brightness.light,
+                          seedColor: const Color(0xFFC72C43),
+                        ),
                       ),
-                      _ReportMetric(
-                        label: '本次陪伴彼此',
-                        value: togetherRecordDuration(record.duration),
-                      ),
-                    ];
-                    return constraints.maxWidth < 240 ||
-                            MediaQuery.textScalerOf(context).scale(16) > 20
-                        ? Column(
-                            children: [
-                              metrics[0],
-                              const SizedBox(height: 20),
-                              metrics[1],
-                            ],
-                          )
-                        : Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: metrics[0]),
-                              const SizedBox(width: 16),
-                              Expanded(child: metrics[1]),
-                            ],
-                          );
-                  },
-                ),
-                if (collect != null) ...[
-                  const SizedBox(height: 20),
-                  // Keep the normal clear glass button, with a readable light-theme
-                  // foreground on the intentionally white report in either mode.
-                  Theme(
-                    data: Theme.of(context).copyWith(
-                      brightness: Brightness.light,
-                      colorScheme: ColorScheme.fromSeed(
-                        seedColor: const Color(0xFFC72C43),
+                      child: BetaGlassButton(
+                        key: const ValueKey('together-collect-songs'),
+                        loading: collecting,
+                        onPressed: collect,
+                        child: const Text('收藏到歌单'),
                       ),
                     ),
-                    child: BetaGlassButton(
-                      key: const ValueKey('together-collect-songs'),
-                      loading: collecting,
-                      onPressed: collect,
-                      child: const Text('收藏到歌单'),
-                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  Divider(
+                    color: desktop
+                        ? scheme.outlineVariant
+                        : const Color(0xFFE7C9CD),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    '累计 ${_count(record.totalSongCount)}\n${togetherRecordDuration(record.totalDuration)}',
+                    textAlign: TextAlign.center,
                   ),
                 ],
-                const SizedBox(height: 28),
-                const Divider(color: Color(0xFFE7C9CD)),
-                const SizedBox(height: 18),
-                Text(
-                  '累计 ${_count(record.totalSongCount)}\n${togetherRecordDuration(record.totalDuration)}',
-                  textAlign: TextAlign.center,
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 22),
-        BetaGlassButton(
-          key: const ValueKey('together-share-report'),
-          loading: sharing,
-          onPressed: share,
-          child: const Text('分享报告'),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 22),
+          BetaGlassButton(
+            key: const ValueKey('together-share-report'),
+            loading: sharing,
+            onPressed: share,
+            child: const Text('分享报告'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ReportMetric extends StatelessWidget {

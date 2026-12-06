@@ -5,6 +5,8 @@ import 'official_report_extras_view.dart';
 import '../../presentation/song_actions_sheet.dart';
 import '../../../../shared/widgets/song_list_tools.dart';
 import '../../../../shared/widgets/beta_page_motion.dart';
+import '../../../../core/platform/windows_desktop.dart';
+import '../../../../shared/widgets/desktop_back_shortcuts.dart';
 import '../../../../shared/widgets/beta_swipe_pages.dart';
 import 'dart:async';
 import 'dart:ui' show lerpDouble;
@@ -142,7 +144,7 @@ class _ListeningFootprintPageState
         unawaited(_refresh());
       });
     }
-    return PlatformStyle(
+    final report = PlatformStyle(
       artworkReadiness: false,
       child: BetaPageSearchLayout(
         controller: _search,
@@ -226,6 +228,14 @@ class _ListeningFootprintPageState
             ),
           ),
         ),
+      ),
+    );
+    if (!isWindowsDesktop) return report;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1080),
+        child: report,
       ),
     );
   }
@@ -734,11 +744,13 @@ class _FootprintHeader extends StatelessWidget {
             color: scheme.surface.withValues(alpha: .94),
             child: Stack(
               children: [
-                Positioned(
-                  top: top + 6,
-                  left: 18,
-                  child: const BetaGlassBackButton(),
-                ),
+                // The desktop tab supplies its own back button above search.
+                if (!DesktopShellBack.isVisibleOf(context))
+                  Positioned(
+                    top: top + 6,
+                    left: 18,
+                    child: BetaGlassBackButton(compact: isWindowsDesktop),
+                  ),
                 Positioned(
                   top: top + 6,
                   right: 18,

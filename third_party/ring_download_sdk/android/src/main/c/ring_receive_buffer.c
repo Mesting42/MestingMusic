@@ -22,6 +22,7 @@
 #define RING_BINDINGS 8
 #define RING_FD_BOUND 2048
 #define RING_REQUEST (1024*1024)
+#define RING_LAB_REQUEST (2*RING_REQUEST)
 #define RING_SCAN_NS 12000000LL
 enum { RING_OK, RING_INVALID, RING_UNAVAILABLE, RING_LIMIT, RING_EXPIRED };
 struct ring_binding { int family,port,local; unsigned char address[16]; };
@@ -93,12 +94,14 @@ static int ring_socket_matches(const struct sockaddr_storage *socket,const struc
     unsigned char zero[16]={0};size_t length=binding->family==AF_INET?4:16;
     return !memcmp(address,zero,length) || !memcmp(address,binding->address,length);
 }
-static void ring_tune(struct ring_binding *bindings,size_t count,int64_t deadline,struct ring_result *result) {
+static void ring_tune(struct ring_binding *bindings,size_t count,int64_t deadline,
+        int requested,struct ring_result *result) {
     memset(result,0,sizeof(*result));
     struct ring_match matches[RING_BINDINGS];
     for(size_t i=0;i<RING_BINDINGS;++i){matches[i].fd=-1;matches[i].ambiguous=0;matches[i].cookie=0;}
     DIR *directory=NULL;int duplicate=-1;
-    if(!count || count>RING_BINDINGS){result->values[0]=RING_INVALID;return;}
+    if(!count || count>RING_BINDINGS || (requested!=0 && requested!=RING_REQUEST && requested!=RING_LAB_REQUEST)
+            || (!requested && count!=1)){result->values[0]=RING_INVALID;return;}
     for(size_t i=0;i<count;++i) {
         bindings[i].local=0;
         if((bindings[i].family!=AF_INET && bindings[i].family!=AF_INET6) ||
@@ -159,8 +162,11 @@ static void ring_tune(struct ring_binding *bindings,size_t count,int64_t deadlin
             result->values[5]++;continue;
         }
         result->values[1]++;
-        int requested=RING_REQUEST;
-        if(before<2*RING_REQUEST && setsockopt(match->fd,SOL_SOCKET,SO_RCVBUF,&requested,sizeof(requested))) {
+        if(!requested) {
+            result->values[6]=before;
+            continue;
+        }
+        if(before<2*requested && setsockopt(match->fd,SOL_SOCKET,SO_RCVBUF,&requested,sizeof(requested))) {
             result->values[5]++;continue;
         }
         if(ring_buffer(match->fd,&after)){result->values[5]++;continue;}
@@ -184,13 +190,13 @@ done:
 
 #ifndef RING_RECEIVE_SELFTEST
 #include <jni.h>
-JNIEXPORT jintArray JNICALL Java_asia_csnas_ringdownload_RingRtcReceiveBuffer_nativeTune(
-        JNIEnv *env,jclass type,jobjectArray addresses,jintArray ports) {
-    (void)type;struct ring_result result;memset(&result,0,sizeof(result));result.values[0]=RING_INVALID;
+static jintArray ring_bridge(JNIEnv *env,jobjectArray addresses,jintArray ports,int requested) {
+    struct ring_result result;memset(&result,0,sizeof(result));result.values[0]=RING_INVALID;
     struct ring_binding bindings[RING_BINDINGS];
     if(!addresses || !ports)goto reply;
     jsize count=(*env)->GetArrayLength(env,addresses);
-    if(count<1 || count>RING_BINDINGS || (*env)->GetArrayLength(env,ports)!=count)goto reply;
+    if(count<1 || count>RING_BINDINGS || (!requested && count!=1) ||
+            (*env)->GetArrayLength(env,ports)!=count)goto reply;
     jint numbers[RING_BINDINGS];(*env)->GetIntArrayRegion(env,ports,0,count,numbers);
     for(jsize i=0;i<count;++i) {
         jstring value=(jstring)(*env)->GetObjectArrayElement(env,addresses,i);
@@ -203,11 +209,26 @@ JNIEXPORT jintArray JNICALL Java_asia_csnas_ringdownload_RingRtcReceiveBuffer_na
     }
     int64_t now=ring_now();
     if(now<0){result.values[0]=RING_UNAVAILABLE;goto reply;}
-    ring_tune(bindings,(size_t)count,now+RING_SCAN_NS,&result);
+    ring_tune(bindings,(size_t)count,now+RING_SCAN_NS,requested,&result);
 reply: {
     jintArray output=(*env)->NewIntArray(env,7);
     if(output)(*env)->SetIntArrayRegion(env,output,0,7,result.values);
     return output;
 }
+}
+JNIEXPORT jintArray JNICALL Java_asia_csnas_ringdownload_RingRtcReceiveBuffer_nativeTune(
+        JNIEnv *env,jclass type,jobjectArray addresses,jintArray ports) {
+    (void)type;
+    return ring_bridge(env,addresses,ports,RING_REQUEST);
+}
+JNIEXPORT jintArray JNICALL Java_asia_csnas_ringdownload_RingRtcReceiveBuffer_nativeRead(
+        JNIEnv *env,jclass type,jobjectArray addresses,jintArray ports) {
+    (void)type;
+    return ring_bridge(env,addresses,ports,0);
+}
+JNIEXPORT jintArray JNICALL Java_asia_csnas_ringdownload_RingRtcReceiveBuffer_nativeTuneLarge(
+        JNIEnv *env,jclass type,jobjectArray addresses,jintArray ports) {
+    (void)type;
+    return ring_bridge(env,addresses,ports,RING_LAB_REQUEST);
 }
 #endif

@@ -104,6 +104,28 @@ class NeteaseArtworkRepository {
 
   Future<List<String>> playlist(String id) =>
       _limited(() => BrowseResponseCache.live(() => _playlist(id)));
+
+  /// Some date lists contain only a date. Use that date's own recommendation
+  /// cover or its songs' artwork, through the same visible-row request limit.
+  Future<List<String>> history(String date, {bool refresh = false}) =>
+      _limited(() async {
+        final payload = await music.call('/history/recommend/songs/detail', {
+          'offset': 0,
+          'limit': 30,
+          'date': date,
+        });
+        final data = NeteaseMusicRepository.object(payload['data']);
+        final songs = NeteaseMusicRepository.rows(
+          data['songs'] ?? payload['songs'],
+        );
+        final covers = <String>{
+          neteaseArtwork(data),
+          neteaseArtwork(payload),
+          for (final song in songs) neteaseArtwork(neteaseSongMetadata(song)),
+        };
+        return covers.where((cover) => cover.isNotEmpty).toList();
+      }, live: refresh);
+
   Future<List<String>> _playlist(String id) async {
     final payload = await music.call('/playlist/detail', {'id': id, 'n': 1});
     final row = NeteaseMusicRepository.object(payload['playlist']);
@@ -139,7 +161,8 @@ class _ItemArtworkState extends ConsumerState<NeteaseItemArtwork> {
   // normal image retry instead of waiting for a request that cannot run.
   bool get _canRecoverMetadata =>
       widget.item.kind == NeteaseEntity.category ||
-      widget.item.kind == NeteaseEntity.playlist;
+      widget.item.kind == NeteaseEntity.playlist ||
+      widget.item.kind == NeteaseEntity.date;
   @override
   void didUpdateWidget(covariant NeteaseItemArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -167,15 +190,20 @@ class _ItemArtworkState extends ConsumerState<NeteaseItemArtwork> {
       _retainingRow = _retainingRow || explicit;
     });
     try {
-      final candidates = widget.item.kind == NeteaseEntity.category
-          ? [
-              await repository.category(
-                widget.item.name,
-                refresh: explicit,
-                rejected: explicit ? _uri : '',
-              ),
-            ]
-          : await repository.playlist(widget.item.id);
+      final candidates = switch (widget.item.kind) {
+        NeteaseEntity.category => [
+          await repository.category(
+            widget.item.name,
+            refresh: explicit,
+            rejected: explicit ? _uri : '',
+          ),
+        ],
+        NeteaseEntity.date => await repository.history(
+          widget.item.id,
+          refresh: explicit,
+        ),
+        _ => await repository.playlist(widget.item.id),
+      };
       if (!mounted || epoch != _epoch || !identical(repository, _repository)) {
         return;
       }

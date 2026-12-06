@@ -425,6 +425,26 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Windows empty library puts one set of import actions in the main content',
+    (tester) async {
+      final repository = _Repository();
+      await mount(tester, repository, width: 1024);
+      expect(find.text('还没有本地音乐'), findsOneWidget);
+      final scan = find.text('扫描音乐文件夹').hitTestable();
+      expect(scan, findsOneWidget);
+      expect(find.text('导入文件').hitTestable(), findsOneWidget);
+      expect(find.text('导入文件夹').hitTestable(), findsOneWidget);
+      expect(
+        tester.getCenter(scan).dy,
+        greaterThan(tester.getCenter(find.text('还没有本地音乐')).dy),
+      );
+      expect(repository.scans, 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
   testWidgets('file and folder import remain side by side at phone width', (
     tester,
   ) async {

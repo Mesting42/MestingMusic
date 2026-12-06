@@ -1,3 +1,6 @@
+import './desktop_platform_switch.dart';
+import 'platform_app_icon.dart';
+import 'platform_sign_out.dart';
 import '../qishui/qishui_login_page.dart';
 import 'dart:async';
 import 'package:go_router/go_router.dart';
@@ -14,16 +17,20 @@ import '../../../shared/widgets/beta_music_chrome_scope.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import '../../../core/security/credential_failure.dart';
 import '../../auth/presentation/beta_welcome_page.dart';
+import '../../auth/presentation/entry_glass.dart';
+import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../domain/platform_session.dart';
+import '../guest_platform.dart';
 import '../music_platform_providers.dart';
 import 'platform_display_snapshots.dart';
 import 'platform_home_visit.dart';
 import '../netease/netease_login.dart';
 import 'platform_account_page.dart';
 import '../../themes/music_typography.dart';
+import '../../themes/glass_interaction.dart';
 
-/// Platform selection owns navigation only. Forms, glass controls and page
-/// movement are the same components used by the existing Kugou login.
+/// Each option opens the same dedicated authentication route from any caller.
 class PlatformLoginOptionsPage extends StatelessWidget {
   const PlatformLoginOptionsPage({
     required this.platform,
@@ -33,69 +40,217 @@ class PlatformLoginOptionsPage extends StatelessWidget {
   final bool retainCurrentPlatform;
   final MusicPlatform platform;
 
+  static const _kugouMethods = [
+    (PlatformLoginMethod.phone, '手机号登录', Icons.phone_iphone_rounded),
+    (PlatformLoginMethod.kugouQr, '酷狗扫码登录', Icons.qr_code_scanner_rounded),
+    (PlatformLoginMethod.wechatQr, '微信扫码登录', Icons.qr_code_scanner_rounded),
+    (PlatformLoginMethod.qqQr, 'QQ 扫码登录', Icons.qr_code_scanner_rounded),
+  ];
+
   Future<void> _open(BuildContext context, Widget page) async {
-    final result = await Navigator.of(context).push<bool>(betaEntryRoute(page));
+    final result = await Navigator.of(context).push<bool>(betaLoginRoute(page));
     if (result == true && context.mounted) Navigator.of(context).pop(true);
   }
 
   @override
-  Widget build(BuildContext context) => _AccountChoiceFrame(
-    title: '${platform.label}登录',
-    children: [
-      if (platform == MusicPlatform.qishui)
-        BetaGlassButton(
-          onPressed: () => _open(context, const QishuiLoginPage()),
-          child: const Text('汽水音乐扫码登录'),
-        )
-      else if (platform == MusicPlatform.kugou)
-        for (final item in const [
-          (PlatformLoginMethod.phone, '手机号登录'),
-          (PlatformLoginMethod.kugouQr, '酷狗扫码登录'),
-          (PlatformLoginMethod.wechatQr, '微信扫码登录'),
-          (PlatformLoginMethod.qqQr, 'QQ 扫码登录'),
-        ]) ...[
-          BetaGlassButton(
-            onPressed: () => _open(
-              context,
-              PlatformAccountPage(
-                initialMethod: item.$1,
-                loginOnly: true,
-                retainCurrentPlatform: retainCurrentPlatform,
-              ),
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final options = switch (platform) {
+      MusicPlatform.kugou => [
+        for (final (method, label, icon) in _kugouMethods)
+          (
+            label: label,
+            leading: switch (method) {
+              PlatformLoginMethod.wechatQr => _brandIcon('wechat', primary),
+              PlatformLoginMethod.qqQr => _brandIcon('qq', primary),
+              _ => Icon(icon, color: primary, size: 22),
+            },
+            page: PlatformAccountPage(
+              initialMethod: method,
+              loginOnly: true,
+              retainCurrentPlatform: retainCurrentPlatform,
             ),
-            child: Text(item.$2),
           ),
-          const SizedBox(height: 14),
-        ]
-      else
-        for (final method in NeteaseLoginMethod.values) ...[
-          BetaGlassButton(
-            onPressed: () => _open(
-              context,
-              PlatformAccountPage(
-                platform: platform,
-                neteaseMethod: method,
-                loginOnly: true,
-                retainCurrentPlatform: retainCurrentPlatform,
-              ),
+      ],
+      MusicPlatform.netease => [
+        for (final method in NeteaseLoginMethod.values)
+          (
+            label: method.label,
+            leading: Icon(
+              switch (method) {
+                NeteaseLoginMethod.qr => Icons.qr_code_scanner_rounded,
+                NeteaseLoginMethod.sms => Icons.phone_iphone_rounded,
+                NeteaseLoginMethod.phonePassword => Icons.lock_outline_rounded,
+                NeteaseLoginMethod.email => Icons.mail_outline_rounded,
+              },
+              color: primary,
+              size: 22,
             ),
-            child: Text(method.label),
+            page: PlatformAccountPage(
+              platform: platform,
+              neteaseMethod: method,
+              loginOnly: true,
+              retainCurrentPlatform: retainCurrentPlatform,
+            ),
           ),
-          const SizedBox(height: 14),
+      ],
+      MusicPlatform.qishui => [
+        (
+          label: '汽水音乐扫码登录',
+          leading: Icon(
+            Icons.qr_code_scanner_rounded,
+            color: primary,
+            size: 22,
+          ),
+          page: const QishuiLoginPage(),
+        ),
+      ],
+    };
+    final title = '${platform.label}登录';
+    if (isWindowsDesktop && platform == MusicPlatform.kugou) {
+      return EntryChoiceFrame(
+        desktopLogin: true,
+        desktopLargeBrand: true,
+        routeKey: const ValueKey('kugou-glass-login-choice'),
+        desktopHeading: EntryDesktopPlatformHeading(
+          mark: DesktopEntryPlatformMark(platform),
+          title: title,
+        ),
+        children: [
+          EntryChoiceTile(
+            title: options.first.label,
+            leading: options.first.leading,
+            highlight: true,
+            onTap: () => _open(context, options.first.page),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontal =
+                  constraints.maxWidth >= 390 &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 20;
+              if (!horizontal) {
+                return Column(
+                  spacing: 8,
+                  children: [
+                    for (final option in options.skip(1))
+                      EntryChoiceTile(
+                        title: option.label,
+                        leading: option.leading,
+                        onTap: () => _open(context, option.page),
+                      ),
+                  ],
+                );
+              }
+              return Row(
+                spacing: 10,
+                children: [
+                  for (final option in options.skip(1))
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _open(context, option.page),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 84),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [
+                            ExcludeSemantics(child: option.leading),
+                            Text(
+                              option.label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ],
-    ],
+      );
+    }
+    if (!DistributionChannel.isBeta && !isWindowsDesktop) {
+      return _AccountChoiceFrame(
+        title: title,
+        children: [
+          for (final option in options) ...[
+            BetaGlassButton(
+              onPressed: () => _open(context, option.page),
+              child: Text(option.label),
+            ),
+            const SizedBox(height: 14),
+          ],
+        ],
+      );
+    }
+    return EntryChoiceFrame(
+      desktopLogin: true,
+      routeKey: ValueKey('${platform.name}-glass-login-choice'),
+      children: [
+        if (isWindowsDesktop)
+          EntryDesktopPlatformHeading(
+            mark: DesktopEntryPlatformMark(platform),
+            title: title,
+            subtitle: '选择登录方式',
+          )
+        else
+          EntryBrandHeading(title: title, subtitle: '选择登录方式'),
+        const SizedBox(height: 24),
+        EntryGlassPanel(
+          child: Column(
+            spacing: 8,
+            children: [
+              for (var i = 0; i < options.length; i++)
+                EntryChoiceTile(
+                  title: options[i].label,
+                  leading: options[i].leading,
+                  highlight: !isWindowsDesktop && i == 0,
+                  onTap: () => _open(context, options[i].page),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Use the existing in-app brand silhouettes, tinted to match entry icons.
+  Widget _brandIcon(String name, Color color) => Image.asset(
+    'assets/images/kugou-together/invite_$name.png',
+    width: 22,
+    height: 22,
+    fit: BoxFit.contain,
+    color: color,
+    colorBlendMode: BlendMode.srcIn,
   );
 }
 
 /// One explicit switch boundary; errors leave the current account selected.
 /// Reading a retained credential never publishes it or starts music playback.
 Future<void> openMusicPlatformSwitch(BuildContext context) async {
+  GlassInteractionScope.of(context)?.expectMotion();
   // This selection stays above the retained branches while the destination
   // home is prepared. Moving to another branch must not abruptly unmount it.
-  await Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push<bool>(betaEntryRoute<bool>(const MusicPlatformSwitchPage()));
+  await Navigator.of(context, rootNavigator: true).push<bool>(
+    betaContentRoute<bool>(
+      const MusicPlatformSwitchPage(),
+      desktopLift: 24,
+      desktopFullBleed: true,
+    ),
+  );
 }
 
 class MusicPlatformSwitchPage extends ConsumerStatefulWidget {
@@ -114,6 +269,7 @@ class _MusicPlatformSwitchPageState
 
   Future<void> _select(MusicPlatform platform) async {
     if (_busy) return;
+    GlassInteractionScope.of(context)?.expectMotion();
     setState(() {
       _busy = true;
       _target = platform;
@@ -121,8 +277,25 @@ class _MusicPlatformSwitchPageState
       _unreadableTarget = null;
     });
     final presentation = ref.read(platformPresentationSwitchProvider.notifier);
+    final route = ModalRoute.of(context);
     VoidCallback? release;
+    VoidCallback? releaseDecoder;
+    var leftSelector = false;
     try {
+      // Present the selected row's busy state before audio and storage begin
+      // their handoff. The previous owner's checkpoint still precedes publish.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      if (ref.read(activeGuestPlatformProvider) != null) {
+        await ref.read(guestPlatformProvider.notifier).select(platform);
+        if (mounted) {
+          GoRouter.of(context).go('/music/recommend');
+          if (ModalRoute.isCurrentOf(context) == true) {
+            Navigator.of(context).pop(true);
+          }
+        }
+        return;
+      }
       final snapshots = ref.read(platformDisplaySnapshotsProvider);
       final controller = ref.read(platformAccountProvider.notifier);
       final saved = await controller.retainedIdentity(platform);
@@ -133,13 +306,18 @@ class _MusicPlatformSwitchPageState
       release = presentation.holdUntilReleased();
       if (saved == null) {
         final success = await Navigator.of(context).push<bool>(
-          betaEntryRoute(PlatformLoginOptionsPage(platform: platform)),
+          betaLoginRoute(PlatformLoginOptionsPage(platform: platform)),
         );
         if (success != true) return;
       } else {
+        // Windows can still be retiring a silent Media Foundation decoder
+        // when the listener taps the new catalogue. Start cleanup during switch.
+        if (DistributionChannel.isBeta && !isWindowsDesktop) {
+          releaseDecoder = controller.holdPreparedDecoderRelease?.call();
+        }
         await controller.switchPlatform(platform);
       }
-      if (mounted) await _enterHome(release: release);
+      if (mounted) leftSelector = await _enterHome(release: release);
     } on Object catch (error) {
       if (mounted) {
         setState(() {
@@ -159,11 +337,21 @@ class _MusicPlatformSwitchPageState
       // Failure, cancelled login and a route removed during an async read must
       // all release the same gate; it never owns or changes account storage.
       release?.call();
+      final resumeRelease = releaseDecoder;
+      if (resumeRelease != null) {
+        if (leftSelector && route != null) {
+          unawaited(
+            route.completed.then<void>((_) => Timer.run(resumeRelease)),
+          );
+        } else {
+          resumeRelease();
+        }
+      }
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _enterHome({VoidCallback? release}) async {
+  Future<bool> _enterHome({VoidCallback? release}) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = platformDisplayOwner(
       container.read(platformAccountProvider).value,
@@ -177,7 +365,7 @@ class _MusicPlatformSwitchPageState
         platformDisplayOwner(container.read(platformAccountProvider).value) !=
             owner) {
       lease.dispose();
-      return;
+      return false;
     }
     snapshots.seedHomeArtwork(owner);
     container
@@ -186,7 +374,10 @@ class _MusicPlatformSwitchPageState
           lease,
           // The real shell supplies the matching parent translation. Standalone
           // hosts with a Material shell keep the root's local entrance.
-          handoff: route is BetaContentRoute && route.hasSharedParentMotion
+          handoff:
+              !isWindowsDesktop &&
+                  route is BetaContentRoute &&
+                  route.hasSharedParentMotion
               ? route.animation
               : null,
         );
@@ -194,6 +385,19 @@ class _MusicPlatformSwitchPageState
     // The destination surface owns the live entrance instead of cutting to a
     // rebuilt profile underneath this selection route.
     final router = GoRouter.of(context);
+    final selectorNavigator = route?.navigator;
+    if (isWindowsDesktop &&
+        route != null &&
+        selectorNavigator != null &&
+        route.isActive) {
+      // The new desktop tab owns its entrance. Retire this exact pageless
+      // route before replacing the GoRouter branch so its modal barrier
+      // cannot remain above the already painted destination.
+      selectorNavigator.removeRoute(route, true);
+      release?.call();
+      router.go('/music/recommend');
+      return true;
+    }
     router.go('/music/recommend');
     // Publish the prepared visit and its root together, then paint once under
     // the still-opaque selector before starting the existing reverse route.
@@ -203,7 +407,9 @@ class _MusicPlatformSwitchPageState
     // Its normal reversible route exit then reveals the prepared home.
     if (mounted && ModalRoute.isCurrentOf(context) == true) {
       Navigator.of(context).pop(true);
+      return true;
     }
+    return false;
   }
 
   Future<void> _reauthenticate(MusicPlatform platform) async {
@@ -214,7 +420,7 @@ class _MusicPlatformSwitchPageState
     });
     try {
       final success = await Navigator.of(context).push<bool>(
-        betaEntryRoute(PlatformLoginOptionsPage(platform: platform)),
+        betaLoginRoute(PlatformLoginOptionsPage(platform: platform)),
       );
       // Cancelling the form leaves the selected account and both stores alone.
       // The existing controller owns authentication, durable save and publish.
@@ -232,7 +438,14 @@ class _MusicPlatformSwitchPageState
       height: height,
       loading: _busy && _target == platform,
       onPressed: _busy || platform == active ? null : () => _select(platform),
-      child: Text(caption, textAlign: TextAlign.center),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PlatformSwitchMark(platform),
+          const SizedBox(width: 10),
+          Flexible(child: Text(caption, textAlign: TextAlign.center)),
+        ],
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -259,7 +472,7 @@ class _MusicPlatformSwitchPageState
               textScaler: scale,
               textDirection: Directionality.of(context),
             )..layout(
-              maxWidth: (constraints.maxWidth - 36).clamp(1, double.infinity),
+              maxWidth: (constraints.maxWidth - 73).clamp(1, double.infinity),
             );
         final height = painter.height + 24;
         painter.dispose();
@@ -270,30 +483,86 @@ class _MusicPlatformSwitchPageState
 
   @override
   Widget build(BuildContext context) {
-    final active = ref.watch(platformAccountProvider).value?.platform;
-    return _AccountChoiceFrame(
-      title: '切换音乐平台',
-      children: [
-        for (final platform in MusicPlatform.values) ...[
-          _platformButton(platform, active),
-          const SizedBox(height: 14),
-        ],
-        if (_error != null)
-          Text(
+    final owner = ref.watch(platformAccountProvider).value;
+    final active = owner?.platform ?? ref.watch(activeGuestPlatformProvider);
+    final logout = owner == null
+        ? null
+        : AccountSignOutButton(
+            key: ValueKey(owner.ownerId),
+            owner: owner,
+            enabled: !_busy,
+            inPlatformSwitcher: true,
+          );
+    final colors = Theme.of(context).colorScheme;
+    final feedback = <Widget>[
+      if (_error != null)
+        Semantics(
+          liveRegion: true,
+          child: Text(
             _error!,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(color: colors.onSurfaceVariant),
           ),
-        if (_unreadableTarget != null) ...[
-          const SizedBox(height: 16),
-          BetaGlassButton(
-            key: const ValueKey('platform-switch-reauthenticate'),
-            loading: _busy,
-            onPressed: _busy ? null : () => _reauthenticate(_unreadableTarget!),
-            child: Text('重新登录${_unreadableTarget?.label}'),
-          ),
+        ),
+      if (_unreadableTarget != null) ...[
+        const SizedBox(height: 16),
+        BetaGlassButton(
+          key: const ValueKey('platform-switch-reauthenticate'),
+          loading: _busy,
+          onPressed: _busy ? null : () => _reauthenticate(_unreadableTarget!),
+          child: Text('重新登录${_unreadableTarget?.label}'),
+        ),
+      ],
+    ];
+    if (!DistributionChannel.isBeta) {
+      return _AccountChoiceFrame(
+        title: '切换音乐平台',
+        children: [
+          for (final platform in MusicPlatform.values) ...[
+            _platformButton(platform, active),
+            const SizedBox(height: 14),
+          ],
+          ?logout,
+          ...feedback,
         ],
+      );
+    }
+    if (isWindowsDesktop) {
+      return DesktopPlatformSwitch(
+        active: active,
+        target: _target,
+        busy: _busy,
+        feedback: feedback,
+        onSelect: _select,
+        logout: logout,
+      );
+    }
+    return EntryChoiceFrame(
+      routeKey: const ValueKey('glass-platform-switch'),
+      children: [
+        const EntryBrandHeading(title: '切换音乐平台'),
+        const SizedBox(height: 24),
+        if (active != null) ...[
+          EntryChoiceTile(
+            title: '${active.label}音乐',
+            leading: PlatformSwitchMark(active),
+            trailing: const EntryCurrentStatus('当前平台'),
+          ),
+          const SizedBox(height: 24),
+        ],
+        Text('切换到', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 10),
+        for (final platform in MusicPlatform.values)
+          if (platform != active) ...[
+            EntryChoiceTile(
+              title: '${platform.label}音乐',
+              leading: PlatformSwitchMark(platform),
+              busy: _busy && _target == platform,
+              onTap: _busy ? null : () => _select(platform),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ?logout,
+        if (feedback.isNotEmpty) ...[const SizedBox(height: 16), ...feedback],
       ],
     );
   }

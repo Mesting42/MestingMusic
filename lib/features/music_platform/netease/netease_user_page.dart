@@ -1,3 +1,4 @@
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import 'dart:async';
@@ -8,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/artwork_reveal_boundary.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
+import '../../../shared/widgets/music_glass_segments.dart';
 import '../domain/platform_search_user.dart';
 import '../music_platform_providers.dart';
 import '../presentation/platform_design.dart';
@@ -16,6 +18,9 @@ import 'netease_features_page.dart';
 import 'netease_features_repository.dart';
 import 'netease_user_providers.dart';
 import 'netease_user_repository.dart';
+import 'netease_profile_status.dart';
+import 'messages/netease_messages_page.dart';
+import 'messages/netease_messages_repository.dart';
 import '../../themes/music_typography.dart';
 
 void openNeteaseUser(BuildContext context, PlatformSearchUser user) =>
@@ -243,6 +248,17 @@ class _NeteaseUserProfilePageState
   final _playlists = <NeteasePublicPlaylist>[];
   bool _busy = false, _more = true;
   int _offset = 0;
+  NeteaseProfileSection _section = NeteaseProfileSection.music;
+  NeteaseProfilePresentation? _presentation;
+  Future<List<NeteaseItem>>? _podcasts;
+  Future<List<String>>? _notes;
+
+  Map<NeteaseProfileSection, int?> get _sections => switch (_presentation) {
+    null => const {NeteaseProfileSection.music: null},
+    NeteaseProfilePresentation(:final sections) =>
+      sections ??
+          {for (final value in NeteaseProfileSection.values) value: null},
+  };
   String? _profileError, _playlistError;
   bool get current =>
       mounted && identical(repository, ref.read(neteaseUserRepositoryProvider));
@@ -251,7 +267,27 @@ class _NeteaseUserProfilePageState
   void initState() {
     super.initState();
     unawaited(Future<void>.microtask(_profile));
+    unawaited(Future<void>.microtask(_loadPresentation));
     unawaited(Future<void>.microtask(_loadMore));
+  }
+
+  Future<void> _loadPresentation() async {
+    try {
+      final presentation = await repository.profilePresentation(widget.user.id);
+      if (!current) return;
+      setState(() {
+        _presentation = presentation;
+        if (!_sections.containsKey(_section)) {
+          _section = NeteaseProfileSection.music;
+        }
+      });
+    } catch (_) {
+      // Optional decoration and availability metadata can be absent on older
+      // responses. The basic profile and the explicit section reads still work.
+      if (current) {
+        setState(() => _presentation = const NeteaseProfilePresentation());
+      }
+    }
   }
 
   Future<void> _profile() async {
@@ -307,88 +343,174 @@ class _NeteaseUserProfilePageState
             : (relation.followed ? 1 : 0) - (user.followed ? 1 : 0));
     final created = _playlists.where((v) => v.creator == user.id).toList();
     final collected = _playlists.where((v) => v.creator != user.id).toList();
+    final account = ref.watch(platformAccountProvider).value;
+    final publicStatus = account == null
+        ? null
+        : ref.watch(neteaseProfileStatusProvider(user.id)).value;
+    final cover = _presentation?.background ?? '';
+    final insets = BetaContentInsets.musicPaddingOf(
+      context,
+      const EdgeInsets.fromLTRB(20, 0, 20, 180),
+    );
+    final profile = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            _Avatar(user: user, size: 80),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    user.nickname,
+                    style: const TextStyle(
+                      fontSize: MusicTypography.sectionTitleSize,
+                      fontWeight: MusicTypography.titleWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (publicStatus != null)
+                    Text(
+                      publicStatus.title,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (user.ipLocation.isNotEmpty)
+                    Text('IP 属地 ${user.ipLocation}'),
+                  if (user.level != null) Text('Lv.${user.level}'),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Wrap(
+          spacing: 18,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            NeteaseFollowButton(user: user),
+            if (account != null && account.userId != user.id)
+              TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MestingPageRoute<void>(
+                    builder: (_) => NeteaseChatPage(
+                      peer: NeteasePerson(user.id, user.nickname, user.avatar),
+                    ),
+                  ),
+                ),
+                child: const Text('聊天'),
+              ),
+            TextButton(
+              onPressed: () => _connections(false),
+              child: Text('${user.following} 关注'),
+            ),
+            TextButton(
+              onPressed: () => _connections(true),
+              child: Text('${followers.clamp(0, 1 << 40)} 粉丝'),
+            ),
+          ],
+        ),
+        if (user.signature.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(user.signature),
+        ],
+        if (user.description.isNotEmpty && user.description != user.signature)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(user.description),
+          ),
+      ],
+    );
     return PlatformPageFrame(
       title: '用户主页',
+      headerInScroll: true,
       child: ListView(
-        padding: BetaContentInsets.musicPaddingOf(
-          context,
-          EdgeInsets.fromLTRB(20, 18, 20, 180),
-        ),
+        padding: EdgeInsets.only(bottom: insets.bottom),
         children: [
-          Row(
-            children: [
-              _Avatar(user: user, size: 80),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user.nickname,
-                      style: const TextStyle(
-                        fontSize: MusicTypography.sectionTitleSize,
-                        fontWeight: MusicTypography.titleWeight,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('网易云用户 · ${user.id}'),
-                    if (user.level != null) Text('Lv.${user.level}'),
-                  ],
+          _UserProfileMasthead(
+            background: cover.isNotEmpty ? cover : user.background,
+            profile: profile,
+          ),
+          for (final child in <Widget>[
+            if (_profileError != null)
+              TextButton(onPressed: _profile, child: Text('$_profileError，重试')),
+            const SizedBox(height: 20),
+            if (_sections.length > 1)
+              MusicGlassSegments<NeteaseProfileSection>(
+                expand: true,
+                groupValue: _section,
+                children: {
+                  for (final section in _sections.keys)
+                    section: Text(switch (section) {
+                      NeteaseProfileSection.music => '音乐',
+                      NeteaseProfileSection.podcasts => '播客',
+                      NeteaseProfileSection.notes => '笔记',
+                    }),
+                },
+                onValueChanged: (section) {
+                  if (section != null) setState(() => _section = section);
+                },
+              ),
+            const SizedBox(height: 12),
+            if (_section == NeteaseProfileSection.music) ...[
+              if (created.isNotEmpty) _playlistSection('创建的歌单', created),
+              if (collected.isNotEmpty) _playlistSection('收藏的歌单', collected),
+              if (_busy)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: ArtworkPendingContent(
+                    child: Center(child: BetaActivityIndicator()),
+                  ),
                 ),
+              if (_playlistError != null)
+                TextButton(onPressed: _loadMore, child: Text(_playlistError!))
+              else if (_more && !_busy)
+                Center(
+                  child: BetaGlassButton(
+                    onPressed: _loadMore,
+                    child: const Text('加载更多歌单'),
+                  ),
+                )
+              else if (!_busy && _playlists.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text('暂无可查看的公开歌单'),
+                ),
+            ] else if (_section == NeteaseProfileSection.podcasts)
+              _PublicProfileList<NeteaseItem>(
+                items: _sections[_section] == 0
+                    ? null
+                    : _podcasts ??= repository.publicPodcasts(user.id),
+                empty: '暂无公开播客',
+                onRetry: () => setState(() => _podcasts = null),
+                row: (item) => ListTile(
+                  leading: ArtworkImage(uri: item.cover, width: 44, height: 44),
+                  title: Text(item.name),
+                  subtitle: item.subtitle.isEmpty
+                      ? null
+                      : Text(
+                          item.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                  onTap: () => openNeteaseItem(context, item),
+                ),
+              )
+            else
+              _PublicProfileList<String>(
+                items: _sections[_section] == 0
+                    ? null
+                    : _notes ??= repository.publicNotes(user.id),
+                empty: '暂无公开笔记',
+                onRetry: () => setState(() => _notes = null),
+                row: (text) => ListTile(title: Text(text)),
               ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 18,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              NeteaseFollowButton(user: user),
-              TextButton(
-                onPressed: () => _connections(false),
-                child: Text('${user.following} 关注'),
-              ),
-              TextButton(
-                onPressed: () => _connections(true),
-                child: Text('${followers.clamp(0, 1 << 40)} 粉丝'),
-              ),
-            ],
-          ),
-          if (user.signature.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            Text(user.signature),
-          ],
-          if (user.description.isNotEmpty && user.description != user.signature)
+          ])
             Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(user.description),
-            ),
-          if (_profileError != null)
-            TextButton(onPressed: _profile, child: Text('$_profileError，重试')),
-          const SizedBox(height: 24),
-          _playlistSection('创建的歌单', created),
-          _playlistSection('收藏的歌单', collected),
-          if (_busy)
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: ArtworkPendingContent(
-                child: Center(child: BetaActivityIndicator()),
-              ),
-            ),
-          if (_playlistError != null)
-            TextButton(onPressed: _loadMore, child: Text(_playlistError!))
-          else if (_more && !_busy)
-            Center(
-              child: BetaGlassButton(
-                onPressed: _loadMore,
-                child: const Text('加载更多歌单'),
-              ),
-            )
-          else if (!_busy && _playlists.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('暂无可查看的公开歌单'),
+              padding: EdgeInsets.only(left: insets.left, right: insets.right),
+              child: child,
             ),
         ],
       ),
@@ -419,28 +541,169 @@ class _NeteaseUserProfilePageState
           for (final value in values)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: ArtworkImage(uri: value.cover, width: 52, height: 52),
-              ),
+              leading: !value.visible
+                  ? const SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: Icon(Icons.lock_outline_rounded),
+                    )
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: PlaylistPlayCountOverlay(
+                        count: value.playCount,
+                        compact: true,
+                        child: ArtworkImage(
+                          uri: value.cover,
+                          width: 52,
+                          height: 52,
+                        ),
+                      ),
+                    ),
               title: Text(
                 value.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text('${value.trackCount} 首'),
-              onTap: () => openNeteaseItem(
-                context,
-                NeteaseItem(
-                  id: value.id,
-                  name: value.name,
-                  kind: NeteaseEntity.playlist,
-                  cover: value.cover,
-                ),
-              ),
+              subtitle: Text(value.visible ? '${value.trackCount} 首' : '暂不可见'),
+              onTap: !value.visible
+                  ? null
+                  : () => openNeteaseItem(
+                      context,
+                      NeteaseItem(
+                        id: value.id,
+                        name: value.name,
+                        kind: NeteaseEntity.playlist,
+                        cover: value.cover,
+                      ),
+                    ),
             ),
         ],
       );
+}
+
+/// The cover belongs to the whole top section, including the back control and
+/// profile identity. Reserve its shape before the network artwork arrives.
+class _UserProfileMasthead extends StatelessWidget {
+  const _UserProfileMasthead({required this.background, required this.profile});
+
+  final String background;
+  final Widget profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).colorScheme;
+    final cover = background.isNotEmpty;
+    final height = (MediaQuery.sizeOf(context).height * .40).clamp(
+      210.0,
+      420.0,
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: cover ? height : 0),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          if (cover) ...[
+            Positioned.fill(
+              child: ArtworkImage(
+                key: const ValueKey('netease-profile-cover'),
+                uri: background,
+                fit: BoxFit.cover,
+              ),
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0, .24, .58, .79, 1],
+                    colors: [
+                      Colors.black54,
+                      Colors.black12,
+                      palette.surface.withValues(alpha: .58),
+                      palette.surface.withValues(alpha: .96),
+                      palette.surface,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 12,
+              20,
+              16,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    BetaGlassBackButton(overArtwork: cover),
+                    const SizedBox(width: 14),
+                    Flexible(
+                      child: Text(
+                        '用户主页',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: cover ? Colors.white : palette.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: cover ? 66 : 16),
+                profile,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PublicProfileList<T> extends StatelessWidget {
+  const _PublicProfileList({
+    required this.items,
+    required this.empty,
+    required this.row,
+    required this.onRetry,
+  });
+
+  final Future<List<T>>? items;
+  final String empty;
+  final Widget Function(T) row;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => items == null
+      ? _emptyMessage()
+      : FutureBuilder(
+          future: items,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: BetaActivityIndicator());
+            }
+            if (snapshot.hasError) {
+              return TextButton(
+                onPressed: onRetry,
+                child: const Text('内容暂时无法加载，点击重试'),
+              );
+            }
+            final visible = snapshot.data ?? const [];
+            return visible.isEmpty
+                ? _emptyMessage()
+                : Column(children: visible.map(row).toList());
+          },
+        );
+
+  Widget _emptyMessage() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 32),
+    child: Center(child: Text(empty)),
+  );
 }
 
 class NeteaseUserConnectionsPage extends ConsumerStatefulWidget {

@@ -15,6 +15,7 @@ class P8POrderedWriter {
     AppUpgradeP2PPieceStore store, {
     bool paused = false,
     Future<void> Function(P8PLease)? beforeWrite,
+    void Function(P8PLease)? onVerified,
     void Function(P8PLease)? onPersisted,
   }) async {
     if (book.fileBytes != store.manifest.fileSize ||
@@ -30,6 +31,7 @@ class P8POrderedWriter {
     return P8POrderedWriter._(book, store)
       .._paused = paused
       .._beforeWrite = beforeWrite
+      .._onVerified = onVerified
       .._onPersisted = onPersisted;
   }
 
@@ -43,6 +45,7 @@ class P8POrderedWriter {
   StackTrace? _failureStack;
   bool _paused = false;
   Future<void> Function(P8PLease)? _beforeWrite;
+  void Function(P8PLease)? _onVerified;
   void Function(P8PLease)? _onPersisted;
 
   int get bufferedPieces => _buffers.length;
@@ -54,6 +57,8 @@ class P8POrderedWriter {
     final owned = store.verifyOwnedPiece(lease.index, bytes);
     if (!book.verified(lease)) return false;
     _buffers[lease.index] = owned;
+    // The accepted SHA is distinct from the later contiguous write receipt.
+    _onVerified?.call(lease);
     _kick();
     return true;
   }

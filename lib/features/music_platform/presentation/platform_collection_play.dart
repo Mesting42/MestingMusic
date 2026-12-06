@@ -6,11 +6,14 @@ import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_page_route_observer.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../player/presentation/beta_playback_actions.dart';
+import '../../queue/kugou_queue_history.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import '../data/platform_explore.dart';
 import '../data/platform_recommendations.dart';
 import '../data/platform_ranking.dart';
 import '../domain/platform_session.dart';
+import '../guest_catalogue.dart';
+import '../guest_platform.dart';
 import '../music_platform_providers.dart';
 import '../platform_backend_providers.dart';
 import '../platform_explore_providers.dart';
@@ -34,6 +37,7 @@ class CollectionPlayIntent {
 class PlatformCoverPlayLease {
   PlatformCoverPlayLease(this.ref, this.context, this.isMounted)
     : _owner = ref.read(platformAccountProvider).value,
+      _guest = ref.read(activeGuestPlatformProvider),
       _intent = ref.read(collectionPlayIntentProvider) {
     _generation = _intent.begin();
     _route = ModalRoute.of(context);
@@ -50,6 +54,7 @@ class PlatformCoverPlayLease {
   final BuildContext context;
   final bool Function() isMounted;
   final PlatformSession? _owner;
+  final MusicPlatform? _guest;
   final CollectionPlayIntent _intent;
   late final int _generation;
   late final ModalRoute<dynamic>? _route;
@@ -89,7 +94,10 @@ class PlatformCoverPlayLease {
       return false;
     }
     final now = ref.read(platformAccountProvider).value;
-    return now?.ownerId == _owner?.ownerId && now?.token == _owner?.token;
+    return now?.ownerId == _owner?.ownerId &&
+        now?.token == _owner?.token &&
+        ref.read(activeGuestPlatformProvider) == _guest &&
+        (_guest == null || !ref.read(guestPlatformProvider.notifier).switching);
   }
 
   void revoke() => _revoked = true;
@@ -109,18 +117,28 @@ Future<List<Track>> completePublicCollection(
 ) async {
   if (!isCurrent()) return const [];
   final owner = ref.read(platformAccountProvider).value;
-  if (owner == null) throw StateError('请先登录音乐平台');
+  final guest = ref.read(activeGuestPlatformProvider);
+  if (owner == null &&
+      guest != MusicPlatform.kugou &&
+      guest != MusicPlatform.netease) {
+    throw StateError('请先登录');
+  }
+  final platform = owner?.platform ?? guest;
   final repository = PlatformRankingRepository(
-    api: ref.read(musicPlatformApiProvider),
+    api: guest == null
+        ? ref.read(musicPlatformApiProvider)
+        : ref.read(guestKugouSourceProvider).api,
     owner: owner,
     isCurrent: isCurrent,
-    netease: owner.platform == MusicPlatform.netease
-        ? ref.read(neteaseMusicRepositoryProvider)
+    netease: platform == MusicPlatform.netease
+        ? guest == null
+              ? ref.read(neteaseMusicRepositoryProvider)
+              : ref.read(guestNeteaseRepositoryProvider)
         : null,
   );
   var edition = item;
   if (item.kind == PlatformExploreKind.rank &&
-      owner.platform == MusicPlatform.kugou) {
+      platform == MusicPlatform.kugou) {
     final info = await repository.info(item);
     if (!isCurrent()) return const [];
     edition = PlatformExploreItem(
@@ -147,6 +165,14 @@ class PlatformCollectionPlayButton extends StatelessWidget {
     selectionKey: 'cover-play-${item.kind.name}-${item.id}',
     label: '播放${item.title}全部歌曲',
     load: (ref, current) => completePublicCollection(ref, item, current),
+    resetSingleRepeat:
+        item.kind == PlatformExploreKind.playlist ||
+        item.kind == PlatformExploreKind.theme,
+    collection: (
+      id: 'public:${item.kind.name}:${item.id}',
+      title: item.title,
+      cover: item.cover,
+    ),
   );
 }
 
@@ -159,11 +185,15 @@ class PlatformSelectionPlayButton extends ConsumerStatefulWidget {
     required this.label,
     required this.load,
     this.stream,
+    this.resetSingleRepeat = false,
+    this.collection,
     super.key,
   });
   final String selectionKey, label;
   final Future<List<Track>> Function(WidgetRef, bool Function()) load;
   final PlatformRecommendationKind? stream;
+  final bool resetSingleRepeat;
+  final KugouQueueCollection? collection;
   @override
   ConsumerState<PlatformSelectionPlayButton> createState() =>
       _SelectionPlayState();
@@ -208,7 +238,9 @@ class _SelectionPlayState extends ConsumerState<PlatformSelectionPlayButton> {
           ref,
           tracks.first,
           playAll: stream == null ? tracks : null,
+          resetSingleRepeat: widget.resetSingleRepeat,
           stillCurrent: current,
+          collection: widget.collection,
         );
         if (played && current() && stream != null) {
           session!.adoptCurrent(stream, tracks.first);
@@ -266,8 +298,13 @@ class PlatformCoverPlayControl extends StatelessWidget {
           width: 48,
           height: 48,
           loading: loading,
+          overArtwork: true,
           onPressed: onPressed,
-          child: const Icon(Icons.play_arrow_rounded, size: 27),
+          child: const Icon(
+            Icons.play_arrow_rounded,
+            size: 26,
+            color: Colors.white,
+          ),
         ),
       ),
     );

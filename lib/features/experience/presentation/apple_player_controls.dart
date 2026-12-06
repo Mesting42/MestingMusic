@@ -1,3 +1,4 @@
+import '../../audiobooks/audiobook_models.dart';
 import '../../../shared/widgets/music_glass_inputs.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import 'player_toolbar_glyphs.dart';
@@ -37,10 +38,12 @@ class ApplePlayerControls extends ConsumerStatefulWidget {
     this.queueActive = false,
     this.onToggleLyrics,
     this.onToggleQueue,
+    this.landscape = false,
     super.key,
   });
   final bool lyricsActive, queueActive;
   final VoidCallback? onToggleLyrics, onToggleQueue;
+  final bool landscape;
   @override
   ConsumerState<ApplePlayerControls> createState() =>
       _ApplePlayerControlsState();
@@ -72,15 +75,6 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
       await operation();
     } catch (error) {
       if (mounted) showPlatformFailure(context, error);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant ApplePlayerControls oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.queueActive && !oldWidget.queueActive) {
-      _scrub.reset();
-      _volumeDrag = null;
     }
   }
 
@@ -146,6 +140,21 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
         ? MusicThemeIp.classic
         : decorationIp(visual.progressCharacter, preset);
     final classic = railIp == MusicThemeIp.classic;
+    final railHeight = classic ? 5.0 : ipProgressTrackHeight;
+    final sliderHeight = widget.landscape ? 32.0 : 42.0;
+    // Reserve the sprite's real overflow before the panel's viewport clips it.
+    final companionSize = progressCompanionSize(characterIp);
+    final companionTop = progressCompanionTop(
+      characterIp,
+      trackCenterY: sliderHeight / 2,
+      trackHeight: railHeight,
+      companionSize: companionSize,
+    );
+    final companionInset = companionTop < 0 ? -companionTop : 0.0;
+    final sideInset = (companionSize.width / 2).clamp(
+      widget.landscape ? 4.0 : 26.0,
+      double.infinity,
+    );
     final volume = ref.watch(mediaVolumeProvider);
     final output = widget.onToggleLyrics != null
         ? ref.watch(audioOutputProvider)
@@ -157,206 +166,222 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
       // Reserve real layout space above the thumb. Shrinking artwork alone
       // cannot stop a negative-positioned companion from covering artist text.
       padding: EdgeInsets.fromLTRB(
-        26,
-        characterIp == MusicThemeIp.classic ? 6 : 30,
-        26,
-        8,
+        sideInset,
+        widget.landscape
+            ? companionInset
+            : characterIp == MusicThemeIp.classic
+            ? 0
+            : companionInset.clamp(18.0, double.infinity),
+        sideInset,
+        widget.landscape ? 0 : 8,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!widget.queueActive) ...[
-            SizedBox(
-              height: 42,
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: IpProgressSliderTheme(
-                          ip: railIp,
-                          playing: playing,
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: classic ? 5 : ipProgressTrackHeight,
-                            trackShape: classic
-                                ? const RoundedRectSliderTrackShape()
-                                : IpProgressTrackShape(ip: railIp),
-                            activeTrackColor: bikini
-                                ? const Color(0xFFDA9E0B)
-                                : classic
-                                ? const Color(0xD9FFFFFF)
-                                : progressTrackColorForIp(railIp),
-                            inactiveTrackColor: inactive,
-                            thumbColor: bikini
-                                ? const Color(0xFFFFD650)
-                                : Colors.white,
-                            // Beta's rail stays draggable and accessible without
-                            // a painted thumb; IP companions retain their layout.
-                            thumbShape: bikini
-                                ? const RoundSliderThumbShape(
-                                    enabledThumbRadius: 6,
-                                    elevation: 1,
-                                  )
-                                : widget.onToggleLyrics == null &&
-                                      characterIp == MusicThemeIp.classic
-                                ? RoundSliderThumbShape(
-                                    enabledThumbRadius:
-                                        _scrub.previewMilliseconds == null
-                                        ? 2.5
-                                        : 5,
-                                  )
-                                : SliderComponentShape.noThumb,
-                            overlayShape: SliderComponentShape.noOverlay,
-                          ),
-                          child: MergeSemantics(
-                            key: const ValueKey('playback-seek-semantics'),
-                            child: Semantics(
-                              label: '播放进度',
-                              // The IP theme owns rail paint and its character
-                              // thumb. Easy remains for volume/settings only.
-                              child: Slider(
-                                semanticFormatterCallback: (milliseconds) =>
-                                    '${_spokenTime(Duration(milliseconds: milliseconds.round()))}，共${_spokenTime(duration)}',
-                                key: const ValueKey('playback-seek-slider'),
-                                padding: EdgeInsets.zero,
-                                value: value,
-                                max: maximum,
-                                onChangeStart: duration > Duration.zero
-                                    ? _scrub.begin
-                                    : null,
-                                onChanged: duration > Duration.zero
-                                    ? _scrub.update
-                                    : null,
-                                onChangeEnd: duration > Duration.zero
-                                    ? (v) async {
-                                        appHaptic(
-                                          context,
-                                          AppHapticEvent.impact,
-                                        );
-                                        await _act(
-                                          () => _scrub.commit(
-                                            v,
-                                            handler.seek,
-                                            confirmedPosition: () =>
-                                                handler.currentPosition,
-                                          ),
-                                        );
-                                      }
-                                    : null,
-                              ),
+          SizedBox(
+            height: sliderHeight,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: IpProgressSliderTheme(
+                        ip: railIp,
+                        playing: playing,
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: railHeight,
+                          trackShape: classic
+                              ? const RoundedRectSliderTrackShape()
+                              : IpProgressTrackShape(ip: railIp),
+                          activeTrackColor: bikini
+                              ? const Color(0xFFDA9E0B)
+                              : classic
+                              ? const Color(0xD9FFFFFF)
+                              : progressTrackColorForIp(railIp),
+                          inactiveTrackColor: inactive,
+                          thumbColor: bikini
+                              ? const Color(0xFFFFD650)
+                              : Colors.white,
+                          // Beta's rail stays draggable and accessible without
+                          // a painted thumb; IP companions retain their layout.
+                          thumbShape: bikini
+                              ? const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
+                                  elevation: 1,
+                                )
+                              : widget.onToggleLyrics == null &&
+                                    characterIp == MusicThemeIp.classic
+                              ? RoundSliderThumbShape(
+                                  enabledThumbRadius:
+                                      _scrub.previewMilliseconds == null
+                                      ? 2.5
+                                      : 5,
+                                )
+                              : SliderComponentShape.noThumb,
+                          overlayShape: SliderComponentShape.noOverlay,
+                        ),
+                        child: MergeSemantics(
+                          key: const ValueKey('playback-seek-semantics'),
+                          child: Semantics(
+                            label: '播放进度',
+                            // Character styles retain their custom track
+                            // painter; the ordinary rail uses the glass scrubber.
+                            child: MusicSlider(
+                              absoluteScrub: true,
+                              preserveCustomTrack:
+                                  !classic ||
+                                  bikini ||
+                                  characterIp != MusicThemeIp.classic,
+                              semanticFormatterCallback: (milliseconds) =>
+                                  '${_spokenTime(Duration(milliseconds: milliseconds.round()))}，共${_spokenTime(duration)}',
+                              key: const ValueKey('playback-seek-slider'),
+                              padding: EdgeInsets.zero,
+                              value: value,
+                              max: maximum,
+                              onChangeStart: duration > Duration.zero
+                                  ? _scrub.begin
+                                  : null,
+                              onChanged: duration > Duration.zero
+                                  ? _scrub.update
+                                  : null,
+                              onChangeEnd: duration > Duration.zero
+                                  ? (v) async {
+                                      appHaptic(context, AppHapticEvent.impact);
+                                      await _act(
+                                        () => _scrub.commit(
+                                          v,
+                                          handler.seek,
+                                          confirmedPosition: () =>
+                                              handler.currentPosition,
+                                        ),
+                                      );
+                                    }
+                                  : null,
                             ),
                           ),
                         ),
                       ),
-                      if (characterIp == MusicThemeIp.shinchan)
-                        Positioned(
-                          left: progressCompanionLeft(
-                            ip: characterIp,
-                            progress: value / maximum,
-                            availableWidth: box.maxWidth,
-                            companionWidth: 56,
-                          ),
-                          top: progressCompanionTop(
-                            characterIp,
-                            trackCenterY: box.maxHeight / 2,
-                            trackHeight: classic ? 5 : ipProgressTrackHeight,
-                          ),
-                          child: IgnorePointer(
-                            child: ShinchanProgressWalker(
-                              presetId: preset.id,
-                              weather: visual.shinchanWeather,
-                              width: 56,
-                              playing: playing,
-                            ),
+                    ),
+                    if (characterIp == MusicThemeIp.shinchan)
+                      Positioned(
+                        left: progressCompanionLeft(
+                          ip: characterIp,
+                          progress: value / maximum,
+                          availableWidth: box.maxWidth,
+                          companionWidth: 56,
+                        ),
+                        top: companionTop,
+                        child: IgnorePointer(
+                          child: ShinchanProgressWalker(
+                            presetId: preset.id,
+                            weather: visual.shinchanWeather,
+                            width: 56,
+                            playing: playing,
                           ),
                         ),
-                      if (characterIp != MusicThemeIp.classic &&
-                          characterIp != MusicThemeIp.shinchan)
-                        Positioned(
-                          left: progressCompanionLeft(
-                            ip: characterIp,
-                            progress: value / maximum,
-                            availableWidth: box.maxWidth,
-                            companionWidth: progressCompanionSize(
-                              characterIp,
-                            ).width,
-                          ),
-                          top: progressCompanionTop(
+                      ),
+                    if (characterIp != MusicThemeIp.classic &&
+                        characterIp != MusicThemeIp.shinchan)
+                      Positioned(
+                        left: progressCompanionLeft(
+                          ip: characterIp,
+                          progress: value / maximum,
+                          availableWidth: box.maxWidth,
+                          companionWidth: progressCompanionSize(
                             characterIp,
-                            trackCenterY: box.maxHeight / 2,
-                          ),
-                          child: IgnorePointer(
-                            child: IpProgressCompanion(
-                              trackId: track.id,
-                              position: Duration(milliseconds: value.round()),
-                              ip: characterIp,
-                              playing: playing,
-                            ),
+                          ).width,
+                        ),
+                        top: companionTop,
+                        child: IgnorePointer(
+                          child: IpProgressCompanion(
+                            trackId: track.id,
+                            position: Duration(milliseconds: value.round()),
+                            ip: characterIp,
+                            playing: playing,
                           ),
                         ),
-                    ],
-                  );
-                },
-              ),
+                      ),
+                  ],
+                );
+              },
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
                   formatDuration(Duration(milliseconds: value.round())),
                   key: const ValueKey('playback-elapsed-time'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: subtle,
                     fontSize: MusicTypography.smallCaptionSize,
                   ),
                 ),
-                Text(
+              ),
+              if (widget.onToggleLyrics != null && track.id != 'empty_player')
+                Flexible(
+                  flex: 2,
+                  child: Transform.translate(
+                    offset: Offset(0, widget.landscape ? 0 : -7),
+                    child: PlatformQualityButton(badge: true, ink: ink),
+                  ),
+                ),
+              Expanded(
+                child: Text(
                   '-${formatDuration(Duration(milliseconds: (maximum - value).round()))}',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: subtle,
                     fontSize: MusicTypography.smallCaptionSize,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _Transport(
-                  label: '上一首',
-                  milkTea: milkTea,
-                  icon: CupertinoIcons.backward_fill,
-                  size: 35,
-                  onPressed: () => _act(handler.skipToPrevious),
-                ),
-                SizedBox(
-                  width: 84,
-                  height: 74,
-                  child: busy
-                      ? Center(child: CupertinoActivityIndicator(color: ink))
-                      : _Transport(
-                          milkTea: milkTea,
-                          label: playing ? '暂停' : '播放',
-                          icon: playing
-                              ? CupertinoIcons.pause_fill
-                              : CupertinoIcons.play_fill,
-                          size: bikini ? 30 : 49,
-                          filled: bikini,
-                          onPressed: () => _act(handler.togglePlayPause),
-                        ),
-                ),
-                _Transport(
-                  label: '下一首',
-                  milkTea: milkTea,
-                  icon: CupertinoIcons.forward_fill,
-                  size: 35,
-                  onPressed: () => _act(handler.skipToNext),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+              ),
+            ],
+          ),
+          SizedBox(height: widget.landscape ? 3 : 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _Transport(
+                label: '上一首',
+                milkTea: milkTea,
+                icon: CupertinoIcons.backward_fill,
+                size: widget.landscape ? 26 : 35,
+                onPressed: () => _act(handler.skipToPrevious),
+              ),
+              SizedBox(
+                width: 84,
+                height: widget.landscape ? 48 : 74,
+                child: busy
+                    ? Center(child: CupertinoActivityIndicator(color: ink))
+                    : _Transport(
+                        milkTea: milkTea,
+                        label: playing ? '暂停' : '播放',
+                        icon: playing
+                            ? CupertinoIcons.pause_fill
+                            : CupertinoIcons.play_fill,
+                        size: bikini || widget.landscape ? 30 : 49,
+                        filled: bikini,
+                        onPressed: () => _act(handler.togglePlayPause),
+                      ),
+              ),
+              _Transport(
+                label: '下一首',
+                milkTea: milkTea,
+                icon: CupertinoIcons.forward_fill,
+                size: widget.landscape ? 26 : 35,
+                onPressed: () => _act(handler.skipToNext),
+              ),
+            ],
+          ),
+          ...[
+            SizedBox(height: widget.landscape ? 4 : 12),
             Row(
               children: [
                 Icon(
@@ -431,7 +456,13 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _Transport(
-                label: widget.onToggleLyrics != null ? '显示或隐藏歌词' : '歌曲评论',
+                label: widget.landscape
+                    ? '显示歌词'
+                    : widget.onToggleLyrics != null
+                    ? '显示或隐藏歌词'
+                    : bookIdentity(track) != null
+                    ? '听书评论'
+                    : '歌曲评论',
                 glyph: widget.onToggleLyrics != null
                     ? PlayerToolbarGlyph(
                         tool: PlayerToolbarTool.lyrics,
@@ -444,7 +475,8 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
                 onPressed:
                     widget.onToggleLyrics ??
                     () async {
-                      if (ref.read(platformAccountProvider).value == null) {
+                      if (bookIdentity(track) == null &&
+                          ref.read(platformAccountProvider).value == null) {
                         await openBetaLogin(context, redirect: '/player');
                         if (!context.mounted) return;
                       }

@@ -441,12 +441,7 @@ class QishuiQrLogin {
   Future<QishuiQrStatus> _finish(Map<String, dynamic> data) async {
     var cookies = await gateway.cookies(flowId);
     _alive();
-    bool authenticated() => cookies.any(
-      (c) =>
-          {'sessionid', 'sessionid_ss'}.contains(c['name']) &&
-          (c['value'] ?? '').isNotEmpty &&
-          c['domain'] == host,
-    );
+    bool authenticated() => cookies.any(qishuiWebSessionCookie);
     if (!authenticated()) {
       final redirect = Uri.tryParse('${data['redirect_url'] ?? ''}');
       if (redirect == null || !trustedRedirect(redirect)) {

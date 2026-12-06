@@ -21,6 +21,7 @@ class _Music extends NeteaseMusicRepository {
     PlatformAudioQuality quality, {
     bool requireQuality = false,
     Future<void>? abortTrigger,
+    bool guest = false,
   }) async {
     calls++;
     if (result == null) throw const FormatException('official unavailable');

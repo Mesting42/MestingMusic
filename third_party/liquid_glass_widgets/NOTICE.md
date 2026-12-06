@@ -15,3 +15,6 @@ GlassScaffold, GlassTabBar.searchable, bottomAccessory, GlassButton.custom and
 interaction physics are used directly. Chinese navigation, Mesting theme tint,
 account/search contracts and live playback actions are application adaptations.
 No Apple assets, branding or subscription claims are imported.
+The optional Windows Android-material dock preview adapts the MIT-licensed
+spherical refraction, adaptive tint, and lighting equations from the
+vendored renderer to a cropped Skia backdrop.

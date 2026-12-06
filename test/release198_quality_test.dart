@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_api.dart';
@@ -5,6 +6,7 @@ import 'package:mesting_music/features/music_platform/netease/netease_session.da
 import 'package:mesting_music/features/music_platform/netease/netease_music_repository.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_audio_quality.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
+import 'package:mesting_music/features/music_platform/data/playback_quality_catalog.dart';
 import 'package:mesting_music/shared/models/track.dart';
 
 NeteaseApi _api() =>
@@ -46,6 +48,38 @@ const _track = Track(
   source: TrackSource.netease,
 );
 void main() {
+  test('selecting a warmed NetEase tier shares the exact request', () async {
+    const tier = PlatformAudioQuality.vivid;
+    final reply = Completer<Track?>();
+    var requests = 0;
+    var activeAccount = true;
+    final catalog = VerifiedPlaybackQualities(
+      _track,
+      {},
+      current: () => activeAccount,
+      candidates: const [tier],
+      verifyOnSelection: true,
+      reloadTier: (_, _) {
+        requests++;
+        return reply.future;
+      },
+    );
+    catalog.warmSelection(const [tier]);
+    final selected = catalog.forSelection(tier, () => true);
+    reply.complete(
+      _track.copyWith(
+        audioAsset: 'https://example.test/recording.av3a',
+        playbackQuality: tier.code,
+      ),
+    );
+    expect((await selected)?.playbackQuality, tier.code);
+    expect(requests, 1);
+
+    activeAccount = false;
+    expect(await catalog.forSelection(tier, () => true), isNull);
+    expect(requests, 1);
+  });
+
   test(
     'automatic highest quality falls back and records delivered tier',
     () async {

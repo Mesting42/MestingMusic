@@ -140,6 +140,39 @@ void main() {
     );
     expect(prefs.getString('music_progress_character'), 'nailong');
   });
+  test(
+    'desktop lyric overrides persist and shared edits only update their fields',
+    () async {
+      final control = container.read(personalStyleProvider.notifier);
+      await control.change({'lyricSize': 27.0, 'lyricPresentation': 'focus'});
+      await control.changeDesktopLyrics(DesktopLyricTarget.sidebar, {
+        'lyricSize': 22.0,
+        'lyricColor': 0xff123456,
+      });
+      await control.changeDesktopLyrics(DesktopLyricTarget.player, {
+        'lyricSize': 36.0,
+        'lyricPresentation': 'clear',
+        'serif': true,
+      });
+      await control.changeDesktopLyrics(DesktopLyricTarget.both, {
+        'lyricSize': 30.0,
+      });
+      final raw = prefs.getString(PersonalStyleController.preferenceKey)!;
+      final stored = PersonalStyle.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+      final sidebar = stored.forDesktopLyrics(DesktopLyricTarget.sidebar);
+      final player = stored.forDesktopLyrics(DesktopLyricTarget.player);
+      expect(sidebar.lyricSize, 30);
+      expect(player.lyricSize, 30);
+      expect(sidebar.lyricColor, 0xff123456);
+      expect(sidebar.lyricPresentation, LyricPresentation.focus);
+      expect(sidebar.serif, isFalse);
+      expect(player.lyricPresentation, LyricPresentation.clear);
+      expect(player.serif, isTrue);
+      expect(player.lyricColor, isNull);
+    },
+  );
   test('invalid and future saved preferences safely fall back', () {
     final s = PersonalStyle.fromJson({
       'frame': 'acrylic',

@@ -333,7 +333,7 @@ void main() {
       final slider = find.byKey(const ValueKey('crossfade-seconds'));
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
-      expect(tester.widget<CupertinoSlider>(slider).value, 3);
+      expect(tester.widget<Slider>(slider).value, 3);
       await captureUiFix(tester, 'playback-settings-$dark');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

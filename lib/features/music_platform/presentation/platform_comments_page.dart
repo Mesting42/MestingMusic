@@ -1,3 +1,6 @@
+import '../../audiobooks/audiobook_models.dart';
+import '../source_media_scope.dart';
+import 'source_login_prompt.dart';
 import 'source_comments_page.dart';
 import 'song_comments_route.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
@@ -39,6 +42,17 @@ Future<void> openPlatformSongComments(
   bool fromPlayer = false,
 }) async {
   if (!ref.read(showPlatformFeaturesProvider)) return;
+  final book = bookIdentity(track);
+  if (book != null) {
+    await openPlatformAudiobookComments(
+      context,
+      ref,
+      id: book.albumId,
+      name: track.album,
+      fromPlayer: fromPlayer,
+    );
+    return;
+  }
   await Navigator.of(context, rootNavigator: true).push(
     songCommentsRoute<void>(
       context,
@@ -46,6 +60,83 @@ Future<void> openPlatformSongComments(
       builder: (_) => SourceCommentsPage(track: track),
     ),
   );
+}
+
+/// Kugou places these comments on the book detail tab. The player and detail
+/// page both open that album-level thread, regardless of the playing chapter.
+Future<void> openPlatformAudiobookComments(
+  BuildContext context,
+  WidgetRef ref, {
+  required String id,
+  required String name,
+  bool fromPlayer = false,
+}) async {
+  if (!ref.read(showPlatformFeaturesProvider) || (int.tryParse(id) ?? 0) <= 0) {
+    return;
+  }
+  final resource = PlatformCommentResource(
+    kind: PlatformCommentKind.album,
+    id: id,
+    name: name,
+  );
+  await Navigator.of(context, rootNavigator: true).push(
+    songCommentsRoute<void>(
+      context,
+      fromPlayer: fromPlayer,
+      builder: (_) => _AudiobookCommentsPage(resource: resource),
+    ),
+  );
+}
+
+class _AudiobookCommentsPage extends ConsumerWidget {
+  const _AudiobookCommentsPage({required this.resource});
+
+  final PlatformCommentResource resource;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = sourceMediaScopeProvider(TrackSource.kugou);
+    final scope = ref.watch(provider);
+    final active = scope.value;
+    final session = active?.session;
+    return PlatformPageFrame(
+      title: '听书评论',
+      subtitle: resource.name,
+      musicChrome: false,
+      child: active != null && active.isCurrent()
+          ? PlatformCommentsPage(
+              key: ObjectKey(active),
+              resource: resource,
+              repository: PlatformCommentsRepository(
+                active.api,
+                session ?? PlatformSession(userId: '', token: ''),
+                readOnly: session == null,
+              ),
+              sourceCurrent: active.isCurrent,
+              embedded: true,
+              onSourceLogin: () async {
+                try {
+                  await ensureSourceLogin(
+                    context,
+                    ref,
+                    TrackSource.kugou,
+                    forPlayback: false,
+                  );
+                } catch (error) {
+                  if (context.mounted) showPlatformFailure(context, error);
+                }
+              },
+            )
+          : Center(
+              child: scope.isLoading
+                  ? const BetaActivityIndicator()
+                  : PlatformFeedbackState(
+                      message: '听书评论暂时无法加载',
+                      retry: () => ref.invalidate(provider),
+                    ),
+            ),
+    );
+  }
 }
 
 /// Open the route immediately. Resolving old hash-only rows is visible and

@@ -1,3 +1,5 @@
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/widgets/beta_page_motion.dart';
 import '../qishui/qishui_providers.dart';
 import '../qishui/qishui_account_page.dart';
 import 'dart:typed_data';
@@ -20,10 +22,28 @@ import 'platform_avatar.dart';
 import 'platform_region_picker.dart';
 import '../../themes/music_typography.dart';
 
+Future<void> openPlatformProfileEditor(BuildContext context) async {
+  if (isWindowsDesktop) {
+    await showLiquidGlassBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isDismissible: false,
+      desktopCloseButton: false,
+      desktopMaxWidth: 560,
+      builder: (_) => const PlatformProfileEditPage(inDesktopDialog: true),
+    );
+  } else {
+    await Navigator.of(
+      context,
+    ).push(betaContentRoute<void>(const PlatformProfileEditPage()));
+  }
+}
+
 /// One edit session belongs to the account present on entry. Account changes
 /// invalidate the form rather than silently applying its draft to another user.
 class PlatformProfileEditPage extends ConsumerStatefulWidget {
-  const PlatformProfileEditPage({super.key});
+  const PlatformProfileEditPage({this.inDesktopDialog = false, super.key});
+  final bool inDesktopDialog;
   @override
   ConsumerState<PlatformProfileEditPage> createState() =>
       _PlatformProfileEditPageState();
@@ -229,20 +249,34 @@ class _PlatformProfileEditPageState
   Future<void> _pickSex() async {
     final value = await showCupertinoModalPopup<int>(
       context: context,
-      builder: (context) => CupertinoActionSheet(
-        title: const Text('性别', style: MusicTypography.titleEmphasis),
-        actions: [
-          for (final choice in const [(0, '女'), (1, '男'), (2, '保密')])
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(context, choice.$1),
-              child: Text(choice.$2, style: MusicTypography.regularText),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消', style: MusicTypography.regularText),
-        ),
-      ),
+      builder: (context) {
+        final sheet = CupertinoActionSheet(
+          title: const Text('性别', style: MusicTypography.titleEmphasis),
+          actions: [
+            for (final choice in const [(0, '女'), (1, '男'), (2, '保密')])
+              CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(context, choice.$1),
+                child: Text(choice.$2, style: MusicTypography.regularText),
+              ),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消', style: MusicTypography.regularText),
+          ),
+        );
+        return isWindowsDesktop
+            ? Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 392),
+                    child: sheet,
+                  ),
+                ),
+              )
+            : sheet;
+      },
     );
     if (value != null && mounted) setState(() => _sex = value);
   }
@@ -255,55 +289,83 @@ class _PlatformProfileEditPageState
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+      desktopMaxWidth: 320,
+      desktopCloseButton: false,
+      builder: (context) {
+        // Keep the native date wheel for both mouse and keyboard users.
+        final wheel = SizedBox(
+          height: isWindowsDesktop ? 164 : 240,
+          child: CupertinoDatePicker(
+            mode: CupertinoDatePickerMode.date,
+            initialDateTime: selected,
+            minimumDate: DateTime(1900),
+            maximumDate: today,
+            onDateTimeChanged: (value) => selected = value,
+          ),
+        );
+        void finish() => Navigator.pop(
+          context,
+          PlatformProfileInfo.normalizeBirthday(selected.toIso8601String()),
+        );
+        void clear() => Navigator.pop(context, '');
+        if (isWindowsDesktop) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                CupertinoButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
-                ),
-                const Expanded(
-                  child: Text(
-                    '生日',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: MusicTypography.bodySize,
-                      fontWeight: MusicTypography.titleWeight,
+                const Text('生日', style: MusicTypography.titleEmphasis),
+                const SizedBox(height: 8),
+                wheel,
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  children: [
+                    TextButton(onPressed: clear, child: const Text('清除生日')),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消'),
                     ),
-                  ),
-                ),
-                CupertinoButton(
-                  onPressed: () => Navigator.pop(
-                    context,
-                    PlatformProfileInfo.normalizeBirthday(
-                      selected.toIso8601String(),
-                    ),
-                  ),
-                  child: const Text('完成'),
+                    FilledButton(onPressed: finish, child: const Text('完成')),
+                  ],
                 ),
               ],
             ),
-            SizedBox(
-              height: 240,
-              child: CupertinoDatePicker(
-                mode: CupertinoDatePickerMode.date,
-                initialDateTime: selected,
-                minimumDate: DateTime(1900),
-                maximumDate: today,
-                onDateTimeChanged: (value) => selected = value,
+          );
+        }
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  const Expanded(
+                    child: Text(
+                      '生日',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: MusicTypography.bodySize,
+                        fontWeight: MusicTypography.titleWeight,
+                      ),
+                    ),
+                  ),
+                  CupertinoButton(onPressed: finish, child: const Text('完成')),
+                ],
               ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, ''),
-              child: const Text('清除生日'),
-            ),
-          ],
-        ),
-      ),
+              wheel,
+              TextButton(onPressed: clear, child: const Text('清除生日')),
+            ],
+          ),
+        );
+      },
     );
     if (value != null && mounted) setState(() => _birthday = value);
   }
@@ -363,160 +425,231 @@ class _PlatformProfileEditPageState
         : null;
     final scheme = Theme.of(context).colorScheme;
     final regions = ref.watch(musicRegionsProvider).value;
+    final content = !valid
+        ? const MusicFeatureMessage(message: '账号已变化，请返回后重新进入资料编辑。')
+        : details!.when(
+            loading: () => const Center(child: BetaActivityIndicator()),
+            error: (_, _) => MusicFeatureMessage(
+              message: '暂时无法读取${_owner.platformLabel}资料。请重试，避免覆盖尚未读取的字段。',
+              onRetry: () =>
+                  ref.invalidate(platformEditableProfileProvider(_owner)),
+            ),
+            data: (profile) {
+              if (_initial == null) {
+                _initial = profile;
+                _nickname.text = profile.nickname;
+                _signature.text = profile.signature ?? '';
+                _sex = profile.sex;
+                _birthday = profile.birthday;
+                _province = profile.province;
+                _city = profile.city;
+              }
+              final avatarSize = isWindowsDesktop ? 56.0 : 96.0;
+              final avatar = Center(
+                child: Semantics(
+                  button: true,
+                  label: '更换头像',
+                  child: CupertinoButton(
+                    key: const ValueKey('platform-edit-avatar'),
+                    padding: const EdgeInsets.all(8),
+                    onPressed: _busy ? null : _avatar,
+                    child: Column(
+                      children: [
+                        if (_pendingAvatar != null)
+                          ClipOval(
+                            child: Image.memory(
+                              _pendingAvatar!,
+                              width: avatarSize,
+                              height: avatarSize,
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        else
+                          PlatformAvatar(
+                            url: profile.avatarUrl,
+                            size: avatarSize,
+                          ),
+                        SizedBox(height: isWindowsDesktop ? 4 : 12),
+                        Text(
+                          _uploading
+                              ? '正在提交头像'
+                              : _pendingAvatar != null
+                              ? '头像已提交，等待审核'
+                              : '更换头像',
+                          style: const TextStyle(
+                            fontSize: MusicTypography.subheadlineSize,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              final nickname = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _label('昵称'),
+                  BetaGlassField(
+                    child: TextField(
+                      key: const ValueKey('platform-edit-nickname'),
+                      controller: _nickname,
+                      enabled: !_busy,
+                      maxLength: 30,
+                      contextMenuBuilder: buildBetaEditingMenu,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(hintText: '输入昵称'),
+                    ),
+                  ),
+                ],
+              );
+              final fields = <Widget>[
+                if (isWindowsDesktop)
+                  Row(
+                    children: [
+                      SizedBox(width: 96, child: avatar),
+                      const SizedBox(width: 12),
+                      Expanded(child: nickname),
+                    ],
+                  )
+                else
+                  nickname,
+                SizedBox(height: isWindowsDesktop ? 14 : 22),
+                Container(
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(
+                    children: [
+                      _row('性别', switch (_sex) {
+                        0 => '女',
+                        1 => '男',
+                        2 => '保密',
+                        _ => '未设置',
+                      }, _pickSex),
+                      const Divider(height: 1, indent: 18, endIndent: 18),
+                      _row(
+                        '生日',
+                        _birthday?.isNotEmpty == true ? _birthday! : '未设置',
+                        _pickBirthday,
+                      ),
+                      const Divider(height: 1, indent: 18, endIndent: 18),
+                      _row('地区', _regionLabel(regions), _pickRegion),
+                    ],
+                  ),
+                ),
+                SizedBox(height: isWindowsDesktop ? 18 : 26),
+                _label('个性签名'),
+                BetaGlassField(
+                  child: TextField(
+                    key: const ValueKey('platform-edit-signature'),
+                    controller: _signature,
+                    enabled: !_busy,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 280,
+                    contextMenuBuilder: buildBetaEditingMenu,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(hintText: '写一点关于自己的话'),
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: scheme.error, height: 1.5),
+                    ),
+                  ),
+                if (!isWindowsDesktop) ...[
+                  const SizedBox(height: 28),
+                  BetaGlassButton(
+                    key: const ValueKey('platform-edit-save'),
+                    blue: true,
+                    loading: _saving,
+                    onPressed: _busy || _changes.isEmpty ? null : _save,
+                    child: const Text('保存资料'),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Text(
+                  '修改将同步到当前${_owner.platformLabel}账号。头像提交后需由平台审核。',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: MusicTypography.footnoteSize,
+                    height: 1.6,
+                  ),
+                ),
+              ];
+              if (isWindowsDesktop) {
+                // Keep Save visible in a short dialog and scroll only the form.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(22, 14, 22, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: fields,
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 10, 22, 12),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: FilledButton(
+                          key: const ValueKey('platform-edit-save'),
+                          onPressed: _busy || _changes.isEmpty ? null : _save,
+                          child: Text(_saving ? '正在保存…' : '保存资料'),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return BetaGlassScrollBody(
+                padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
+                children: [avatar, const SizedBox(height: 18), ...fields],
+              );
+            },
+          );
     return PopScope<Object?>(
       canPop: _allowExit || (!_busy && _changes.isEmpty),
       onPopInvokedWithResult: _leave,
-      child: MusicFeaturePage(
-        title: '编辑个人资料',
-        child: !valid
-            ? const MusicFeatureMessage(message: '账号已变化，请返回后重新进入资料编辑。')
-            : details!.when(
-                loading: () => const Center(child: BetaActivityIndicator()),
-                error: (_, _) => MusicFeatureMessage(
-                  message: '暂时无法读取${_owner.platformLabel}资料。请重试，避免覆盖尚未读取的字段。',
-                  onRetry: () =>
-                      ref.invalidate(platformEditableProfileProvider(_owner)),
-                ),
-                data: (profile) {
-                  if (_initial == null) {
-                    _initial = profile;
-                    _nickname.text = profile.nickname;
-                    _signature.text = profile.signature ?? '';
-                    _sex = profile.sex;
-                    _birthday = profile.birthday;
-                    _province = profile.province;
-                    _city = profile.city;
-                  }
-                  return BetaGlassScrollBody(
-                    padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
-                    children: [
-                      Center(
-                        child: Semantics(
-                          button: true,
-                          label: '更换酷狗头像',
-                          child: CupertinoButton(
-                            key: const ValueKey('platform-edit-avatar'),
-                            padding: const EdgeInsets.all(8),
-                            onPressed: _busy ? null : _avatar,
-                            child: Column(
-                              children: [
-                                if (_pendingAvatar != null)
-                                  ClipOval(
-                                    child: Image.memory(
-                                      _pendingAvatar!,
-                                      width: 96,
-                                      height: 96,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  )
-                                else
-                                  PlatformAvatar(
-                                    url: profile.avatarUrl,
-                                    size: 96,
-                                  ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  _uploading
-                                      ? '正在提交头像'
-                                      : _pendingAvatar != null
-                                      ? '头像已提交，等待审核'
-                                      : '更换头像',
-                                  style: const TextStyle(
-                                    fontSize: MusicTypography.subheadlineSize,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 26),
-                      _label('昵称'),
-                      BetaGlassField(
-                        child: TextField(
-                          key: const ValueKey('platform-edit-nickname'),
-                          controller: _nickname,
-                          enabled: !_busy,
-                          maxLength: 30,
-                          contextMenuBuilder: buildBetaEditingMenu,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(hintText: '输入昵称'),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Column(
-                          children: [
-                            _row('性别', switch (_sex) {
-                              0 => '女',
-                              1 => '男',
-                              2 => '保密',
-                              _ => '未设置',
-                            }, _pickSex),
-                            const Divider(height: 1, indent: 18, endIndent: 18),
-                            _row(
-                              '生日',
-                              _birthday?.isNotEmpty == true
-                                  ? _birthday!
-                                  : '未设置',
-                              _pickBirthday,
-                            ),
-                            const Divider(height: 1, indent: 18, endIndent: 18),
-                            _row('地区', _regionLabel(regions), _pickRegion),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 26),
-                      _label('个性签名'),
-                      BetaGlassField(
-                        child: TextField(
-                          key: const ValueKey('platform-edit-signature'),
-                          controller: _signature,
-                          enabled: !_busy,
-                          minLines: 3,
-                          maxLines: 5,
-                          maxLength: 280,
-                          contextMenuBuilder: buildBetaEditingMenu,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: '写一点关于自己的话',
-                          ),
-                        ),
-                      ),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 18),
+      child: widget.inDesktopDialog
+          ? SizedBox(
+              height: 580,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 10, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
                           child: Text(
-                            _error!,
-                            style: TextStyle(color: scheme.error, height: 1.5),
+                            '编辑个人资料',
+                            style: Theme.of(context).textTheme.headlineSmall,
                           ),
                         ),
-                      const SizedBox(height: 28),
-                      BetaGlassButton(
-                        key: const ValueKey('platform-edit-save'),
-                        blue: true,
-                        loading: _saving,
-                        onPressed: _busy || _changes.isEmpty ? null : _save,
-                        child: const Text('保存资料'),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        '修改将同步到当前${_owner.platformLabel}账号。头像提交后需由平台审核。',
-                        style: TextStyle(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: MusicTypography.footnoteSize,
-                          height: 1.6,
+                        IconButton(
+                          tooltip: '关闭',
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.maybePop(context),
+                          icon: const Icon(CupertinoIcons.xmark),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(child: content),
+                ],
               ),
-      ),
+            )
+          : MusicFeaturePage(title: '编辑个人资料', child: content),
     );
   }
 
@@ -532,7 +665,10 @@ class _PlatformProfileEditPageState
   );
   Widget _row(String label, String value, VoidCallback onTap) =>
       CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+        padding: EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: isWindowsDesktop ? 13 : 20,
+        ),
         onPressed: _busy ? null : onTap,
         child: Row(
           children: [

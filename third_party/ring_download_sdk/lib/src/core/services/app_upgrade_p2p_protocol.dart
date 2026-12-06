@@ -63,8 +63,12 @@ class AppUpgradeP2PManifest {
   static const channelLabel = 'lifering-apk-p2p-v1';
   static const maxFrameBytes = 48 * 1024;
   // Keep signaling independent of the business-selected HTTPS download source.
-  static const serviceOrigin = 'https://download1.csnas.asia';
-  static const allowedHosts = {'download.csnas.asia', 'download1.csnas.asia'};
+  static const primaryHost = 'download.csnas.asia';
+  static const backupHost = 'download1.csnas.asia';
+  // Source compatibility for callers of compat.dart that select their own URL.
+  static const serviceOrigin = 'https://$backupHost';
+  static const serviceOrigins = ['https://$primaryHost', 'https://$backupHost'];
+  static const allowedHosts = {primaryHost, backupHost};
   static final _shaPattern = RegExp(r'^[a-f0-9]{64}$');
 
   final int fileSize;
@@ -141,6 +145,24 @@ class AppUpgradeP2PManifest {
     return code;
   }
 
+  static int? readArtifactVersionCode(Map<String, dynamic> json) {
+    if (json['platform'] != 'windows' && json['artifact_type'] != 'exe') {
+      return readAndroidVersionCode(json);
+    }
+    final code = json['version_code'];
+    if (json['platform'] != 'windows' ||
+        json['artifact_type'] != 'exe' ||
+        code is! int ||
+        code <= 0 ||
+        code > 0x7fffffff ||
+        json['android_version_code'] != null ||
+        (json['android_version_code_major'] ?? 0) != 0 ||
+        json['android_long_version_code'] != null) {
+      throw const AppUpgradeP2PFailure('manifest_build_mismatch');
+    }
+    return code;
+  }
+
   static AppUpgradeP2PManifest parse(
     Map<String, dynamic> json, {
     required String origin,
@@ -161,7 +183,7 @@ class AppUpgradeP2PManifest {
     require(json['version'] == version, 'manifest_version_mismatch');
     // Compare two artifact identities: health vs manifest, never the business
     // release's update threshold. Older services may omit the actual build.
-    final manifestBuild = readAndroidVersionCode(json);
+    final manifestBuild = readArtifactVersionCode(json);
     if (versionCode != null && manifestBuild != null) {
       require(manifestBuild == versionCode, 'manifest_build_mismatch');
     }
@@ -194,9 +216,9 @@ class AppUpgradeP2PManifest {
     final apiPath = '/api/app/$slug/p2p';
     final api = json['peer_api_base'];
     require(
-      api == apiPath ||
-          api == '$origin$apiPath' ||
-          api == '$serviceOrigin$apiPath',
+      serviceOrigins.contains(origin) &&
+          (api == apiPath ||
+              serviceOrigins.any((host) => api == '$host$apiPath')),
       'manifest_api_base_invalid',
     );
     final seed = Uri.tryParse('${json['server_seed_url'] ?? ''}');
@@ -213,8 +235,8 @@ class AppUpgradeP2PManifest {
       sha256: digest,
       pieceHashes: List<String>.unmodifiable((hashes as List).cast<String>()),
       stunUrls: List<String>.unmodifiable((stun as List).cast<String>()),
-      apiBase: '$serviceOrigin$apiPath',
-      serverSeedUrl: '$serviceOrigin$apiPath/server-offer',
+      apiBase: '$origin$apiPath',
+      serverSeedUrl: '$origin$apiPath/server-offer',
       trickleIce:
           json['trickle_ice_supported'] == true &&
           json['trickle_ice_protocol_version'] == 1,

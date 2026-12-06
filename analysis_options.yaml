@@ -33,3 +33,6 @@ linter:
 analyzer:
   exclude:
     - third_party/flutter_secure_storage/package/**
+    - build/**
+    - android/**
+    - windows/**

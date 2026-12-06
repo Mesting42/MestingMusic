@@ -153,10 +153,14 @@ RingDownloadRequest parseHostedRelease(
     invalid();
   }
   int? build;
+  final windows =
+      data['platform'] == 'windows' || data['artifact_type'] == 'exe';
   try {
-    build = AppUpgradeP2PManifest.readAndroidVersionCode(data);
+    build = AppUpgradeP2PManifest.readArtifactVersionCode(data);
+    if (windows && !text('filename').toLowerCase().endsWith('.exe')) invalid();
     // Major/long values without a base build are malformed, not legacy absence.
-    if (data['android_version_code'] == null &&
+    if (!windows &&
+        data['android_version_code'] == null &&
         (data['android_version_code_major'] != null ||
             data['android_long_version_code'] != null)) {
       invalid();
@@ -173,9 +177,25 @@ RingDownloadRequest parseHostedRelease(
     backupUrl: backup,
     fileSize: size,
     sha256: sha,
-    androidVersionCode: build,
+    androidVersionCode: windows ? null : build,
+    versionCode: windows ? build : null,
     etag: etag,
+    releaseNotes: _hostedReleaseNotes(
+      data['release_notes'] ?? data['releaseNotes'],
+    ),
   );
   request.validate(appId: appId);
   return request;
+}
+
+// Ignore malformed optional copy without blocking a verified download.
+List<String> _hostedReleaseNotes(Object? value) {
+  if (value is! List) return const [];
+  return List.unmodifiable(
+    value
+        .whereType<String>()
+        .map((note) => note.trim())
+        .where((note) => note.isNotEmpty && note.length <= 1000)
+        .take(40),
+  );
 }

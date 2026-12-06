@@ -13,6 +13,7 @@ class BetaGlassScrollBody extends StatelessWidget {
     this.controller,
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
     this.lazy = false,
+    this.paintBackground = true,
     super.key,
   }) : slivers = null;
 
@@ -23,6 +24,7 @@ class BetaGlassScrollBody extends StatelessWidget {
     this.padding = const EdgeInsets.fromLTRB(24, 30, 24, 32),
     this.controller,
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.paintBackground = true,
     super.key,
   }) : children = const [],
        lazy = true;
@@ -32,16 +34,25 @@ class BetaGlassScrollBody extends StatelessWidget {
   final ScrollController? controller;
   final ScrollViewKeyboardDismissBehavior keyboardDismissBehavior;
   final bool lazy;
+
+  /// An entry surface with its own artwork paints the backing once, behind
+  /// both the header and this scrolling area.
+  final bool paintBackground;
   final List<Widget>? slivers;
 
   @override
-  Widget build(BuildContext context) => BetaControlMaterial.uniform(
-    child: slivers != null
+  Widget build(BuildContext context) {
+    final body = slivers != null
         ? _sliverBody(context)
         : lazy
         ? _lazyBody(context)
-        : _formBody(context),
-  );
+        : _formBody(context);
+    return paintBackground ? BetaControlMaterial.uniform(child: body) : body;
+  }
+
+  Color _backingColor(BuildContext context) => paintBackground
+      ? Theme.of(context).colorScheme.surface
+      : Colors.transparent;
 
   Widget _sliverBody(BuildContext context) {
     final inset = padding.resolve(Directionality.of(context));
@@ -49,7 +60,7 @@ class BetaGlassScrollBody extends StatelessWidget {
       joinEnclosing: true,
       child: ColoredBox(
         key: const ValueKey('glass-scroll-backing-surface'),
-        color: Theme.of(context).colorScheme.surface,
+        color: _backingColor(context),
         child: CustomScrollView(
           controller: controller,
           keyboardDismissBehavior: keyboardDismissBehavior,
@@ -70,7 +81,7 @@ class BetaGlassScrollBody extends StatelessWidget {
     final inset = padding.resolve(Directionality.of(context));
     final list = ColoredBox(
       key: const ValueKey('glass-scroll-backing-surface'),
-      color: Theme.of(context).colorScheme.surface,
+      color: _backingColor(context),
       child: ListView.builder(
         controller: controller,
         padding: inset.copyWith(
@@ -94,7 +105,7 @@ class BetaGlassScrollBody extends StatelessWidget {
           constraints: BoxConstraints(minHeight: viewport.maxHeight),
           child: ColoredBox(
             key: const ValueKey('glass-scroll-backing-surface'),
-            color: Theme.of(context).colorScheme.surface,
+            color: _backingColor(context),
             child: Padding(
               padding: padding
                   .resolve(Directionality.of(context))

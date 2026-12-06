@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../themes/beta_appearance.dart';
+import '../../themes/music_theme_tokens.dart';
 import '../../../shared/widgets/beta_glass_rendering.dart';
 import '../../../shared/layout/adaptive_layout.dart';
 
@@ -19,9 +20,10 @@ LiquidGlassSettings betaMusicPillGlass(
         ? Theme.of(
             context,
           ).colorScheme.surfaceContainerLow.withValues(alpha: .96)
-        : Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xCC1C1C1E)
-        : const Color(0x80F2F2F7),
+        : context.musicThemeTokens.appearanceColor(
+            const Color(0x80F2F2F7),
+            const Color(0xCC1C1C1E),
+          ),
     thickness: 30,
     blur: 2,
     lightIntensity: Theme.of(context).brightness == Brightness.dark ? .18 : .28,
@@ -93,6 +95,7 @@ class BetaMusicBottomBar extends StatelessWidget {
     this.accessory,
     this.accessoryEnabled = true,
     this.soda = false,
+    this.onTouchStart,
     super.key,
   });
   final int selectedIndex;
@@ -100,6 +103,7 @@ class BetaMusicBottomBar extends StatelessWidget {
   final GlassSearchBarConfig searchConfig;
   final bool isSearchActive, inline, accessoryEnabled;
   final bool soda;
+  final VoidCallback? onTouchStart;
   final Widget? accessory;
 
   @override
@@ -111,7 +115,7 @@ class BetaMusicBottomBar extends StatelessWidget {
       0.0,
       28.0,
     );
-    final bar = GlassTabBar.searchable(
+    final tabBar = GlassTabBar.searchable(
       key: const ValueKey('beta6-official-music-bar'),
       tabs: soda ? qishuiMusicTabs : betaMusicTabs,
       selectedIndex: soda ? qishuiVisualTab(selectedIndex) : selectedIndex,
@@ -148,9 +152,10 @@ class BetaMusicBottomBar extends StatelessWidget {
       // behind the caption erases red-on-glass contrast in both appearances.
       indicatorColor: bikini
           ? theme.colorScheme.primaryContainer
-          : theme.brightness == Brightness.dark
-          ? const Color(0x0DFFFFFF)
-          : const Color(0x33FFFFFF),
+          : context.musicThemeTokens.appearanceColor(
+              const Color(0x33FFFFFF),
+              const Color(0x0DFFFFFF),
+            ),
       labelFontSize: 10,
       iconSize: 28,
       iconLabelSpacing: 0,
@@ -164,9 +169,10 @@ class BetaMusicBottomBar extends StatelessWidget {
         LiquidGlassSettings(
           glassColor: bikini
               ? theme.colorScheme.surfaceContainerLow.withValues(alpha: .96)
-              : theme.brightness == Brightness.dark
-              ? const Color(0xAA1C1C1E)
-              : const Color(0x80F2F2F7),
+              : context.musicThemeTokens.appearanceColor(
+                  const Color(0x80F2F2F7),
+                  const Color(0xAA1C1C1E),
+                ),
           thickness: 30,
           blur: 2,
           chromaticAberration: .01,
@@ -185,6 +191,11 @@ class BetaMusicBottomBar extends StatelessWidget {
       ),
       searchConfig: searchConfig,
     );
+    // The native tab lens lifts on pointer down, before selection is issued.
+    // Adaptive glass can enter its motion material on that same frame.
+    final bar = onTouchStart == null
+        ? tabBar
+        : Listener(onPointerDown: (_) => onTouchStart!(), child: tabBar);
     if (!mestingIsTabletWindow(MediaQuery.sizeOf(context))) return bar;
     // A generous tablet ceiling keeps all destinations, search and the mini
     // player together without stretching their gaps across a landscape screen.

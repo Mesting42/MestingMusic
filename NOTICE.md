@@ -1,4 +1,4 @@
-# Mesting Music 1.1.34 — 来源与第三方声明入口
+# Mesting Music 第三方声明
 
 本软件使用、改编或参考了多位作者的工作。完整作者、项目、用途、固定来源与许可入口见 [致谢与来源清单](docs/ACKNOWLEDGEMENTS.md)，全部固定 Dart/Rust 包名与版本见 [依赖版本索引](docs/DEPENDENCIES.md)。
 

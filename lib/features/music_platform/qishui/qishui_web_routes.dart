@@ -75,9 +75,9 @@ class QishuiWebRoute {
       case '/luna/me':
         return QishuiWebRoute('/luna/pc/me', true, const {}, params);
       case '/luna/me/music_wall':
-        // Official GetMyMusicWallRequest is a JSON read despite using POST.
-        // Preserve its body and the real PC signing identity, not an invented
-        // `/pc` route or an Android installation context.
+      case QishuiOfficialRoutes.listenStats:
+        // Music wall and listening stats are signed JSON reads using POST.
+        // Both use their common route names and the existing PC identity.
         return QishuiWebRoute(path, false, body, params);
       case '/luna/me/playlist/v2':
         copyFields(['cursor', 'count']);
@@ -113,6 +113,15 @@ class QishuiWebRoute {
         return QishuiWebRoute(path, true, const {}, params);
       case '/luna/discover/mix':
         return QishuiWebRoute('/luna/pc/discover/mix', false, body, params);
+      case '/luna/discover':
+        return QishuiWebRoute('/luna/pc/discover', false, body, params);
+      case '/luna/feed/playlist-square':
+        return QishuiWebRoute(
+          '/luna/pc/feed/playlist-square',
+          false,
+          body,
+          params,
+        );
       case '/luna/feed/mode':
         return QishuiWebRoute('/luna/pc/feed/mode', false, body, params);
       case '/luna/feed/song-tab':

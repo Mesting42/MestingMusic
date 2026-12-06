@@ -6,6 +6,7 @@ import '../../../shared/models/track.dart';
 import '../../../shared/utils/media_uri.dart';
 import '../netease/netease_music_repository.dart';
 import 'music_platform_api.dart';
+import 'platform_song_identity.dart';
 
 /// The upstream endpoints use different cover keys and sometimes return a bare
 /// filename in `img` before a usable URL in `sizable_cover`. Pick a valid URL,
@@ -13,7 +14,10 @@ import 'music_platform_api.dart';
 class PlatformArtwork {
   static String normalize(Object? value) {
     if (value is! String) return '';
-    var text = value.trim().replaceAll('{size}', '400');
+    var text = value.trim().replaceAll(
+      RegExp(r'\{size\}|%7Bsize%7D', caseSensitive: false),
+      '400',
+    );
     if (text.startsWith('//')) text = 'https:$text';
     final uri = Uri.tryParse(text);
     return uri != null &&
@@ -54,6 +58,8 @@ class PlatformArtwork {
       for (final key in const [
         'sizable_cover',
         'album_sizable_cover',
+        'AlbumCover',
+        'Cover',
         'Image',
         'ImgUrl',
         'imgurl',
@@ -138,10 +144,25 @@ class PlatformArtworkRepository {
     }
     return _pending.putIfAbsent(
       key,
-      () => _load(track.source, id, key, refresh).whenComplete(() {
+      () => _load(track, id, key, refresh).whenComplete(() {
         _pending.remove(key);
       }),
     );
+  }
+
+  /// A new outgoing message can already have the exact recording's public
+  /// cover on the source page. Reuse it locally without changing the wire DTO.
+  void rememberKugouCover(Track track) {
+    if (track.source != TrackSource.kugou) return;
+    final id = lookupId(track);
+    final cover = PlatformArtwork.normalize(track.coverAsset);
+    if (id != null && cover.isNotEmpty) _remember('kugou:$id', cover);
+  }
+
+  void _remember(String key, String cover) {
+    _cache.remove(key);
+    _cache[key] = cover;
+    if (_cache.length > 256) _cache.remove(_cache.keys.first);
   }
 
   static String? lookupId(Track track) {
@@ -162,28 +183,20 @@ class PlatformArtworkRepository {
     return null;
   }
 
-  Future<String> _load(
-    TrackSource source,
-    String id,
-    String key,
-    bool refresh,
-  ) async {
+  Future<String> _load(Track track, String id, String key, bool refresh) async {
     await _acquire();
     try {
       Future<String> read() async {
-        if (source == TrackSource.kugou) {
-          final payload = await api.get('/audio', query: {'hash': id});
-          final data = payload['data'];
-          final records = data is List ? data : [data ?? payload];
-          for (final raw in records) {
-            final row = MusicPlatformApi.objectMap(raw);
-            final base = MusicPlatformApi.objectMap(row['base']);
-            final hash = '${row['hash'] ?? base['hash'] ?? ''}'.toLowerCase();
-            if (hash.isNotEmpty && hash != id) continue;
-            final cover = PlatformArtwork.fromPayload(row);
+        if (track.source == TrackSource.kugou) {
+          // A failed CDN URL may be repeated by the hash endpoint. Try a
+          // separately indexed catalogue cover before retrying that same URL.
+          if (refresh) {
+            final cover = await _kugouSearchCover(track, id);
             if (cover.isNotEmpty) return cover;
           }
-          return '';
+          final cover = await _kugouAudioCover(track, id);
+          if (cover.isNotEmpty || refresh) return cover;
+          return _kugouSearchCover(track, id);
         }
         final music = netease;
         if (music == null) return '';
@@ -198,10 +211,7 @@ class PlatformArtworkRepository {
       }
 
       final cover = await (refresh ? BrowseResponseCache.live(read) : read());
-      if (cover.isNotEmpty) {
-        _cache[key] = cover;
-        if (_cache.length > 256) _cache.remove(_cache.keys.first);
-      }
+      if (cover.isNotEmpty) _remember(key, cover);
       return cover;
     } on Object {
       // Artwork failure must never turn a playable song into an audio error.
@@ -209,5 +219,90 @@ class PlatformArtworkRepository {
     } finally {
       _release();
     }
+  }
+
+  Future<String> _kugouAudioCover(Track track, String hash) async {
+    try {
+      final payload = await api.get('/audio', query: {'hash': hash});
+      final data = payload['data'];
+      final object = MusicPlatformApi.objectMap(data);
+      final rows = object['list'] ?? object['songs'] ?? data;
+      final records = rows is List ? rows : [data ?? payload];
+      for (final raw in records) {
+        final row = MusicPlatformApi.objectMap(raw);
+        final matches = PlatformSongIdentity.matchesKugouRecording(
+          row,
+          hash,
+          track.platformSongId,
+        );
+        // A single unlabelled response is scoped by the exact hash request.
+        if (!matches &&
+            (records.length != 1 || PlatformSongIdentity.hasKugouHash(row))) {
+          continue;
+        }
+        final album = MusicPlatformApi.objectMap(row['album_info']);
+        final cover = PlatformArtwork.fromPayload(album);
+        if (cover.isNotEmpty) return cover;
+        final direct = PlatformArtwork.fromPayload(row);
+        if (direct.isNotEmpty) return direct;
+        final base = MusicPlatformApi.objectMap(row['base']);
+        final albumId =
+            '${album['album_id'] ?? album['id'] ?? row['album_id'] ?? base['album_id'] ?? ''}';
+        if ((int.tryParse(albumId) ?? 0) <= 0) continue;
+        final detail = await api.get(
+          '/album/detail',
+          query: {'album_id': albumId},
+        );
+        final detailRecords = detail['data'];
+        final albums = detailRecords is List ? detailRecords : [detailRecords];
+        for (final entry in albums) {
+          final item = MusicPlatformApi.objectMap(entry);
+          final actual = '${item['album_id'] ?? item['id'] ?? ''}';
+          if (actual == albumId || (actual.isEmpty && albums.length == 1)) {
+            final artwork = PlatformArtwork.fromPayload(item);
+            if (artwork.isNotEmpty) return artwork;
+          }
+        }
+      }
+    } on Object {
+      // A failed read is uncached. Exact search can still repair this card.
+    }
+    return '';
+  }
+
+  Future<String> _kugouSearchCover(Track track, String hash) async {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(hash)) return '';
+    final keywords = String.fromCharCodes(
+      '${track.artist} ${track.title}'.trim().runes.take(240),
+    );
+    if (keywords.isEmpty) return '';
+    try {
+      final payload = await api.get(
+        '/search',
+        query: {
+          'keywords': keywords,
+          'type': 'song',
+          'page': '1',
+          'pagesize': '30',
+        },
+      );
+      final data = MusicPlatformApi.objectMap(payload['data']);
+      final rows = data['lists'];
+      if (rows is! List) return '';
+      for (final row in PlatformSongIdentity.kugouSearchRecordings(rows)) {
+        if (!PlatformSongIdentity.matchesKugouRecording(
+          row,
+          hash,
+          track.platformSongId,
+        )) {
+          continue;
+        }
+        final cover = PlatformArtwork.fromPayload(row);
+        if (cover.isNotEmpty) return cover;
+      }
+    } on Object {
+      // Keep the song usable when the cover service cannot resolve it.
+    }
+    return '';
   }
 }

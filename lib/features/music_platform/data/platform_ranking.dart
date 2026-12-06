@@ -44,7 +44,7 @@ class PlatformRankingRepository {
     this.netease,
   });
   final MusicPlatformApi api;
-  final PlatformSession owner;
+  final PlatformSession? owner;
   final bool Function() isCurrent;
   final NeteaseMusicRepository? netease;
 
@@ -79,7 +79,9 @@ class PlatformRankingRepository {
 
     return PlatformRankingInfo(
       item: item,
-      platform: owner.platform,
+      platform:
+          owner?.platform ??
+          (netease == null ? MusicPlatform.kugou : MusicPlatform.netease),
       description: '${data['description'] ?? data['intro'] ?? ''}',
       cover: PlatformSession.picture(
         data['coverImgUrl'] ?? data['imgurl'] ?? item.cover,

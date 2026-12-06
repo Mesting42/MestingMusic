@@ -27,7 +27,8 @@ class SongFavoriteCountBadge extends ConsumerWidget {
     final song = songCountIdentity(track);
     final count = song == null
         ? null
-        : ref.watch(songFavoriteCountProvider(song)).value;
+        : ref.watch(songFavoriteCountProvider(song)).value ??
+              cachedSongFavoriteCount(ref, song);
     if (count == null) return child;
     final label = IgnorePointer(
       child: Semantics(

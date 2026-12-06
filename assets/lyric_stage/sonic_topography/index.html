@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link rel="icon" href="data:,">
+<title>Mesting 歌词舞台</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07090d; }
+  #stage-bg, #stage-cover, #canvas-container, #sonic-workshop-layer, #stage-media {
+    position: absolute; inset: 0; pointer-events: none;
+  }
+  #stage-cover { background-repeat: no-repeat; filter: blur(20px); }
+  #stage-media { overflow: hidden; }
+  #stage-media > * { width: 100%; height: 100%; object-fit: cover; }
+  #sonic-workshop-layer iframe { width: 100%; height: 100%; border: 0; }
+</style>
+<div id="stage-bg"></div>
+<div id="stage-cover"></div>
+<div id="stage-media"></div>
+<div id="canvas-container"></div>
+<script>
+  window.addEventListener('error', event => {
+    if (window.MestingStage) MestingStage.postMessage('error:' + event.message);
+  });
+</script>
+<script src="three.r128.min.js"></script>
+<script src="js/modules/00-state/04-fx-defaults.js"></script>
+<script src="stage-host.js"></script>
+<script src="js/modules/01-scene/00-renderer-quality.js"></script>
+<script src="js/modules/01-scene/01-orbit-free-camera.js"></script>
+<script src="js/modules/01-scene/03-focus-cinema-camera.js"></script>
+<script src="js/modules/02-visual/00-pointer-cover-particles.js"></script>
+<script src="js/modules/02-visual/01-float-skull-backcover.js"></script>
+<script src="js/modules/02-visual/15-ripples-cover-depth.js"></script>
+<script src="js/modules/07-fx/04-preset-grid-uniforms.js"></script>
+<script src="sonic-topography-preset.js"></script>
+<script src="sonic-workshop-preset.js"></script>
+<script src="stage-bridge.js"></script>
+</html>

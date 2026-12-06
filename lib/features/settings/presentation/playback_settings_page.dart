@@ -4,13 +4,34 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/playback_preferences.dart';
-import '../../../shared/widgets/beta_glass_scroll_body.dart';
 import '../../../shared/widgets/music_notice.dart';
 
 /// Same grouped Apple controls and scroll material as the existing haptics page.
-class PlaybackSettingsPage extends ConsumerWidget {
+class PlaybackSettingsPage extends StatelessWidget {
   const PlaybackSettingsPage({this.embedded = false, super.key});
   final bool embedded;
+
+  @override
+  Widget build(BuildContext context) => embedded
+      ? const PlaybackBufferControls(sliver: true)
+      : const AppleSettingsPage(
+          title: '播放设置',
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(20),
+              child: PlaybackBufferControls(),
+            ),
+          ),
+        );
+}
+
+/// One set of persisted playback switches serves the standalone route and
+/// the desktop settings page.
+class PlaybackBufferControls extends ConsumerWidget {
+  const PlaybackBufferControls({this.sliver = false, super.key});
+  final bool sliver;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(playbackPreferencesProvider);
@@ -37,20 +58,22 @@ class PlaybackSettingsPage extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                MergeSemantics(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
-                    ),
-                    MusicSwitch(
-                      key: ValueKey(key),
-                      value: value,
-                      onChanged: (v) => change({key: v}),
-                    ),
-                  ],
+                      MusicSwitch(
+                        key: ValueKey(key),
+                        value: value,
+                        onChanged: (v) => change({key: v}),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(caption, style: Theme.of(context).textTheme.bodySmall),
@@ -89,19 +112,11 @@ class PlaybackSettingsPage extends ConsumerWidget {
         ),
       ],
     ];
-    if (embedded) {
-      return SliverList.list(children: content);
-    }
-    return AppleSettingsPage(
-      title: '播放设置',
-      child: SafeArea(
-        top: false,
-        child: BetaGlassScrollBody(
-          lazy: true,
-          padding: const EdgeInsets.all(20),
-          children: content,
-        ),
-      ),
-    );
+    return sliver
+        ? SliverList.list(children: content)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: content,
+          );
   }
 }

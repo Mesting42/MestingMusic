@@ -1,3 +1,4 @@
+import '../../library/library_providers.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import '../../themes/theme_pack/bikini_heading.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
@@ -10,14 +11,21 @@ import '../../../shared/widgets/music_list_footer.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import '../../../shared/widgets/music_refresh_indicator.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
+import '../../music_platform/guest_platform.dart';
+import '../../music_platform/presentation/platform_login_options_page.dart';
+import '../../../core/audio/playback_mode.dart';
 import 'cold_start_greeting.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../player/presentation/beta_playback_actions.dart';
+import '../../queue/kugou_queue_history.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/models/track.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/utils/duration_format.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/artwork_loading_motion.dart';
 import '../../music_platform/presentation/platform_display_snapshots.dart';
@@ -29,6 +37,7 @@ import '../../music_platform/presentation/rhythm_platform_avatar.dart';
 import '../../music_platform/presentation/platform_feedback.dart';
 import '../../themes/music_theme_tokens.dart';
 import '../../../shared/widgets/song_list_tools.dart';
+import '../../themes/desktop_music_typography.dart';
 import '../../themes/music_typography.dart';
 
 /// THESIS: Cover art leads a personal listening space with editorial pacing.
@@ -48,12 +57,19 @@ class EditorialScroll extends StatelessWidget {
     required this.children,
     this.onRefresh,
     this.scene,
+    this.discovery = false,
+    this.cacheExtent,
+    this.controller,
+    this.includeTopInset = true,
     this.footer = const MusicListEnd(label: '已到底'),
     super.key,
   });
   final List<Widget> children;
   final Future<void> Function()? onRefresh;
   final BikiniScene? scene;
+  final bool discovery, includeTopInset;
+  final double? cacheExtent;
+  final ScrollController? controller;
   final Widget footer;
 
   /// Box sections must share a lazy delegate. One SliverToBoxAdapter per shelf
@@ -83,6 +99,10 @@ class EditorialScroll extends StatelessWidget {
     final themed =
         scene != null && children.isNotEmpty && BikiniHeading.enabled(context);
     final scroll = CustomScrollView(
+      controller: controller,
+      // The discovery route can mount several shelves at once during a tab
+      // transition. Keep its lookahead smaller than a whole additional card.
+      cacheExtent: cacheExtent ?? (discovery ? 120 : null),
       physics: const ArtworkFrontierPhysics(
         parent: AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       ),
@@ -93,7 +113,9 @@ class EditorialScroll extends StatelessWidget {
           ),
         SliverPadding(
           padding: EdgeInsets.only(
-            top: themed ? 0 : MediaQuery.paddingOf(context).top + 14,
+            top: themed || !includeTopInset
+                ? 0
+                : MediaQuery.paddingOf(context).top + 14,
             bottom: BetaContentInsets.musicBottomOf(
               context,
               editorialBottomClearance,
@@ -111,9 +133,10 @@ class EditorialScroll extends StatelessWidget {
         ? scroll
         : MusicRefreshIndicator(onRefresh: onRefresh!, child: scroll);
     return ArtworkLoadingScope(
-      child: SongListTools.contains(context)
+      revealArtwork: discovery,
+      child: controller == null && SongListTools.contains(context)
           ? content
-          : SongListTools(child: content),
+          : SongListTools(viewportController: controller, child: content),
     );
   }
 }
@@ -162,18 +185,22 @@ class EditorialHeader extends ConsumerWidget {
       }
     }
     final homeGreeting = !back && (title == '首页' || title == '发现');
+    final heading = isWindowsDesktop
+        ? DesktopMusicTypography.pageTitle
+        : const TextStyle(
+            fontSize: MusicTypography.largeTitleSize,
+            fontWeight: MusicTypography.titleWeight,
+            letterSpacing: -.9,
+            height: 1.2,
+          );
     final titleLabel = Text(
       title,
-      style: TextStyle(
-        color: context.musicThemeTokens.textPrimary,
-        fontSize: MusicTypography.largeTitleSize,
-        fontWeight: MusicTypography.titleWeight,
-        letterSpacing: -.9,
-        height: 1.2,
-      ),
+      style: heading.copyWith(color: context.musicThemeTokens.textPrimary),
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 8, 18, 24),
+      padding: isWindowsDesktop
+          ? const EdgeInsets.fromLTRB(28, 20, 24, 24)
+          : const EdgeInsets.fromLTRB(22, 8, 18, 24),
       child: Row(
         children: [
           if (back)
@@ -188,11 +215,22 @@ class EditorialHeader extends ConsumerWidget {
               children: [
                 // Keep 首页 on one line at large text sizes; the ephemeral
                 // greeting takes only the remaining width and truncates its name.
-                if (homeGreeting) titleLabel else Flexible(child: titleLabel),
+                if (homeGreeting && !isWindowsDesktop)
+                  titleLabel
+                else
+                  Flexible(child: titleLabel),
                 if (homeGreeting) const Flexible(child: ColdStartGreeting()),
               ],
             ),
           ),
+          if (!back &&
+              (title == '发现' || title == '功能') &&
+              ref.watch(activeGuestPlatformProvider) != null)
+            IconButton(
+              tooltip: '切换音乐平台',
+              onPressed: () => openMusicPlatformSwitch(context),
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
           trailing ??
               IconButton(
                 tooltip: '我的账号',
@@ -222,13 +260,13 @@ class EditorialSection extends StatelessWidget {
     this.title, {
     this.onTap,
     this.actionLabel = '查看全部',
-    this.fontWeight = MusicTypography.titleWeight,
+    this.fontWeight,
     super.key,
   });
   final String title;
   final VoidCallback? onTap;
   final String actionLabel;
-  final FontWeight fontWeight;
+  final FontWeight? fontWeight;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(22, 28, 16, 14),
@@ -237,12 +275,18 @@ class EditorialSection extends StatelessWidget {
         Expanded(
           child: Text(
             title,
-            style: TextStyle(
-              color: context.musicThemeTokens.textPrimary,
-              fontSize: MusicTypography.sectionTitleSize,
-              fontWeight: fontWeight,
-              letterSpacing: -.4,
-            ),
+            style:
+                (isWindowsDesktop
+                        ? DesktopMusicTypography.sectionTitle
+                        : const TextStyle(
+                            fontSize: MusicTypography.sectionTitleSize,
+                            fontWeight: MusicTypography.titleWeight,
+                            letterSpacing: -.4,
+                          ))
+                    .copyWith(
+                      color: context.musicThemeTokens.textPrimary,
+                      fontWeight: fontWeight,
+                    ),
           ),
         ),
         if (onTap != null)
@@ -271,6 +315,7 @@ class EditorialCover extends StatelessWidget {
     this.height,
     this.rank,
     this.coverAction,
+    this.playCount,
     required this.onTap,
     super.key,
   });
@@ -286,6 +331,7 @@ class EditorialCover extends StatelessWidget {
 
   /// A separate overlay target leaves the cover's navigation tap unchanged.
   final Widget? coverAction;
+  final int? playCount;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -301,101 +347,109 @@ class EditorialCover extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(feature ? 22 : 12),
-              child: Stack(
-                children: [
-                  if (coverBuilder != null)
-                    coverBuilder!(width, height ?? width * (feature ? 1.13 : 1))
-                  else if (track != null)
-                    TrackArtwork(
-                      track: track!,
-                      width: width,
-                      height: height ?? width * (feature ? 1.13 : 1),
-                    )
-                  else
-                    ArtworkImage(
-                      uri: cover,
-                      retryOnNetworkError: true,
-                      persistentNetworkCacheKey: 'editorial-cover:$cover',
-                      width: width,
-                      height: height ?? width * (feature ? 1.13 : 1),
-                      fit: BoxFit.cover,
-                    ),
-                  if (feature)
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: .82),
-                            ],
-                            stops: const [.4, 1],
+              child: PlaylistPlayCountOverlay(
+                count: playCount,
+                child: Stack(
+                  children: [
+                    if (coverBuilder != null)
+                      coverBuilder!(
+                        width,
+                        height ?? width * (feature ? 1.13 : 1),
+                      )
+                    else if (track != null)
+                      TrackArtwork(
+                        track: track!,
+                        width: width,
+                        height: height ?? width * (feature ? 1.13 : 1),
+                      )
+                    else
+                      ArtworkImage(
+                        uri: cover,
+                        retryOnNetworkError: true,
+                        persistentNetworkCacheKey: 'editorial-cover:$cover',
+                        width: width,
+                        height: height ?? width * (feature ? 1.13 : 1),
+                        fit: BoxFit.cover,
+                      ),
+                    if (feature)
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: .82),
+                              ],
+                              stops: const [.4, 1],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (rank != null)
-                    Positioned(
-                      top: 14,
-                      left: 18,
-                      child: Text(
-                        '$rank',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 56,
-                          height: 1,
-                          fontWeight: MusicTypography.titleWeight,
-                          shadows: [
-                            Shadow(color: Colors.black45, blurRadius: 12),
+                    if (rank != null)
+                      Positioned(
+                        top: 14,
+                        left: 18,
+                        child: Text(
+                          '$rank',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 56,
+                            height: 1,
+                            fontWeight: MusicTypography.titleWeight,
+                            shadows: [
+                              Shadow(color: Colors.black45, blurRadius: 12),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (feature)
+                      Positioned(
+                        left: width < 220 ? 12 : 18,
+                        right: coverAction == null
+                            ? 12
+                            : width < 220
+                            ? 54
+                            : 66,
+                        bottom: width < 220 ? 12 : 18,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Color(0xE6FFFFFF),
+                                fontSize: width < 220
+                                    ? 11
+                                    : MusicTypography.footnoteSize,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: isWindowsDesktop
+                                    ? FontWeight.w700
+                                    : MusicTypography.titleWeight,
+                                fontSize: width < 220
+                                    ? 18
+                                    : MusicTypography.sectionTitleSize,
+                                height: 1.2,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  if (feature)
-                    Positioned(
-                      left: width < 220 ? 12 : 18,
-                      right: coverAction == null
-                          ? 12
-                          : width < 220
-                          ? 54
-                          : 66,
-                      bottom: width < 220 ? 12 : 18,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Color(0xE6FFFFFF),
-                              fontSize: width < 220
-                                  ? 11
-                                  : MusicTypography.footnoteSize,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: MusicTypography.titleWeight,
-                              fontSize: width < 220
-                                  ? 18
-                                  : MusicTypography.sectionTitleSize,
-                              height: 1.2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (coverAction != null)
-                    Positioned(right: 8, bottom: 8, child: coverAction!),
-                ],
+                    if (coverAction != null)
+                      Positioned(right: 8, bottom: 8, child: coverAction!),
+                  ],
+                ),
               ),
             ),
             if (!feature) ...[
@@ -404,11 +458,14 @@ class EditorialCover extends StatelessWidget {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.musicThemeTokens.textPrimary,
-                  fontSize: MusicTypography.subheadlineSize,
-                  fontWeight: MusicTypography.bodyWeight,
-                ),
+                style:
+                    (isWindowsDesktop
+                            ? DesktopMusicTypography.trackTitle
+                            : const TextStyle(
+                                fontSize: MusicTypography.subheadlineSize,
+                                fontWeight: MusicTypography.bodyWeight,
+                              ))
+                        .copyWith(color: context.musicThemeTokens.textPrimary),
               ),
               if (subtitle.isNotEmpty)
                 Text(
@@ -417,7 +474,9 @@ class EditorialCover extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.musicThemeTokens.textSecondary,
-                    fontSize: MusicTypography.captionSize,
+                    fontSize: isWindowsDesktop
+                        ? DesktopMusicTypography.metadata.fontSize
+                        : MusicTypography.captionSize,
                     height: 1.6,
                   ),
                 ),
@@ -465,6 +524,10 @@ class EditorialTrackRow extends ConsumerWidget {
     this.rank,
     this.favorites = false,
     this.onPlay,
+    this.compactDesktop = false,
+    this.desktopTrailing,
+    this.showDesktopAlbum = true,
+    this.menuActions = const [],
     super.key,
   });
   final VoidCallback? onPlay;
@@ -472,11 +535,16 @@ class EditorialTrackRow extends ConsumerWidget {
   final List<Track> contextTracks;
   final int? rank;
   final bool favorites;
+  final bool compactDesktop;
+  final Widget? desktopTrailing;
+  final bool showDesktopAlbum;
+  final List<SongMenuExtraAction> menuActions;
 
   // The title and artist are each one line. Use the 52 dp cover and vertical
   // padding as the row's extent only where the standard text layout fits.
   // Large type and custom leading continue to use natural row measurement.
   static double? fixedExtentOf(BuildContext context) {
+    if (isWindowsDesktop) return null;
     final style = DefaultTextStyle.of(context).style;
     final scale = MediaQuery.textScalerOf(context);
     final textHeight =
@@ -489,73 +557,137 @@ class EditorialTrackRow extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SongListEntry(
-    track: track,
-    tracks: contextTracks,
-    child: InkWell(
-      onLongPress: () =>
-          showSongActions(context, ref, track, favorites: favorites),
-      onTap: () {
-        SongListTools.remember(context, track);
-        if (onPlay != null) {
-          onPlay!();
-        } else {
-          playEditorialTrack(context, ref, track, contextTracks);
-        }
-      },
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(22, 9, 14, 9),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(9),
-              child: TrackArtwork(track: track, width: 52, height: 52),
-            ),
-            if (rank != null)
-              SizedBox(
-                width: 28,
-                child: Text(
-                  '$rank',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: context.musicThemeTokens.textSecondary,
-                    fontWeight: MusicTypography.titleWeight,
-                  ),
-                ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final desktop = isWindowsDesktop;
+    final compact = desktop && compactDesktop;
+    final columns =
+        desktop && !compact && MediaQuery.sizeOf(context).width >= 660;
+    final cover = compact
+        ? 34.0
+        : desktop
+        ? 38.0
+        : 52.0;
+    final tokens = context.musicThemeTokens;
+    final titleStyle = desktop
+        ? DesktopMusicTypography.trackTitle
+        : const TextStyle(
+            fontSize: MusicTypography.calloutSize,
+            fontWeight: MusicTypography.bodyWeight,
+          );
+    final subtitleStyle = desktop
+        ? DesktopMusicTypography.metadata
+        : const TextStyle(fontSize: MusicTypography.footnoteSize);
+    void showActions() => showSongActions(
+      context,
+      ref,
+      track,
+      favorites: favorites,
+      extras: menuActions,
+    );
+    return SongListEntry(
+      track: track,
+      tracks: contextTracks,
+      child: InkWell(
+        onLongPress: showActions,
+        onSecondaryTap: desktop ? showActions : null,
+        onTap: () async {
+          if (onPlay != null) {
+            SongListTools.remember(context, track);
+            onPlay!();
+          } else {
+            final played = await playBetaSelection(context, ref, track);
+            if (played && context.mounted) {
+              SongListTools.remember(context, track);
+            }
+          }
+        },
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            compact ? 12 : 22,
+            desktop ? 4 : 9,
+            compact ? 4 : 14,
+            desktop ? 4 : 9,
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: TrackArtwork(track: track, width: cover, height: cover),
               ),
-            if (rank == null) const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.musicThemeTokens.textPrimary,
-                      fontSize: MusicTypography.calloutSize,
-                      fontWeight: MusicTypography.bodyWeight,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  DownloadedTrackSubtitle(
-                    track: track,
+              if (rank != null)
+                SizedBox(
+                  width: 28,
+                  child: Text(
+                    '$rank',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: context.musicThemeTokens.textSecondary,
-                      fontSize: MusicTypography.footnoteSize,
+                      fontWeight: MusicTypography.titleWeight,
                     ),
                   ),
-                ],
+                ),
+              if (rank == null) SizedBox(width: compact ? 8 : 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle.copyWith(color: tokens.textPrimary),
+                    ),
+                    SizedBox(height: desktop ? 1 : 4),
+                    DownloadedTrackSubtitle(
+                      track: track,
+                      style: subtitleStyle.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            FavoriteToggleButton(track: track, compact: true),
-            SongActionsButton(track: track, favorites: favorites),
-          ],
+              if (columns && showDesktopAlbum) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    track.album,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DesktopMusicTypography.detail.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+              if (columns || desktopTrailing != null) ...[
+                SizedBox(
+                  width: 58,
+                  child: Text(
+                    track.duration > Duration.zero
+                        ? formatDuration(track.duration)
+                        : '',
+                    textAlign: TextAlign.right,
+                    style: DesktopMusicTypography.duration.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+              ],
+              if (desktop) ?desktopTrailing,
+              FavoriteToggleButton(track: track, compact: true),
+              SongActionsButton(
+                track: track,
+                favorites: favorites,
+                extras: menuActions,
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Future<void> playEditorialTrack(
@@ -608,21 +740,48 @@ class EditorialCollectionHero extends ConsumerWidget {
     this.description = '',
     this.compact = false,
     this.total,
+    this.playLeading = false,
     this.loadComplete,
+    this.collection,
     super.key,
   });
   final bool compact;
+  final bool playLeading;
   final String cover;
   final String description;
   final List<Track> tracks;
   final int? total;
   final Future<List<Track>> Function()? loadComplete;
+  final KugouQueueCollection? collection;
 
-  Future<void> _play(BuildContext context, WidgetRef ref) async {
+  Future<void> _play(
+    BuildContext context,
+    WidgetRef ref, [
+    PlaybackOrder? order,
+  ]) async {
     try {
+      final repository = ref.read(libraryRepositoryProvider);
       final all = loadComplete == null ? tracks : await loadComplete!();
+      if (!context.mounted ||
+          !identical(repository, ref.read(libraryRepositoryProvider))) {
+        return;
+      }
       if (context.mounted && all.isNotEmpty) {
-        await playBetaSelection(context, ref, all.first, playAll: all);
+        final first = all[order?.startIndex(all.length) ?? 0];
+        final played = await playBetaSelection(
+          context,
+          ref,
+          first,
+          playAll: all,
+          playbackOrder: order,
+          resetSingleRepeat: true,
+          collection: collection,
+        );
+        if (played &&
+            context.mounted &&
+            identical(repository, ref.read(libraryRepositoryProvider))) {
+          SongListTools.remember(context, first);
+        }
       }
     } catch (failure) {
       if (context.mounted) showPlatformFailure(context, failure);
@@ -665,9 +824,12 @@ class EditorialCollectionHero extends ConsumerWidget {
         Align(
           alignment: compact ? Alignment.centerLeft : Alignment.center,
           child: compact
-              ? CollectionPlayAllButton(
+              ? PlaylistSongToolbar(
+                  playLeading: playLeading,
                   total: total ?? tracks.length,
-                  onPressed: tracks.isEmpty ? null : () => _play(context, ref),
+                  onPlayWithOrder: tracks.isEmpty
+                      ? null
+                      : (order) => _play(context, ref, order),
                 )
               : BetaActionButton.icon(
                   red: true,

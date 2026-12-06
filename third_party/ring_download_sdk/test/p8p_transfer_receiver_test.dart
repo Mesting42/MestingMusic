@@ -181,6 +181,52 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('paced source opens the second slot only at the last 128 KiB', () async {
+    await receiver.close();
+    int wakes = 0;
+    receiver = P8PTransferReceiver(
+      source: 'node-a',
+      writer: writer,
+      send: (value) async {
+        if (value['type'] == 'hello') {
+          receiver.acceptControl(jsonEncode({...value, 'max_inflight': 4}));
+        }
+      },
+      closeTransport: () async {},
+      onPacedPrefetchReady: () => wakes++,
+    );
+    await receiver.connect(const Duration(seconds: 1));
+    expect(receiver.sourceCapacity, 1);
+    final first = await request(0);
+    final bytes = piece(0);
+    marker('piece-start', first, fields: {'index': 0, 'size': bytes.length});
+    const frameSize = 32 * 1024;
+    const threshold = chunk - 128 * 1024;
+    for (var offset = 0; offset < bytes.length; offset += frameSize) {
+      final end = offset + frameSize;
+      receiver.acceptBinary(
+        P8PTransferProtocol.encode(
+          7,
+          first.lease.id,
+          offset,
+          Uint8List.sublistView(bytes, offset, end),
+        ),
+      );
+      expect(receiver.sourceCapacity, end < threshold ? 1 : 2);
+      expect(wakes, end < threshold ? 0 : 1);
+    }
+    final next = await request(1);
+    expect(receiver.pending, 2);
+    marker('piece-end', first, fields: {'index': 0});
+    await first.verified;
+    expect(receiver.sourceCapacity, 1);
+    deliver(next);
+    await next.verified;
+    await writer.idle;
+    expect(receiver.pending, 0);
+    expect(await store.completeAndVerified(), true);
+  });
+
   test(
     'hello and native enqueue traces do not claim payload delivery',
     () async {

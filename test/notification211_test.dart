@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
@@ -8,6 +9,7 @@ import 'package:mesting_music/features/notifications/notification_coordinator.da
 import 'package:mesting_music/features/notifications/notification_models.dart';
 import 'package:mesting_music/features/notifications/notification_runner.dart';
 import 'package:mesting_music/features/notifications/notification_sources.dart';
+import 'package:mesting_music/features/notifications/notification_target.dart';
 
 MusicNotice event(String id, {int time = 0}) => MusicNotice(
   id: id,
@@ -72,6 +74,64 @@ class _Sources implements NoticeSourceBundle {
 }
 
 void main() {
+  test('Android manifest wires the notification job and tap trampoline', () {
+    final manifest = File(
+      'android/app/src/beta/AndroidManifest.xml',
+    ).readAsStringSync();
+    expect(manifest, contains('android:name=".MusicEntryActivity"'));
+    expect(manifest, contains('android:name=".MusicNoticeJobService"'));
+    expect(manifest, contains('android.permission.BIND_JOB_SERVICE'));
+  });
+
+  test(
+    'one background invitation alert and foreground dialog owns its own alert',
+    () async {
+      final owner = account(MusicPlatform.kugou);
+      const invitation = MusicNotice(
+        id: 'together:42:event',
+        platform: MusicPlatform.kugou,
+        kind: MusicNoticeKind.interaction,
+        title: '测试邀请',
+        body: '',
+        target: NoticeTarget(
+          kind: NoticeTargetKind.togetherInvitation,
+          id: '54321',
+          roomId: '42',
+          eventId: 'event',
+        ),
+      );
+      for (final foreground in [false, true]) {
+        final bridge = _Bridge();
+        for (final key in ['messages', 'together-invitations']) {
+          bridge.feeds['${owner.scope}|$key'] = {
+            'initialized': true,
+            'seen': <String>[],
+          };
+        }
+        await MusicNoticeRunner(
+          bridge: bridge,
+          foreground: foreground,
+          readAccount: (platform) async =>
+              platform == MusicPlatform.kugou ? owner : null,
+          sourceFactory: (_, _) => _Sources([
+            NoticeSource(
+              'messages',
+              (_) async => const NoticeFeed('messages', [invitation]),
+            ),
+            NoticeSource(
+              'together-invitations',
+              (_) async =>
+                  const NoticeFeed('together-invitations', [invitation]),
+            ),
+          ]),
+        ).poll();
+        final alerts = bridge.calls
+            .where((call) => call.$1 == 'commit')
+            .expand((call) => call.$2!['fresh'] as List);
+        expect(alerts, hasLength(foreground ? 0 : 1));
+      }
+    },
+  );
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'first read baselines history; subsequent unseen events alert exactly once',

@@ -7,6 +7,10 @@ import '../data/kugou_v4_grade_protocol.dart';
 import 'listening_sync_models.dart';
 import 'kugou_history_codec.dart';
 
+/// The upload receipt accepts one operation. Only a matching cloud tombstone
+/// proves that a subsequent read has observed the deletion.
+enum KugouHistoryDeletionResult { accepted, confirmed }
+
 /// Standard Android HistoryUpload/Fetch + CloudPlaylistUtil.i0. Uses the saved
 /// main authorization only; the concept login keeps its own adapter/identity.
 /// No automatic write retry or credential conversion occurs at this boundary.
@@ -85,15 +89,128 @@ class KugouHistoryCloud {
     return Map<String, dynamic>.from(value);
   }
 
-  Future<List<OfficialHistoryFact>> history(PlatformSession owner) async {
+  Future<Map<String, dynamic>> _fetchPage(
+    PlatformSession owner,
+    String cursor,
+  ) async {
     final response = await _send(owner, 'get_songs', {
-      'bp': '',
+      'bp': cursor,
       'source_classify': 'app',
     }, MusicNetworkOperation.kugouHistoryRead);
     if (!kugouBusinessAccepted(response) || response['data'] is! Map) {
       throw StateError('History read rejected');
     }
-    return parseKugouHistory(response);
+    return response;
+  }
+
+  /// Android HistoryFetchProtocol.b follows `bp` while `has_more` is one,
+  /// keeping at most its default 1000 history operations for one refresh.
+  /// `bp_finished` belongs to later incremental sync and is never a next page.
+  Future<Map<String, dynamic>> _fetch(PlatformSession owner) async {
+    const maximumRows = 1000;
+    const maximumPages = 50;
+    final songs = <Object?>[];
+    final seenCursors = <String>{''};
+    var cursor = '';
+    var datasetId = '';
+    for (var page = 0; page < maximumPages; page++) {
+      final response = await _fetchPage(owner, cursor);
+      final data = response['data'] as Map;
+      final receivedOwner = '${data['userid'] ?? ''}';
+      if (receivedOwner.isNotEmpty && receivedOwner != owner.userId) {
+        throw const FormatException('History page account mismatch');
+      }
+      final receivedDataset = '${data['id'] ?? ''}';
+      if (datasetId.isNotEmpty &&
+          receivedDataset.isNotEmpty &&
+          receivedDataset != datasetId) {
+        throw const FormatException('History dataset changed during paging');
+      }
+      if (receivedDataset.isNotEmpty) datasetId = receivedDataset;
+      final rows = data['songs'];
+      if (rows is! List) throw const FormatException('History songs absent');
+      songs.addAll(rows.take(maximumRows - songs.length));
+      final more = '${data['has_more'] ?? 0}';
+      if (more != '0' && more != '1') {
+        throw const FormatException('History page continuation malformed');
+      }
+      if (more == '0' || songs.length >= maximumRows) {
+        return {
+          ...response,
+          'data': {...data, 'songs': songs},
+        };
+      }
+      final next = data['bp'];
+      if (next is! String ||
+          next.isEmpty ||
+          next.length > 4096 ||
+          !seenCursors.add(next)) {
+        throw const FormatException('History page cursor did not advance');
+      }
+      cursor = next;
+    }
+    throw const FormatException('History page traversal exceeded its bound');
+  }
+
+  /// Reads the same default maximum of 1000 operations as the Android client.
+  Future<List<OfficialHistoryFact>> history(PlatformSession owner) async =>
+      parseKugouHistory(await _fetch(owner));
+
+  /// Delete exactly one recording through the Android history operation log.
+  ///
+  /// REA HistoryRecord.isDelete identifies op=0; HistoryUploadProtocol sends
+  /// the original play count with the current operation time. Its per-song
+  /// receipt uses code=1. Do not retry a write whose response is uncertain.
+  /// A missing row in the bounded, paginated read is not evidence
+  /// of deletion, so it leaves the result at [KugouHistoryDeletionResult.accepted].
+  Future<KugouHistoryDeletionResult> delete(
+    PlatformSession owner,
+    String recordingId,
+    int count,
+  ) async {
+    if (!RegExp(r'^[1-9]\d*$').hasMatch(recordingId) || count < 0) {
+      throw ArgumentError('Invalid history deletion');
+    }
+    final operationTime = clock().millisecondsSinceEpoch ~/ 1000;
+    final response = await _send(owner, 'upload_songs', {
+      'songs': [
+        {
+          'mxid': int.parse(recordingId),
+          'ot': operationTime,
+          'pc': count,
+          'op': 0,
+        },
+      ],
+    }, MusicNetworkOperation.kugouHistoryWrite);
+    if (!kugouBusinessAccepted(response)) {
+      throw StateError('History deletion rejected');
+    }
+    final data = response['data'];
+    final songs = data is Map ? data['songs'] : null;
+    final receipt = songs is List
+        ? songs
+              .whereType<Map>()
+              .where((row) => '${row['mxid']}' == recordingId)
+              .firstOrNull
+        : null;
+    if (receipt == null || !receipt.containsKey('code')) {
+      throw const FormatException('History deletion receipt absent');
+    }
+    if ('${receipt['code']}' != '1') {
+      throw StateError('History deletion recording rejected');
+    }
+    try {
+      final readback = await _fetch(owner);
+      if (kugouHistoryDeletionConfirmed(readback, recordingId, operationTime)) {
+        return KugouHistoryDeletionResult.confirmed;
+      }
+    } catch (_) {
+      // The one write has already been acknowledged. Retain that narrower
+      // outcome on read failure; account changes must still escape to callers.
+      _check(owner);
+    }
+    _check(owner);
+    return KugouHistoryDeletionResult.accepted;
   }
 
   Future<bool> upload(

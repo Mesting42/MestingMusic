@@ -80,6 +80,38 @@ void main() {
   const key = 'mesting_music_platform_netease_session_v1';
 
   test(
+    'NetEase collection upgrades, switches, rolls back and clears only the active account',
+    () async {
+      final primary = Storage155();
+      final store = SecureNeteaseSessionStore(storage: primary);
+      const second = NeteaseSession(
+        userId: '2250',
+        cookies: {'MUSIC_U': 'second-fixture'},
+        deviceId: 'second-device',
+      );
+      await store.write(previous.netease155);
+      final stage = await store.stage(second);
+      expect((await store.readRetained())?.userId, second.userId);
+      expect(
+        (await store.accounts()).map((row) => row.userId),
+        containsAll([previous.netease155.userId, second.userId]),
+      );
+      await stage.rollback();
+      expect(await store.account(second.userId), isNull);
+      await store.write(second);
+      final restored = await store.account(previous.netease155.userId);
+      await store.write(restored!);
+      expect((await store.read())?.userId, previous.netease155.userId);
+      await store.clear();
+      expect(await store.readRetained(), isNull);
+      expect((await store.accounts()).map((row) => row.userId), [
+        second.userId,
+      ]);
+      expect(await store.account(previous.netease155.userId), isNull);
+    },
+  );
+
+  test(
     'NetEase restore failure does not replace a healthy multi-account Kugou store',
     () async {
       final primary = Storage155();

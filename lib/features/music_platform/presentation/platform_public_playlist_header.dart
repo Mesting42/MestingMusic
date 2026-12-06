@@ -1,11 +1,17 @@
+import '../../../shared/widgets/collection_header_chrome.dart';
+import '../../../shared/widgets/collection_track_search.dart';
 import 'dart:async';
+import '../../../core/audio/playback_mode.dart';
+import '../../../core/audio/playback_providers.dart';
 import '../../../shared/widgets/collection_play_all_button.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../../core/platform/windows_desktop.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/platform/share_bridge.dart';
+import '../../../shared/widgets/music_notice.dart';
+import '../../../shared/widgets/song_list_tools.dart';
+import '../../player/sharing/song_share_sheet.dart';
 import '../../../shared/models/track.dart';
-import '../../../shared/widgets/beta_glass_action.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../downloads/audio_downloads_page.dart';
 import '../../library/library_providers.dart';
@@ -21,7 +27,6 @@ import 'platform_collection_play.dart';
 import 'platform_comments_page.dart';
 import 'platform_feedback.dart';
 import 'platform_ranking_header.dart';
-import '../../themes/music_typography.dart';
 
 /// Public discovery/search playlists share the chart presentation, while their
 /// business operations keep the real playlist identity. Personal cloud pages
@@ -121,6 +126,23 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
       if (!mounted || !_current) return;
       setState(() => _subscribed = null);
       await _read();
+      if (mounted && _current && _subscribed == value) {
+        showMusicNotice(
+          context,
+          icon: Icons.check_rounded,
+          title: value ? '已收藏歌单' : '已取消收藏歌单',
+          message: '',
+          solidSurface: true,
+        );
+      } else if (mounted && _current && _subscribed != null) {
+        showMusicNotice(
+          context,
+          icon: Icons.warning_amber_rounded,
+          title: '平台暂未确认收藏状态',
+          message: '请刷新后查看',
+          solidSurface: true,
+        );
+      }
     } catch (error) {
       if (mounted && _current) {
         setState(() => _subscribed = null);
@@ -131,7 +153,10 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
     }
   }
 
-  Future<void> _play({bool download = false}) async {
+  Future<void> _play({
+    bool download = false,
+    PlaybackOrder order = const PlaybackOrder(),
+  }) async {
     if (!_current || _busy) return;
     final lease = download
         ? null
@@ -149,13 +174,23 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
       if (download) {
         await enqueueAudioDownloads(context, ref, tracks);
       } else {
-        await playBetaSelection(
+        final played = await playBetaCollection(
           context,
           ref,
-          tracks.first,
-          playAll: tracks,
+          tracks,
+          order,
           stillCurrent: current,
+          collection: (
+            id: 'public:${widget.item.kind.name}:${widget.item.id}',
+            title: widget.item.title,
+            cover: widget.item.cover,
+          ),
         );
+        if (mounted && played && current()) {
+          final id = ref.read(audioHandlerProvider).mediaItem.value?.id;
+          final track = tracks.where((track) => track.id == id).firstOrNull;
+          if (track != null) SongListTools.remember(context, track);
+        }
       }
     } catch (error) {
       if (mounted && current()) showPlatformFailure(context, error);
@@ -187,13 +222,14 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
   }
 
   Future<void> _share() async {
-    final link = _netease
-        ? Uri.https('music.163.com', '/playlist', {'id': widget.item.id})
-        : Uri.https('www.kugou.com', '/songlist/gcid_${widget.item.id}/');
+    if (!_current || widget.item.id.trim().isEmpty) return;
     try {
-      await ShareBridge.shareText(
-        '${widget.item.title}\n$link',
+      await showPlaylistShareSheet(
+        context,
+        platform: _owner!.platform,
+        playlistId: widget.item.id,
         title: widget.item.title,
+        cover: _info?.cover ?? widget.item.cover,
       );
     } catch (error) {
       if (mounted && _current) showPlatformFailure(context, error);
@@ -211,12 +247,48 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
     });
     if (!_current) return const SizedBox.shrink();
     final count = _info?.total ?? widget.total;
+    final transport = PlaylistSongToolbar(
+      playLeading: true,
+      playKey: const ValueKey('playlist-play-all'),
+      total: count,
+      loadedCount: count == null ? widget.tracks.length : null,
+      loading: _playing,
+      loadingLabel: '读取完整歌单',
+      onPlayWithOrder: _busy || widget.tracks.isEmpty
+          ? null
+          : (order) => _play(order: order),
+      action: _mine
+          ? null
+          : CollectionSavePlaylistButton(
+              key: const ValueKey('collection-save-playlist'),
+              saved: _subscribed == true,
+              onPressed: _busy || _subscribed == null ? null : _save,
+            ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PlatformCollectionMasthead(
           title: widget.item.title,
+          search: CollectionTrackSearch(
+            tracks: widget.tracks,
+            loadAll: () =>
+                completePublicCollection(ref, widget.item, () => _current),
+            onSelected: (track) async {
+              if (!_current) return;
+              final played = await playBetaSelection(
+                context,
+                ref,
+                track,
+                stillCurrent: () => _current,
+              );
+              if (played && context.mounted && _current) {
+                SongListTools.remember(context, track);
+              }
+            },
+          ),
           platform: _owner!.platform,
+          showPlatformLabel: _owner.platform == MusicPlatform.qishui,
           cover:
               [
                     _info?.cover,
@@ -228,25 +300,10 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
                   .firstOrNull ??
               '',
           period: '',
-          secondary: [
-            if (_info?.creator.isNotEmpty == true) _info!.creator,
-            if (count != null) '$count 首歌曲',
-          ].join(' · '),
+          secondary: _info?.creator ?? '',
+          detailAction: isWindowsDesktop ? transport : null,
           coverOnly: true,
           actions: [
-            PlatformCollectionAction(
-              id: 'save',
-              label: _mine
-                  ? '我的歌单'
-                  : _subscribed == true
-                  ? '已收藏'
-                  : '收藏',
-              icon: _subscribed == true
-                  ? Icons.library_add_check_outlined
-                  : Icons.library_add_outlined,
-              count: _info?.collections,
-              onPressed: _busy || _mine ? null : () => unawaited(_save()),
-            ),
             PlatformCollectionAction(
               id: 'comments',
               label: '评论',
@@ -268,54 +325,24 @@ class _PublicHeaderState extends ConsumerState<PlatformPublicPlaylistHeader> {
               count: _info?.shares,
               onPressed: _busy ? null : () => unawaited(_share()),
             ),
+            PlatformCollectionAction(
+              id: 'download',
+              label: '下载',
+              icon: CupertinoIcons.arrow_down_to_line,
+              loading: _busy && !_playing,
+              onPressed: _busy || widget.tracks.isEmpty
+                  ? null
+                  : () => unawaited(_play(download: true)),
+            ),
           ],
         ),
         if (_error != null)
           TextButton(onPressed: _reading ? null : _read, child: Text(_error!)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 16, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('playlist-play-all'),
-                  onPressed: _busy || widget.tracks.isEmpty ? null : _play,
-                  style: TextButton.styleFrom(
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  child: Row(
-                    children: [
-                      CollectionPlayGlyph(loading: _playing),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          _playing
-                              ? '读取完整歌单'
-                              : '播放全部${count == null ? '' : '（$count）'}',
-                          style: TextStyle(
-                            fontSize: MusicTypography.bodySize,
-                            fontWeight: MusicTypography.titleWeight,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              BetaGlassAction(
-                label: '下载完整歌单',
-                icon: CupertinoIcons.arrow_down_to_line,
-                blue: false,
-                loading: _busy && !_playing,
-                onPressed: _busy || widget.tracks.isEmpty
-                    ? null
-                    : () => unawaited(_play(download: true)),
-              ),
-            ],
+        if (!isWindowsDesktop)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 10, 22, 12),
+            child: transport,
           ),
-        ),
       ],
     );
   }

@@ -1,9 +1,14 @@
 import '../../features/themes/glass_rendering_mode.dart';
+import '../../features/themes/glass_interaction.dart';
+import '../../features/experience/presentation/player_dismiss_motion.dart';
 import 'beta_edge_back.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
+import '../../app/windows/desktop_page_motion.dart';
+import '../../app/windows/desktop_window_chrome.dart';
 
 /// The opaque surface moves with the content. A stationary full-screen cover
 /// hid the parent until route disposal and produced a visible final-frame cut.
@@ -13,34 +18,58 @@ class BetaPageMotion extends StatelessWidget {
     required this.animation,
     required this.child,
     this.linear = false,
+    this.desktopLift = desktopPageLift,
+    this.desktopFullBleed = false,
     this.secondaryAnimation = kAlwaysDismissedAnimation,
     super.key,
   });
   final Animation<double> animation;
   final Widget child;
   final bool linear;
+  final double desktopLift;
+  final bool desktopFullBleed;
   final Animation<double> secondaryAnimation;
   @override
   Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surface;
+    if (isWindowsDesktop) {
+      return DesktopPageMotion(
+        animation: animation,
+        backdrop: color,
+        lift: desktopLift,
+        // Full-bleed pages paint the title-bar backing themselves and inset
+        // their controls inside it.
+        child: desktopFullBleed
+            ? RepaintBoundary(child: child)
+            : DesktopTitleBarInset(child: RepaintBoundary(child: child)),
+      );
+    }
     final surface = RepaintBoundary(
       child: ColoredBox(
         key: const ValueKey('beta10-route-surface'),
-        color: Theme.of(context).colorScheme.surface,
+        color: color,
         child: child,
       ),
     );
     if (MediaQuery.disableAnimationsOf(context)) return surface;
-    return _BetaRouteTranslation(
-      primary: animation,
-      secondary: secondaryAnimation,
-      curve: linear ? Curves.linear : Curves.easeInOutCubic,
-      clipToVisible: true,
-      child: surface,
+    return GlassTransitionActivity(
+      animation: animation,
+      child: _BetaRouteTranslation(
+        primary: animation,
+        secondary: secondaryAnimation,
+        curve: linear ? Curves.linear : Curves.easeInOutCubic,
+        clipToVisible: true,
+        child: surface,
+      ),
     );
   }
 }
 
-BetaContentRoute<T> betaContentRoute<T>(Widget page) => BetaContentRoute<T>(
+BetaContentRoute<T> betaContentRoute<T>(
+  Widget page, {
+  double desktopLift = desktopPageLift,
+  bool desktopFullBleed = false,
+}) => BetaContentRoute<T>(
   allowSnapshotting: false,
   pageBuilder: (_, _, _) => BetaEdgeBack(child: page),
   transitionDuration: const Duration(milliseconds: 360),
@@ -48,6 +77,8 @@ BetaContentRoute<T> betaContentRoute<T>(Widget page) => BetaContentRoute<T>(
   transitionsBuilder: (context, animation, secondary, child) => BetaPageMotion(
     animation: animation,
     secondaryAnimation: secondary,
+    desktopLift: desktopLift,
+    desktopFullBleed: desktopFullBleed,
     child: child,
   ),
 );
@@ -61,8 +92,14 @@ Route<T> mestingCupertinoRoute<T>(Widget page) => DistributionChannel.isBeta
 /// GoRouter and Navigator share the same live, reversible surface. Keeping the
 /// route unsnapshotted is essential for inherited glass and retained list state.
 class BetaContentTransitionPage<T> extends Page<T> {
-  const BetaContentTransitionPage({required this.child, super.key, super.name});
+  const BetaContentTransitionPage({
+    required this.child,
+    this.desktopFullBleed = false,
+    super.key,
+    super.name,
+  });
   final Widget child;
+  final bool desktopFullBleed;
   @override
   Route<T> createRoute(BuildContext context) => BetaContentRoute<T>(
     settings: this,
@@ -73,6 +110,7 @@ class BetaContentTransitionPage<T> extends Page<T> {
     transitionsBuilder: (_, animation, secondary, child) => BetaPageMotion(
       animation: animation,
       secondaryAnimation: secondary,
+      desktopFullBleed: desktopFullBleed,
       child: child,
     ),
   );
@@ -82,6 +120,12 @@ class BetaContentTransitionPage<T> extends Page<T> {
 /// and lifecycle instead of falling back to a second, default transition.
 class BetaPageTransitionsBuilder extends PageTransitionsBuilder {
   const BetaPageTransitionsBuilder();
+  @override
+  Duration get transitionDuration =>
+      isWindowsDesktop ? desktopPageEntrance : super.transitionDuration;
+  @override
+  Duration get reverseTransitionDuration =>
+      isWindowsDesktop ? desktopPageExit : super.reverseTransitionDuration;
   @override
   Widget buildTransitions<T>(
     PageRoute<T> route,
@@ -130,7 +174,8 @@ class BetaParentPageMotion extends StatelessWidget {
   final Widget child;
   final bool linear;
   @override
-  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+  Widget build(BuildContext context) =>
+      isWindowsDesktop || MediaQuery.disableAnimationsOf(context)
       ? child
       : _BetaRouteTranslation(
           primary: kAlwaysCompleteAnimation,
@@ -283,7 +328,9 @@ class MestingPageRoute<T> extends MaterialPageRoute<T> {
   @override
   bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
       DistributionChannel.isBeta
-      ? nextRoute is BetaContentRoute || nextRoute is MestingPageRoute
+      ? nextRoute is BetaContentRoute ||
+            nextRoute is MestingPageRoute ||
+            nextRoute is PlayerDismissRoute
       : super.canTransitionTo(nextRoute);
 
   // Keep the reciprocal ordinary-page contract explicit for mixed stacks.
@@ -327,7 +374,10 @@ class BetaContentRoute<T> extends PageRouteBuilder<T> {
     final context = navigator?.context;
     return full == Duration.zero || context == null
         ? full
-        : PlayerMotionPolicy.durationOf(context, full);
+        : PlayerMotionPolicy.durationOf(
+            context,
+            isWindowsDesktop ? desktopPageEntrance : full,
+          );
   }
 
   @override
@@ -336,7 +386,10 @@ class BetaContentRoute<T> extends PageRouteBuilder<T> {
     final context = navigator?.context;
     return full == Duration.zero || context == null
         ? full
-        : PlayerMotionPolicy.durationOf(context, full);
+        : PlayerMotionPolicy.durationOf(
+            context,
+            isWindowsDesktop ? desktopPageExit : full,
+          );
   }
 
   @override
@@ -349,7 +402,9 @@ class BetaContentRoute<T> extends PageRouteBuilder<T> {
 
   @override
   bool canTransitionTo(TransitionRoute<dynamic> nextRoute) =>
-      nextRoute is BetaContentRoute || nextRoute is MestingPageRoute;
+      nextRoute is BetaContentRoute ||
+      nextRoute is MestingPageRoute ||
+      (DistributionChannel.isBeta && nextRoute is PlayerDismissRoute);
 
   @override
   Widget buildPage(

@@ -1,3 +1,4 @@
+import 'package:mesting_music/core/audio/playback_mode.dart';
 // This historical fixture covers NetEase/Kugou; Soda is covered by qishui_* tests.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,8 @@ import 'release_146_ui_test.dart' show ready146;
 import 'release_157_ranking_test.dart' show rank157, song157, api157, reply157;
 import 'release_158_collections_test.dart' show playlist158;
 import 'package:mesting_music/features/experience/presentation/music_landing_page.dart';
+import 'package:mesting_music/features/experience/presentation/music_discovery_sections.dart';
+import 'package:mesting_music/features/player/sharing/song_share_sheet.dart';
 import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_collection_play.dart';
 import 'package:mesting_music/features/music_platform/platform_catalog_providers.dart';
@@ -52,6 +55,8 @@ class _Queue extends Fake implements MestingAudioHandler {
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async => received = tracks;
 }
@@ -169,7 +174,16 @@ void main() {
                     ).copyWith(textScaler: TextScaler.linear(large ? 2 : 1)),
                     child: capture151Builder(child!),
                   ),
-                  home: const PlatformExploreSongsPage(item: playlist158),
+                  home: PlatformExploreSongsPage(
+                    item: platform == MusicPlatform.netease
+                        ? const PlatformExploreItem(
+                            id: '3812895',
+                            title: '真实格式的网易云歌单编号',
+                            cover: profileFixtureCover,
+                            kind: PlatformExploreKind.playlist,
+                          )
+                        : playlist158,
+                  ),
                 ),
               ),
             );
@@ -182,13 +196,12 @@ void main() {
               findsOneWidget,
             );
             expect(
-              find.byKey(const ValueKey('ranking-action-save')),
+              find.byKey(const ValueKey('collection-save-playlist')),
               findsOneWidget,
             );
-            expect(
-              find.byKey(const ValueKey('ranking-action-comments')),
-              findsOneWidget,
-            );
+            expect(find.text('网易云音乐'), findsNothing);
+            expect(find.text('酷狗音乐'), findsNothing);
+            expect(find.byTooltip('更多曲目操作'), findsOneWidget);
             expect(
               find.byKey(const ValueKey('ranking-action-share')),
               findsOneWidget,
@@ -200,12 +213,26 @@ void main() {
               '158-playlist-${platform.name}-${dark ? 'dark' : 'light'}-${large ? 'large' : 'normal'}',
             );
             if (platform == MusicPlatform.netease) {
+              await Scrollable.ensureVisible(
+                tester.element(
+                  find.byKey(const ValueKey('collection-save-playlist')),
+                ),
+                alignment: .42,
+              );
+              await tester.pump();
               await tester.tap(
-                find.byKey(const ValueKey('ranking-action-save')),
+                find.byKey(const ValueKey('collection-save-playlist')),
               );
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 100));
               expect(subscribed, isTrue);
+              expect(find.byTooltip('取消收藏歌单'), findsOneWidget);
+              await tester.tap(
+                find.byKey(const ValueKey('collection-save-playlist')),
+              );
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 100));
+              expect(subscribed, isFalse);
             }
             await Scrollable.ensureVisible(
               tester.element(find.byKey(const ValueKey('playlist-play-all'))),
@@ -247,6 +274,18 @@ void main() {
               find.byKey(const ValueKey('ranking-action-share')),
             );
             await tester.pump();
+            await tester.pump(const Duration(milliseconds: 450));
+            expect(find.byType(SongShareSheet), findsOneWidget);
+            expect(
+              find.text(platform == MusicPlatform.netease ? '网易云私信' : '酷狗私信'),
+              findsOneWidget,
+            );
+            expect(shares, isEmpty);
+            await tester.tap(find.byTooltip('其他分享'));
+            await tester.pumpAndSettle();
+            await tester.ensureVisible(find.text('通过其他应用分享链接'));
+            await tester.tap(find.text('通过其他应用分享链接'));
+            await tester.pumpAndSettle();
             expect(
               shares.single,
               contains(
@@ -256,6 +295,11 @@ void main() {
               ),
             );
             expect(shares.single, isNot(contains('fixture-only')));
+            await tester.ensureVisible(find.text('返回'));
+            await tester.tap(find.text('返回'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('取消'));
+            await tester.pumpAndSettle();
             // Starting a list drag on an action must cancel its tap while
             // leaving a usable back control after the masthead scrolls away.
             final gesture = await tester.startGesture(
@@ -271,6 +315,7 @@ void main() {
               findsOneWidget,
             );
             expect(shares, hasLength(1));
+            expect(find.byType(SongShareSheet), findsNothing);
             await gesture.up();
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox());
@@ -304,6 +349,9 @@ void main() {
                     isCurrent: () => true,
                   ),
                 ),
+                kugouNicheDiscoveryProvider.overrideWith(
+                  (ref) async => [song157(101)],
+                ),
                 platformDailyProvider.overrideWith((ref) async => songs),
                 platformFmProvider.overrideWith((ref) async => songs),
                 platformDiscoveryProvider.overrideWith((ref) async => songs),
@@ -330,12 +378,19 @@ void main() {
                 neteaseFeedPreviewProvider.overrideWith(
                   (ref, feed) async => NeteaseBatch([
                     NeteaseItem(
-                      id: '42',
-                      name: '合成推荐',
+                      id: feed == NeteaseFeed.recommended
+                          ? '42'
+                          : '${100 + feed.index}',
+                      name: feed == NeteaseFeed.podcastTop ? '测试播客' : '合成推荐',
                       cover: profileFixtureCover,
-                      kind: feed == NeteaseFeed.intelligence
-                          ? NeteaseEntity.song
-                          : NeteaseEntity.playlist,
+                      kind: switch (feed) {
+                        NeteaseFeed.intelligence => NeteaseEntity.song,
+                        NeteaseFeed.podcastTop => NeteaseEntity.podcast,
+                        NeteaseFeed.albums => NeteaseEntity.album,
+                        NeteaseFeed.artists => NeteaseEntity.artist,
+                        NeteaseFeed.mvs => NeteaseEntity.mv,
+                        _ => NeteaseEntity.playlist,
+                      },
                       track: songs.first,
                     ),
                   ]),
@@ -381,21 +436,41 @@ void main() {
               });
               await tester.pump(const Duration(milliseconds: 350));
             }
-            expect(find.text('为你精选'), findsOneWidget);
-            expect(find.text('每日推荐'), findsWidgets);
+            expect(find.text('今日推荐'), findsOneWidget);
+            final featuredId = platform == MusicPlatform.netease
+                ? '42'
+                : playlist158.id;
+            expect(
+              find.byKey(ValueKey('cover-play-playlist-$featuredId')),
+              findsOneWidget,
+            );
             expect(find.text('我的喜欢'), findsNothing);
+            if (!large) {
+              await tester.tap(find.text('排行榜'));
+              await tester.pumpAndSettle();
+              expect(find.text('合成热歌榜'), findsOneWidget);
+              expect(find.text('今日推荐'), findsNothing);
+              expect(
+                Navigator.of(tester.element(find.text('发现'))).canPop(),
+                isFalse,
+              );
+              await tester.tap(find.text('推荐'));
+              await tester.pumpAndSettle();
+              expect(find.text('今日推荐'), findsOneWidget);
+            }
             await shot151(
               tester,
               '158-home-${platform.name}-${dark ? 'dark' : 'light'}-${large ? 'large' : 'normal'}',
             );
-            expect(find.text('每日推荐').hitTestable(), findsWidgets);
-            await tester.drag(find.text('每日推荐').first, const Offset(-580, 0));
-            await tester.pump(const Duration(milliseconds: 600));
-            if (platform == MusicPlatform.netease) {
-              expect(find.text('心动模式'), findsWidgets);
-            } else {
-              expect(find.text('猜你喜欢'), findsWidgets);
-            }
+            final heading = platform == MusicPlatform.netease
+                ? '为你精选 · 播客热榜'
+                : '为你精选 · 小众探索';
+            await tester.scrollUntilVisible(
+              find.text(heading),
+              260,
+              scrollable: find.byType(Scrollable).first,
+            );
+            expect(find.text(heading), findsOneWidget);
             await shot151(
               tester,
               '158-modes-${platform.name}-${dark ? 'dark' : 'light'}-${large ? 'large' : 'normal'}',

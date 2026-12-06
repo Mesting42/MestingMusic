@@ -11,6 +11,7 @@ class AutomaticSongPaging extends StatefulWidget {
     required this.child,
     this.fillInitialViewport = true,
     this.songListId,
+    this.requireBookmarkMembership = false,
     this.songListBottom,
     this.skipDistantTop = false,
     super.key,
@@ -19,6 +20,7 @@ class AutomaticSongPaging extends StatefulWidget {
   final Future<void> Function() onLoadMore;
   final Widget child;
   final String? songListId;
+  final bool requireBookmarkMembership;
   final double? songListBottom;
   final bool skipDistantTop;
 
@@ -78,6 +80,7 @@ class _AutomaticSongPagingState extends State<AutomaticSongPaging> {
   @override
   Widget build(BuildContext context) => SongListTools(
     listId: widget.songListId,
+    requireBookmarkMembership: widget.requireBookmarkMembership,
     bottom: widget.songListBottom,
     skipDistantTop: widget.skipDistantTop,
     loadMore: widget.onLoadMore,

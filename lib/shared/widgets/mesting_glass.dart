@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import '../../app/windows/desktop_glass.dart';
+import '../../core/platform/windows_desktop.dart';
 
 /// A small integration boundary: product widgets never configure shaders.
 /// Content remains ordinary Flutter UI; only floating controls use this layer.
@@ -10,6 +12,7 @@ class MestingGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isWindowsDesktop) return DesktopGlass(radius: radius, child: child);
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final reduceTransparency = MediaQuery.highContrastOf(context);

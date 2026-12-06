@@ -90,6 +90,8 @@ Set<String> parseRewardDates(Map<String, dynamic> payload) {
   return dates;
 }
 
+enum ListenRewardTask { unknown, available, claimed }
+
 class RewardSnapshot {
   const RewardSnapshot({
     required this.now,
@@ -97,11 +99,13 @@ class RewardSnapshot {
     this.memberships = const [],
     this.recordsAvailable = true,
     this.membershipsAvailable = true,
+    this.listenTask = ListenRewardTask.unknown,
   });
   final DateTime now;
   final Set<String> signedDates;
   final List<VipEntitlement> memberships;
   final bool recordsAvailable, membershipsAvailable;
+  final ListenRewardTask listenTask;
 }
 
 enum RewardAction { signIn, listen, ad }

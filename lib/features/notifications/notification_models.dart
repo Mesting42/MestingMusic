@@ -45,9 +45,17 @@ class MusicNotice {
 }
 
 class NoticeFeed {
-  const NoticeFeed(this.key, this.events, {this.cursor = ''});
+  const NoticeFeed(
+    this.key,
+    this.events, {
+    this.cursor = '',
+    this.kugouRows = const [],
+  });
   final String key, cursor;
   final List<MusicNotice> events;
+  // Only the foreground conversation store consumes the original message tag.
+  // Native notification delivery continues to use the projected events.
+  final List<Map<String, dynamic>> kugouRows;
 }
 
 /// Bounded history survives process death. A first successful read establishes
@@ -81,6 +89,27 @@ class NoticeDiff {
       fresh: fresh,
     );
   }
+}
+
+/// Cool down and pagination limits are owned by the consumer. Keep the
+/// original token spelling when it arrives as text.
+String kugouMessageCursor(Object? value) {
+  // JSONObject.optString also serializes JSON numbers, booleans and objects.
+  // These values are opaque server positions, so preserve their JSON spelling.
+  final String token;
+  try {
+    token = value == null
+        ? ''
+        : value is String
+        ? value
+        : jsonEncode(value);
+  } on Object {
+    throw const FormatException('Invalid Kugou sync position');
+  }
+  if (token.length > 8192) {
+    throw const FormatException('Invalid Kugou sync position');
+  }
+  return token;
 }
 
 Map<String, dynamic> noticeMap(Object? value) {

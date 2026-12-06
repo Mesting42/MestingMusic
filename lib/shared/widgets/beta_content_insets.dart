@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 
 /// A glass overlay reserves space inside the scroll content, rather than
 /// adding an opaque empty box outside it. The page surface still paints behind
@@ -25,7 +26,9 @@ class BetaContentInsets extends InheritedWidget {
   /// bottomOf callers still require a real overlay ancestor. Stable keeps its
   /// authored spacing, and an explicit zero scope disables music clearance.
   static double musicBottomOf(BuildContext context, [double minimum = 0]) =>
-      DistributionChannel.isBeta
+      isWindowsDesktop
+      ? bottomOf(context, minimum >= 144 ? 12 : minimum)
+      : DistributionChannel.isBeta
       ? math.max(
           minimum >= 144 ? 12 : minimum,
           (context

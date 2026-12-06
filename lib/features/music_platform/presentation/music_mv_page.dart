@@ -11,6 +11,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
+import '../../../shared/widgets/music_video_slider.dart';
 import '../../../core/audio/playback_interruption.dart';
 import '../../../core/audio/playback_providers.dart';
 import '../../../shared/models/track.dart';
@@ -701,15 +702,7 @@ class _VideoSurfaceState extends State<_VideoSurface> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          VideoProgressIndicator(
-                            widget.controller,
-                            allowScrubbing: true,
-                            colors: const VideoProgressColors(
-                              playedColor: Colors.white,
-                              bufferedColor: Colors.white38,
-                              backgroundColor: Colors.white24,
-                            ),
-                          ),
+                          MusicVideoSlider(widget.controller, onArtwork: true),
                           const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,

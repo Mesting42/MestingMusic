@@ -1,6 +1,6 @@
 name: ring_download_sdk
-description: Verified HTTPS and bounded peer-assisted Android APK downloads for Flutter.
-version: 1.2.2
+description: Verified HTTPS and bounded peer-assisted Android and Windows downloads for Flutter.
+version: 1.2.7
 publish_to: none
 environment:
   sdk: '>=3.10.8 <4.0.0'
@@ -26,3 +26,6 @@ flutter:
       android:
         package: asia.csnas.ringdownload
         pluginClass: RingDownloadPlugin
+      windows:
+        dartPluginClass: RingDownloadSdkWindows
+        dartFileName: ring_download_sdk_windows.dart

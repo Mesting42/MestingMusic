@@ -1,3 +1,4 @@
+import '../../core/platform/windows_desktop.dart';
 import '../player/presentation/shinchan_progress_walker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,7 +58,21 @@ class _ProgressOutfitPickerState extends ConsumerState<ProgressOutfitPicker> {
     final preset = ref.watch(effectiveMusicThemeProvider);
     final character = settings.progressCharacter;
     final style = settings.progressStyle;
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final desktopCatalog = isWindowsDesktop && widget.collapsible;
+    final summary = Text(
+      '${progressDecorationLabel(character)} · ${progressTrackLabel(style)}轨道',
+      key: const ValueKey('progress-outfit-summary'),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+    final actionLabel = _catalogOpen ? '收起角色与轨道' : '选择角色与轨道';
+    final actionIcon = Icon(
+      _catalogOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+    );
+    void toggleCatalog() => setState(() => _catalogOpen = !_catalogOpen);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -71,32 +86,65 @@ class _ProgressOutfitPickerState extends ConsumerState<ProgressOutfitPicker> {
           ),
           child: Column(
             children: [
-              _OutfitPreview(settings: settings, preset: preset),
-              Text(
-                '${progressDecorationLabel(character)} · ${progressTrackLabel(style)}轨道',
-                key: const ValueKey('progress-outfit-summary'),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: MusicTypography.footnoteSize,
-                  color: scheme.onSurfaceVariant,
+              if (desktopCatalog) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 12, 6, 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('进度条装扮', style: theme.textTheme.titleMedium),
+                            summary,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: FilledButton(
+                            key: const ValueKey('progress-outfit-catalog'),
+                            onPressed: toggleCatalog,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: scheme.surfaceContainerHighest,
+                              foregroundColor: scheme.onSurface,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                            ),
+                            child: Wrap(
+                              spacing: 4,
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [Text(actionLabel), actionIcon],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                const Divider(height: 1),
+              ],
+              _OutfitPreview(settings: settings, preset: preset),
+              if (!desktopCatalog) summary,
             ],
           ),
         ),
         const SizedBox(height: 8),
-        if (widget.collapsible)
+        if (widget.collapsible && !desktopCatalog)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const ValueKey('progress-outfit-catalog'),
-              onPressed: () => setState(() => _catalogOpen = !_catalogOpen),
-              icon: Icon(
-                _catalogOpen
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
-              ),
-              label: Text(_catalogOpen ? '收起角色与轨道' : '选择角色与轨道'),
+              onPressed: toggleCatalog,
+              icon: actionIcon,
+              label: Text(actionLabel),
             ),
           ),
         TweenAnimationBuilder<double>(

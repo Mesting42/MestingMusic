@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../shared/widgets/beta_glass_rendering.dart';
 import '../../../shared/widgets/beta_glass_popover.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import '../../../app/windows/desktop_glass.dart';
+import '../../../core/platform/windows_desktop.dart';
 
 import 'beta_bottom_bar.dart';
 
@@ -16,13 +18,28 @@ class PlayerGlassButton extends StatelessWidget {
     this.foreground,
     this.glassTint,
     this.menuMaterial = false,
+    this.shareBackdrop = false,
     super.key,
-  });
-  final IconData icon;
+  }) : glyph = null;
+
+  const PlayerGlassButton.custom({
+    required Widget this.glyph,
+    required this.label,
+    required this.onPressed,
+    this.glassTint,
+    this.menuMaterial = false,
+    this.shareBackdrop = false,
+    super.key,
+  }) : icon = null,
+       foreground = null;
+
+  final IconData? icon;
+  final Widget? glyph;
   final Color? foreground;
   final Color? glassTint;
-  final bool menuMaterial;
+  final bool menuMaterial, shareBackdrop;
   static const neutralGlassTint = Color(0x55FFFFFF);
+  static const landscapeGlassTint = Color(0x36FFFFFF);
   final String label;
   final VoidCallback onPressed;
 
@@ -31,11 +48,13 @@ class PlayerGlassButton extends StatelessWidget {
     if (menuMaterial) {
       final lite = BetaGlassRendering.performanceOf(context);
       return pill.copyWith(
-        glassColor: BetaGlassMenuSurface.tint(
-          Theme.of(context).brightness,
-          lite: lite,
-        ),
-        blur: lite ? 0 : 2.5,
+        glassColor:
+            glassTint ??
+            BetaGlassMenuSurface.tint(
+              Theme.of(context).brightness,
+              lite: lite || MediaQuery.highContrastOf(context),
+            ),
+        blur: lite ? 0 : BetaGlassMenuSurface.backdropBlur,
         refractiveIndex: 1.08,
       );
     }
@@ -49,31 +68,57 @@ class PlayerGlassButton extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: label,
-    button: true,
-    child: Tooltip(
-      message: label,
-      child: RepaintBoundary(
-        child: GlassButton.custom(
-          onTap: onPressed,
-          width: 48,
-          height: 48,
-          useOwnLayer: true,
-          quality: BetaGlassRendering.chromeOf(context),
-          shape: const LiquidOval(),
-          settings: _settings(context),
-          child: Icon(
-            icon,
-            color:
-                foreground ??
-                (hasBikiniTheme(context)
-                    ? Theme.of(context).colorScheme.onSurface
-                    : Colors.white),
-            size: 24,
+  Widget build(BuildContext context) {
+    final visual =
+        glyph ??
+        Icon(
+          icon,
+          color:
+              foreground ??
+              (hasBikiniTheme(context)
+                  ? Theme.of(context).colorScheme.onSurface
+                  : Colors.white),
+          size: 24,
+        );
+    if (isWindowsDesktop) {
+      return DesktopGlass.playerControl(
+        radius: 24,
+        child: IconButton(
+          tooltip: label,
+          onPressed: onPressed,
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            fixedSize: const Size.square(48),
+            minimumSize: Size.zero,
+            maximumSize: const Size.square(48),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            overlayColor: const Color(0x1AFFFFFF),
+          ),
+          icon: visual,
+        ),
+      );
+    }
+    final button = Semantics(
+      label: label,
+      button: true,
+      child: Tooltip(
+        message: label,
+        child: RepaintBoundary(
+          child: GlassButton.custom(
+            onTap: onPressed,
+            persistPressOnDrag: false,
+            width: 48,
+            height: 48,
+            useOwnLayer: !shareBackdrop,
+            quality: BetaGlassRendering.chromeOf(context),
+            shape: const LiquidOval(),
+            settings: _settings(context),
+            child: visual,
           ),
         ),
       ),
-    ),
-  );
+    );
+    return button;
+  }
 }

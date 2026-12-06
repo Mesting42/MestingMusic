@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 typedef BrowseJson = Map<String, dynamic>;
 typedef BrowseDirectory = Future<Directory> Function();
+typedef _BrowseFile = ({File file, int bytes, DateTime used});
 const _observerZoneKey = #mestingBrowseCacheObserver;
 const _liveZoneKey = #mestingBrowseCacheLive;
 const _restoreOnlyZoneKey = #mestingBrowseCacheRestoreOnly;
@@ -23,6 +24,7 @@ class BrowseSnapshotUnavailable implements Exception {
 /// Each successful response is committed immediately: process termination does
 /// not require an exit callback. Filenames contain only hashed scope/query IDs.
 class BrowseResponseCache {
+  static const directoryName = 'mesting_browse_cache_v1';
   static bool get observing =>
       Zone.current[_observerZoneKey] != null &&
       Zone.current[_liveZoneKey] != true;
@@ -58,9 +60,11 @@ class BrowseResponseCache {
   Directory? _root;
   Future<void>? _initializing;
   Future<void> _writes = Future.value();
-  final _files = <String, ({File file, int bytes, DateTime used})>{};
+  final _files = <String, _BrowseFile>{};
   final _memory = <String, BrowseJson>{};
   final _memorySizes = <String, int>{};
+  final _restores =
+      <String, ({_BrowseFile file, Future<BrowseJson?> pending})>{};
   final _waiting = Queue<Completer<void>>();
   int _active = 0;
   final _pending = <String, Future<BrowseJson>>{};
@@ -73,7 +77,7 @@ class BrowseResponseCache {
   Future<void> _initialize() async {
     try {
       final base = await _directory();
-      final root = Directory('${base.path}/mesting_browse_cache_v1');
+      final root = Directory('${base.path}/$directoryName');
       await root.create(recursive: true);
       await for (final entry in root.list(followLinks: false)) {
         // Process termination can leave an unfinished atomic-write staging
@@ -139,22 +143,22 @@ class BrowseResponseCache {
     final observer = Zone.current[_observerZoneKey] as BrowseCacheWatch?;
     final restoring = Zone.current[_restoreOnlyZoneKey] == true;
     if (observer == null || Zone.current[_liveZoneKey] == true) return load();
+    bool cacheCurrent() => (_epochs[scopeHash] ?? 0) == epoch;
+    Future<BrowseJson> uncached() {
+      if (restoring) throw const BrowseSnapshotUnavailable();
+      return load();
+    }
+
     // The application warms its cache alongside native startup. Other entry
     // points keep the original live path until explicitly initialized; a page
     // request must not unexpectedly block on platform storage/plugin startup.
-    if (_root == null && !initializeOnRead) {
-      if (restoring) throw const BrowseSnapshotUnavailable();
-      return load();
-    }
+    if (_root == null && !initializeOnRead) return uncached();
     await initialize();
     checkCurrent();
-    if (_root == null) {
-      if (restoring) throw const BrowseSnapshotUnavailable();
-      return load();
-    }
-    if ((_epochs[scopeHash] ?? 0) != epoch) return load();
+    if (_root == null || !cacheCurrent()) return uncached();
     final cached = await _restore(id);
     checkCurrent();
+    if (!cacheCurrent()) return uncached();
     if (cached != null) {
       observer._observe(this, id);
       if (!restoring && prepareCached != null) {
@@ -209,6 +213,20 @@ class BrowseResponseCache {
     }
     final record = _files[id];
     if (record == null) return null;
+    // Readers of the same on-disk generation share one read and integrity check.
+    // Each caller still receives its own copy through read().
+    final existing = _restores[id];
+    if (existing != null && existing.file == record) return existing.pending;
+    final pending = _restoreFile(id, record);
+    _restores[id] = (file: record, pending: pending);
+    try {
+      return await pending;
+    } finally {
+      if (identical(_restores[id]?.pending, pending)) _restores.remove(id);
+    }
+  }
+
+  Future<BrowseJson?> _restoreFile(String id, _BrowseFile record) async {
     try {
       final raw = await record.file.readAsString();
       final json = await decodeJsonText(raw) as Map;
@@ -219,6 +237,8 @@ class BrowseResponseCache {
           json['hash'] != await digestJsonText(encodedBody)) {
         throw const FormatException('Invalid disposable snapshot');
       }
+      // Eviction or replacement can finish while this restore is in flight.
+      if (_files[id] != record) return _memory[id];
       _files[id] = (
         file: record.file,
         bytes: record.bytes,
@@ -227,13 +247,17 @@ class BrowseResponseCache {
       _remember(id, body, utf8.encode(encodedBody).length);
       return body;
     } on Object {
-      _files.remove(id);
-      try {
-        await record.file.delete();
-      } on Object {
-        /* Retry live. */
-      }
-      return null;
+      await _enqueueWrite(() async {
+        // A newer snapshot can already occupy the failed record's path.
+        if (_files[id] != record) return;
+        _files.remove(id);
+        try {
+          await record.file.delete();
+        } on Object {
+          /* Retry live. */
+        }
+      });
+      return _memory[id];
     }
   }
 
@@ -251,6 +275,12 @@ class BrowseResponseCache {
       _memory.remove(oldest);
       _memorySizes.remove(oldest);
     }
+  }
+
+  Future<void> _enqueueWrite(Future<void> Function() work) {
+    final task = _writes.then((_) => work());
+    _writes = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
   }
 
   Future<void> _acquire() async {
@@ -318,7 +348,7 @@ class BrowseResponseCache {
             unawaited(preparation.then<void>((_) {}, onError: (Object _) {}));
           }
         }
-        final task = _writes.then((_) async {
+        await _enqueueWrite(() async {
           checkCurrent();
           if ((_epochs[scopeHash] ?? 0) != epoch) return;
           final root = _root;
@@ -368,8 +398,6 @@ class BrowseResponseCache {
             listener();
           }
         });
-        _writes = task.then<void>((_) {}, onError: (Object _) {});
-        await task;
         return body;
       } finally {
         _release();
@@ -447,6 +475,32 @@ class BrowseResponseCache {
         }
       }
     }
+  }
+
+  /// Explicit maintenance invalidates cached and pending snapshots together.
+  Future<void> clear() async {
+    await initialize();
+    for (final id in {..._routes.keys, ..._files.keys, ..._pending.keys}) {
+      final scopeHash = id.split('_').first;
+      _epochs[scopeHash] = (_epochs[scopeHash] ?? 0) + 1;
+    }
+    final clearing = _writes.then((_) async {
+      final files = _files.values.map((item) => item.file).toList();
+      _files.clear();
+      _memory.clear();
+      _memorySizes.clear();
+      _checked.clear();
+      _routes.clear();
+      for (final file in files) {
+        try {
+          if (await file.exists()) await file.delete();
+        } on FileSystemException {
+          // An optional snapshot may have been concurrently reclaimed.
+        }
+      }
+    });
+    _writes = clearing.catchError((Object _) {});
+    await clearing;
   }
 
   /// A user pull-to-refresh keeps the visible snapshot, and makes its next

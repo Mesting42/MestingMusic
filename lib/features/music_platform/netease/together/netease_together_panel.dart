@@ -1,3 +1,6 @@
+import '../../../../shared/widgets/artwork_image.dart';
+import '../../../kugou_together/kugou_friend_room_visuals.dart';
+import '../../../../core/platform/windows_desktop.dart';
 import '../../../../shared/widgets/beta_content_insets.dart';
 import '../../../../shared/widgets/beta_page_motion.dart';
 import 'together_sync_diagnostics_page.dart';
@@ -14,6 +17,7 @@ import '../../presentation/platform_design.dart';
 import '../messages/netease_messages_repository.dart';
 import '../messages/netease_messages_page.dart';
 import 'netease_together_controller.dart';
+import 'desktop_netease_together_room.dart';
 import 'netease_together_player_header.dart';
 import 'netease_together_exit.dart';
 import '../../../../shared/widgets/liquid_glass_sheet.dart';
@@ -21,15 +25,35 @@ import '../../../themes/music_application_theme.dart';
 import 'together_room_members.dart';
 import '../../../themes/music_typography.dart';
 
+part 'netease_together_desktop.dart';
+
 Future<void> showNeteaseTogetherPanel(
   BuildContext context, {
   NeteasePerson? invitee,
   String? invitation,
-}) {
+}) async {
   // A player forces its artwork chrome dark; this account/room sheet follows
   // the application's selected appearance, including its optical surface.
   final applicationContext = Navigator.of(context, rootNavigator: true).context;
-  return showLiquidGlassBottomSheet<void>(
+  if (isWindowsDesktop) {
+    final joined = await showDialog<bool>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 632),
+          child: NeteaseTogetherPanel(invitee: invitee, invitation: invitation),
+        ),
+      ),
+    );
+    if (joined == true && context.mounted) {
+      await showDesktopNeteaseListeningDialog(context);
+    }
+    return;
+  }
+  await showLiquidGlassBottomSheet<void>(
     context: applicationContext,
     themeBuilder: MusicApplicationTheme.of,
     useRootNavigator: true,
@@ -108,9 +132,39 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
     final controller = ref.watch(neteaseTogetherControllerProvider);
     final track = ref.watch(currentTrackProvider);
     if (controller == null) {
+      if (isWindowsDesktop) {
+        return AlertDialog(
+          title: const Text('一起听'),
+          content: const Text('请先登录网易云账号'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('返回'),
+            ),
+          ],
+        );
+      }
       return const PlatformPageFrame(
         title: '一起听',
         child: Center(child: Text('请先登录网易云账号')),
+      );
+    }
+    if (isWindowsDesktop) {
+      return _DesktopTogetherRoom(
+        key: ObjectKey(controller),
+        controller: controller,
+        track: track,
+        friends: [
+          ?widget.invitee,
+          ..._friends.where((friend) => friend.id != widget.invitee?.id),
+        ],
+        loadingFriends: _loadingFriends,
+        friendError: _friendError,
+        invitation: _invitation,
+        localNotice: _localNotice,
+        pasteInvitation: _pasteInvitation,
+        loadFriends: _loadFriends,
+        chooseFriend: () => _chooseFriend(controller),
       );
     }
     return ListenableBuilder(
@@ -295,22 +349,12 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
                     ),
                   ],
                 ),
-                if (widget.invitee != null)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: NeteasePersonAvatar(widget.invitee!),
-                    title: Text(
-                      widget.invitee!.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: BetaGlassAction(
-                      label: '邀请${widget.invitee!.name}一起听',
-                      icon: CupertinoIcons.add,
-                      onPressed: controller.busy
-                          ? null
-                          : () => controller.invite(widget.invitee!),
-                    ),
+                if (widget.invitee case final invitee?)
+                  _InviteFriendRow(
+                    friend: invitee,
+                    onInvite: controller.busy
+                        ? null
+                        : () => controller.invite(invitee),
                   ),
                 if (_loadingFriends)
                   const Padding(
@@ -325,21 +369,11 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
                 for (final friend in _friends.where(
                   (p) => p.id != widget.invitee?.id,
                 ))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: NeteasePersonAvatar(friend),
-                    title: Text(
-                      friend.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: BetaGlassAction(
-                      label: '邀请${friend.name}一起听',
-                      icon: CupertinoIcons.add,
-                      onPressed: controller.busy
-                          ? null
-                          : () => controller.invite(friend),
-                    ),
+                  _InviteFriendRow(
+                    friend: friend,
+                    onInvite: controller.busy
+                        ? null
+                        : () => controller.invite(friend),
                   ),
                 const SizedBox(height: 12),
                 BetaGlassButton(
@@ -392,4 +426,24 @@ class _NeteaseTogetherPanelState extends ConsumerState<NeteaseTogetherPanel> {
       ),
     );
   }
+}
+
+/// Reuse the mobile invitation action for the suggested contact and list.
+class _InviteFriendRow extends StatelessWidget {
+  const _InviteFriendRow({required this.friend, required this.onInvite});
+
+  final NeteasePerson friend;
+  final VoidCallback? onInvite;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: NeteasePersonAvatar(friend),
+    title: Text(friend.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+    trailing: BetaGlassAction(
+      label: '邀请${friend.name}一起听',
+      icon: CupertinoIcons.add,
+      onPressed: onInvite,
+    ),
+  );
 }

@@ -1,0 +1,268 @@
+{
+  "version": "1.2.6",
+  "channel": "stable",
+  "released_at": "2026-11-24",
+  "regression": {
+    "formal_full_tests": 773,
+    "verify_log_sha256": "fa598c46f5d16c0b771a91f048204d575c755f55df1fc5ef599c660961ddc55a",
+    "static_analysis": "passed"
+  },
+  "android": {
+    "signed": true,
+    "alignment_16KiB_verified": true,
+    "test_APK_sha256": "c5da6b64b0cfd35c5033b839ae3a093e1fdbc3d8ee838cdba530d5866e388155",
+    "B_verified": 6,
+    "D_verified": 3,
+    "multisource_verified": 3,
+    "cancellation_released": true,
+    "exact_final_runtime_inputs_verified": true,
+    "final_version_smoke": {
+      "accepted": true,
+      "sdk_version": "1.2.6",
+      "apk_sha256": "c5da6b64b0cfd35c5033b839ae3a093e1fdbc3d8ee838cdba530d5866e388155",
+      "B_verified": 1,
+      "D_verified": 1,
+      "multisource_verified": 1,
+      "cancelled_after_body": true,
+      "all_native_released": true,
+      "sdk_disposed": true,
+      "transfer_ms": [
+        25955,
+        23223,
+        16837
+      ]
+    },
+    "six_interleaved_pairs": {
+      "baseline_label": "previous private candidate, not published 1.2.5",
+      "pairs": 6,
+      "baseline": {
+        "rounds": 6,
+        "median_ms": 19866.5,
+        "worst_ms": 22109,
+        "all_verified": true
+      },
+      "candidate": {
+        "rounds": 6,
+        "median_ms": 18928.5,
+        "worst_ms": 24087,
+        "all_verified": true
+      },
+      "all_sha_and_cleanup": true
+    }
+  },
+  "node_augmentation": {
+    "B_version": "1.0.37",
+    "optional_for_sdk_compatibility": true,
+    "regression": {
+      "transport": {
+        "passed": 46,
+        "source_hashes": {
+          "egress_hints.py": "a48e19e42ac1da3154d7c5a8561858414eea8f0c1efb5771c32cd0bdfcfa7319",
+          "home_peer.py": "dd75823f514cf041ef5c1af83264e17d6402302bb358e8d9216e1439537d7830",
+          "ice_adapter.py": "450dc6c3818246683d1d53dc318f9c827fc7a43e14f051e04d3775695f4bcdb5",
+          "ice_preparation.py": "065d4bb389e51e24742ec358c1bb928da9e7772508de7361e1aa759b0fde3531",
+          "incremental_ice.py": "05e7379b1b0ceec5f9dd0852e85e2f45cdf716435fabbe2b312c07a807664b4c",
+          "linux_candidate_patch.py": "6f86ed1cecf10320daf94e70abc25ffe9b9049f42dd5dc34b66726cdf156cfb2",
+          "native_datagram.py": "1d79f76ed3ad5f67a63769b347a639d7d926b217ba0accfe55782361d205b758",
+          "p8p_cache.py": "3ad5c4c1a769c065d789e823137bfaf468f98a6eaa2bc901e94e056b3c19d5a7",
+          "p8p_protocol.py": "a1365ec1f6d4fb068db80113c6d95676cf7c38ea216a7dfa8c9b9fa08028915f",
+          "p8p_transfer.py": "06adbfb3439f5d6ebf665b5d0f318b5c3118a635d3ba40f17a512ae79e8ac98d",
+          "patch_connection_supervision.py": "7a44367e18650d61578972a318f1f579bfe786d1564c84f43d6f0d3afa05f555",
+          "patch_release_handover.py": "4555a3bff8180fa46b78324334bc870ffcea3c145607bc0daa3fccca3b111241",
+          "patch_seed_backpressure.py": "179e9710ffca9c9da5394d036a9d26fbf510bfe2c6fd595cf9b3ebb51fa4f0ac",
+          "patch_terminal_repair_diagnostics.py": "4711153422d7d1f1a59c8500e77fd642f02a5a00f14aa7b02af99f3084a96e6a",
+          "patch_transport_diagnostics.py": "0ef5e97c6e0a2da23b3674ebf30607c96d6b5f3118e8606ac42d743e01b81880",
+          "patch_worker_recovery.py": "f3e6799a073123f173ab45303e1b95c5722d02779888c58a6963591d018b420a",
+          "release_client.py": "8b93eacbc403e1cad86b0ee5a3ee769289798eac1a3dcdc7d79baf5c2e870a47",
+          "sctp_diagnostics.py": "287c87c53a9d2785ae71ebd2c216a7d6ceb76721cd214c686209025dc7aa8c8b",
+          "seed_candidate_inbox.py": "914fb72faf60bc519cd62a23aa82d6e1bcbbe314bf8768ecf460df92c0ca1af7",
+          "smoke_live.py": "866fb556322acc763c00eaeaf7fb5a07f255fefdd80726598202f2f1a434574d",
+          "test_api_gateway_backoff.py": "8fc2f2e1cbcbd846bb9d7a59c86a5d53edba9d43a172a7cd1804b32a9404cd0c",
+          "test_api_shutdown.py": "6bb1123da38efd611fa2ff3b612cf261096706b53f54ce7574aac52c90072838",
+          "test_async_api.py": "66d902f0dd36c8d48a4f97f02903df4598fe84d44f50726ab95e247ba026968f",
+          "test_cache_only.py": "fcebe933f9916117a1331cf64dac3bf6c653cd6884e35fdc0baf6d9f1f789ada",
+          "test_close_ownership.py": "cd06ed3f0d9cad5e6af3b72ac9becd898bf279e2ba0d8a10a59644d275f00d61",
+          "test_distribution.py": "002d0a2c4951bb551c4c2e4639060bfca0742b9b28569a360514daf1aaa68282",
+          "test_egress_hints.py": "276e4224747103634be2895dda3883d8850d17dcfcd9f9dd20c95429fb3db0bc",
+          "test_egress_hints_rtc.py": "02951a974e22c95b0729f60615f954bcb24961656f31cbca9006463db08db17a",
+          "test_home_peer.py": "7b874cf5e127a7f811c95248b9a497a034dd2889c9839d60070c45dff5c7ef14",
+          "test_home_peer_lifecycle.py": "3fa7a65e02f3a206d58999c95c555aedd2f4b594e8481c985f582e746f8385d8",
+          "test_home_peer_startup.py": "7eaac9df8c897383abb2a3630cc960aa9bc6df37f58489ac14abef28cf5ff823",
+          "test_home_peer_window.py": "23e805877a35d622e4177b9f1b7fb6e1ffde7c0d5b3e1079d1f57e2efc97192e",
+          "test_ice_adapter.py": "12d11f2fbdf2bcd4be4ba09d7d22e3b13307402390f7130dd37d57522f633ff7",
+          "test_incremental_node.py": "56cc9fd19c077b8ba1232588ecb15902353b67f874cbace24f512caa162e7a8e",
+          "test_linux_candidate_patch.py": "d318aff22aba4977bdbe1c5a315df0f8c418b165f867dd71a62a3f6108a26a86",
+          "test_native_datagram.py": "f92bcb92095fe291dc3e471d92244b41d1032409eb3a732fc18d46075d6dce3a",
+          "test_node_software_heartbeat.py": "7d67b30f9bf03d0b37e8b7abf69f55987de9a59aa3c2ff4953b475f4f675c484",
+          "test_node_stun_policy.py": "bb73988a5a69658cfb0528483bbc5f3f68801c4ae5ca14806bdc254c124fb5cc",
+          "test_p8p_cache.py": "d0a784624ffd8e57e9c3fd9d7bd2623046151fb375cd54f0af4c7a354091e610",
+          "test_p8p_cache_manager.py": "46e602e3a1abacece8c462b9ac7af8c42408e1ae5fe6eb869d8b79b0c0e932da",
+          "test_p8p_cancel_backlog_rtc.py": "62977f40b27e3615f29f8bbbd04778a0c5b175781d13de9f8ac9a832bed25d4a",
+          "test_p8p_datagram_repair.py": "6c78e04381b6c6584efbc07259923ae2c02b5a03890daeeca677ef0a10cda67d",
+          "test_p8p_protocol.py": "54580b7b1e8f4b5b6d993f7e209f33efc0b5c6d8b4fce518f5e600472dff4177",
+          "test_p8p_send_backpressure.py": "8ab06a4ef5bd5335813127d7b31845c75af09a784b5caf77856dc3eef05d19b8",
+          "test_p8p_transfer.py": "ba0a6e208367bc1301b231f49a5331618c34dee7c77c8a977359551f1702e4ca",
+          "test_p8p_transfer_rtc.py": "daa08de878ad25fefbded1b83817d381078424f9a198288910c7d497f9fdbb32",
+          "test_p8p_upload.py": "87a6f78bc28546df9ec643d00b0286e7b6188b12d10abcc3161224c1bbfbf06e",
+          "test_p8p_webrtc.py": "789b4c17944d5da9762ad9a54bf92448b4f642bdba23ce6bf16039c35280a55e",
+          "test_peer_reconnect.py": "ff546585778a98c98ae9fde3a4e48e640b079e8b527249c1717e8aaa6b1ac481",
+          "test_release_client.py": "9fee05ff964cbf799f20261e5e30770c25533cef22637dc9e127e638e62862de",
+          "test_release_client_systemd.py": "491b020b8e9f3d40797a80aace8b9c28bcb5764c74e8d40970e4669a7246c523",
+          "test_release_handover.py": "936d2621e0bf6ed89111f3674d03678354162144134c7c11800d01b75c0b8461",
+          "test_release_hint.py": "b03c16a6fef2c773f7879e2dd4cde9c36476f39efb42fb9a5fa06c8d3120871d",
+          "test_sctp_diagnostics.py": "67859aeaed7545355f18d6c51bb7ae94505df7bbf789d4d36c9c0dc26b4fec03",
+          "test_signal_poll_recovery.py": "9c845047cf9e77711261d1f1ad9ebb183b21e21756c54b3995271c963b9399b9",
+          "test_signal_poll_recovery_rtc.py": "fc1e56e93ac7aeef0e5dd714e2013588a01948f800b230e5354ef7a03070537e",
+          "test_terminal_repair_diagnostics.py": "6f370e9188193beac3e854c3c3b8dd09945348f7b93a9bf6ccf5ab7c399e6e56",
+          "test_worker_reuse.py": "412e677af79d42fce2c06cc4e872425e76f2ff035204f687a67d4961db90db1d",
+          "test_worker_shutdown.py": "2271720fd34d8adbcdbfcff5a93ffc5453deb3fa9e0ba4eb118f73297b247d04",
+          "test_worker_supervision.py": "9b4096255571235f4b0260cffd772cf066117e90c671d07ec11923e2e1bad60e",
+          "__init__.py": "6f886d0992f1e20030052e4c08f18c4aeea4b2017953c1d09e4f3ffca31b597a",
+          "p2p_runtime.py": "07d802e505721c3b6c96e83d8fcddfe1d3889e1c8004ee6e8c000b2968afe810",
+          "p2p_coordinator_role.py": "18065f2c044b596a2f4321f1329cfa6278e26e42663e1216e19c915a9175c4a3"
+        }
+      },
+      "stability": {
+        "passed": 68,
+        "source_hashes": {
+          "egress_hints.py": "a48e19e42ac1da3154d7c5a8561858414eea8f0c1efb5771c32cd0bdfcfa7319",
+          "home_peer.py": "dd75823f514cf041ef5c1af83264e17d6402302bb358e8d9216e1439537d7830",
+          "ice_adapter.py": "450dc6c3818246683d1d53dc318f9c827fc7a43e14f051e04d3775695f4bcdb5",
+          "ice_preparation.py": "065d4bb389e51e24742ec358c1bb928da9e7772508de7361e1aa759b0fde3531",
+          "incremental_ice.py": "05e7379b1b0ceec5f9dd0852e85e2f45cdf716435fabbe2b312c07a807664b4c",
+          "linux_candidate_patch.py": "6f86ed1cecf10320daf94e70abc25ffe9b9049f42dd5dc34b66726cdf156cfb2",
+          "native_datagram.py": "1d79f76ed3ad5f67a63769b347a639d7d926b217ba0accfe55782361d205b758",
+          "p8p_cache.py": "3ad5c4c1a769c065d789e823137bfaf468f98a6eaa2bc901e94e056b3c19d5a7",
+          "p8p_protocol.py": "a1365ec1f6d4fb068db80113c6d95676cf7c38ea216a7dfa8c9b9fa08028915f",
+          "p8p_transfer.py": "06adbfb3439f5d6ebf665b5d0f318b5c3118a635d3ba40f17a512ae79e8ac98d",
+          "patch_connection_supervision.py": "7a44367e18650d61578972a318f1f579bfe786d1564c84f43d6f0d3afa05f555",
+          "patch_release_handover.py": "4555a3bff8180fa46b78324334bc870ffcea3c145607bc0daa3fccca3b111241",
+          "patch_seed_backpressure.py": "179e9710ffca9c9da5394d036a9d26fbf510bfe2c6fd595cf9b3ebb51fa4f0ac",
+          "patch_terminal_repair_diagnostics.py": "4711153422d7d1f1a59c8500e77fd642f02a5a00f14aa7b02af99f3084a96e6a",
+          "patch_transport_diagnostics.py": "0ef5e97c6e0a2da23b3674ebf30607c96d6b5f3118e8606ac42d743e01b81880",
+          "patch_worker_recovery.py": "f3e6799a073123f173ab45303e1b95c5722d02779888c58a6963591d018b420a",
+          "release_client.py": "8b93eacbc403e1cad86b0ee5a3ee769289798eac1a3dcdc7d79baf5c2e870a47",
+          "sctp_diagnostics.py": "287c87c53a9d2785ae71ebd2c216a7d6ceb76721cd214c686209025dc7aa8c8b",
+          "seed_candidate_inbox.py": "914fb72faf60bc519cd62a23aa82d6e1bcbbe314bf8768ecf460df92c0ca1af7",
+          "smoke_live.py": "866fb556322acc763c00eaeaf7fb5a07f255fefdd80726598202f2f1a434574d",
+          "test_api_gateway_backoff.py": "8fc2f2e1cbcbd846bb9d7a59c86a5d53edba9d43a172a7cd1804b32a9404cd0c",
+          "test_api_shutdown.py": "6bb1123da38efd611fa2ff3b612cf261096706b53f54ce7574aac52c90072838",
+          "test_async_api.py": "66d902f0dd36c8d48a4f97f02903df4598fe84d44f50726ab95e247ba026968f",
+          "test_cache_only.py": "fcebe933f9916117a1331cf64dac3bf6c653cd6884e35fdc0baf6d9f1f789ada",
+          "test_close_ownership.py": "cd06ed3f0d9cad5e6af3b72ac9becd898bf279e2ba0d8a10a59644d275f00d61",
+          "test_distribution.py": "002d0a2c4951bb551c4c2e4639060bfca0742b9b28569a360514daf1aaa68282",
+          "test_egress_hints.py": "276e4224747103634be2895dda3883d8850d17dcfcd9f9dd20c95429fb3db0bc",
+          "test_egress_hints_rtc.py": "02951a974e22c95b0729f60615f954bcb24961656f31cbca9006463db08db17a",
+          "test_home_peer.py": "7b874cf5e127a7f811c95248b9a497a034dd2889c9839d60070c45dff5c7ef14",
+          "test_home_peer_lifecycle.py": "3fa7a65e02f3a206d58999c95c555aedd2f4b594e8481c985f582e746f8385d8",
+          "test_home_peer_startup.py": "7eaac9df8c897383abb2a3630cc960aa9bc6df37f58489ac14abef28cf5ff823",
+          "test_home_peer_window.py": "23e805877a35d622e4177b9f1b7fb6e1ffde7c0d5b3e1079d1f57e2efc97192e",
+          "test_ice_adapter.py": "12d11f2fbdf2bcd4be4ba09d7d22e3b13307402390f7130dd37d57522f633ff7",
+          "test_incremental_node.py": "56cc9fd19c077b8ba1232588ecb15902353b67f874cbace24f512caa162e7a8e",
+          "test_linux_candidate_patch.py": "d318aff22aba4977bdbe1c5a315df0f8c418b165f867dd71a62a3f6108a26a86",
+          "test_native_datagram.py": "f92bcb92095fe291dc3e471d92244b41d1032409eb3a732fc18d46075d6dce3a",
+          "test_node_software_heartbeat.py": "7d67b30f9bf03d0b37e8b7abf69f55987de9a59aa3c2ff4953b475f4f675c484",
+          "test_node_stun_policy.py": "bb73988a5a69658cfb0528483bbc5f3f68801c4ae5ca14806bdc254c124fb5cc",
+          "test_p8p_cache.py": "d0a784624ffd8e57e9c3fd9d7bd2623046151fb375cd54f0af4c7a354091e610",
+          "test_p8p_cache_manager.py": "46e602e3a1abacece8c462b9ac7af8c42408e1ae5fe6eb869d8b79b0c0e932da",
+          "test_p8p_cancel_backlog_rtc.py": "62977f40b27e3615f29f8bbbd04778a0c5b175781d13de9f8ac9a832bed25d4a",
+          "test_p8p_datagram_repair.py": "6c78e04381b6c6584efbc07259923ae2c02b5a03890daeeca677ef0a10cda67d",
+          "test_p8p_protocol.py": "54580b7b1e8f4b5b6d993f7e209f33efc0b5c6d8b4fce518f5e600472dff4177",
+          "test_p8p_send_backpressure.py": "8ab06a4ef5bd5335813127d7b31845c75af09a784b5caf77856dc3eef05d19b8",
+          "test_p8p_transfer.py": "ba0a6e208367bc1301b231f49a5331618c34dee7c77c8a977359551f1702e4ca",
+          "test_p8p_transfer_rtc.py": "daa08de878ad25fefbded1b83817d381078424f9a198288910c7d497f9fdbb32",
+          "test_p8p_upload.py": "87a6f78bc28546df9ec643d00b0286e7b6188b12d10abcc3161224c1bbfbf06e",
+          "test_p8p_webrtc.py": "789b4c17944d5da9762ad9a54bf92448b4f642bdba23ce6bf16039c35280a55e",
+          "test_peer_reconnect.py": "ff546585778a98c98ae9fde3a4e48e640b079e8b527249c1717e8aaa6b1ac481",
+          "test_release_client.py": "9fee05ff964cbf799f20261e5e30770c25533cef22637dc9e127e638e62862de",
+          "test_release_client_systemd.py": "491b020b8e9f3d40797a80aace8b9c28bcb5764c74e8d40970e4669a7246c523",
+          "test_release_handover.py": "936d2621e0bf6ed89111f3674d03678354162144134c7c11800d01b75c0b8461",
+          "test_release_hint.py": "b03c16a6fef2c773f7879e2dd4cde9c36476f39efb42fb9a5fa06c8d3120871d",
+          "test_sctp_diagnostics.py": "67859aeaed7545355f18d6c51bb7ae94505df7bbf789d4d36c9c0dc26b4fec03",
+          "test_signal_poll_recovery.py": "9c845047cf9e77711261d1f1ad9ebb183b21e21756c54b3995271c963b9399b9",
+          "test_signal_poll_recovery_rtc.py": "fc1e56e93ac7aeef0e5dd714e2013588a01948f800b230e5354ef7a03070537e",
+          "test_terminal_repair_diagnostics.py": "6f370e9188193beac3e854c3c3b8dd09945348f7b93a9bf6ccf5ab7c399e6e56",
+          "test_worker_reuse.py": "412e677af79d42fce2c06cc4e872425e76f2ff035204f687a67d4961db90db1d",
+          "test_worker_shutdown.py": "2271720fd34d8adbcdbfcff5a93ffc5453deb3fa9e0ba4eb118f73297b247d04",
+          "test_worker_supervision.py": "9b4096255571235f4b0260cffd772cf066117e90c671d07ec11923e2e1bad60e",
+          "__init__.py": "6f886d0992f1e20030052e4c08f18c4aeea4b2017953c1d09e4f3ffca31b597a"
+        }
+      }
+    },
+    "default_path": {
+      "accepted": true,
+      "sdk_and_native_cleanup": true,
+      "node_version": "1.0.37",
+      "backend_reconnect_gate": true,
+      "node_reconnect_capability": true,
+      "B_verified": 6,
+      "multisource_verified": 3,
+      "cancelled_after_body": true,
+      "body_only_transfer_ms": [
+        40044,
+        24811,
+        56387,
+        48967,
+        27268,
+        38260
+      ],
+      "B_first_piece_ms": [
+        7890,
+        7164,
+        3132,
+        2771,
+        1968,
+        2185
+      ],
+      "natural_recovery_events": [
+        {
+          "round": "01-b-online",
+          "rebuild_ms": 4502,
+          "release_times_ms": [
+            4304,
+            39470
+          ]
+        },
+        {
+          "round": "02-b-online",
+          "rebuild_ms": 4523,
+          "release_times_ms": [
+            4306,
+            24322
+          ]
+        },
+        {
+          "round": "07-b-online-cancel",
+          "rebuild_ms": 4467,
+          "release_times_ms": [
+            4275,
+            8667
+          ]
+        }
+      ],
+      "unnegotiated_legacy_observation": {
+        "B_verified": 2,
+        "B_failed_ICE": 1,
+        "cancel_scenario_failed_before_body": 1,
+        "normal_multisource_verified": 1
+      },
+      "limitations": [
+        "ICE recovery may delay isolated peer-first delivery within original budget; HTTPS remains immediate.",
+        "Earlier unnegotiated failures retained; no claim that NAT packet loss is eliminated."
+      ]
+    }
+  },
+  "node_upgrade_required": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "controlled_reconnect_requires_negotiation": true,
+  "rollout_gate_enabled_for_capable_nodes": true,
+  "limitations": [
+    "Single authorized tablet and one unmetered Wi-Fi network.",
+    "A six-pair sample does not establish a universal speed improvement; ordinary timing variation is retained.",
+    "No natural failed ICE connection was rescued during this acceptance run; capability selection is not recovery proof.",
+    "App developers sign and package their host APKs; source replacement does not upgrade already installed apps."
+  ]
+}

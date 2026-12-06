@@ -8,11 +8,12 @@ import '../../../shared/widgets/beta_glass_controls.dart';
 import '../platform_backend_providers.dart';
 import '../music_platform_providers.dart';
 import '../presentation/platform_design.dart';
-import '../presentation/platform_avatar.dart';
+import '../presentation/listening_level_card.dart';
 import '../data/music_platform_api.dart';
 import 'netease_music_repository.dart';
+import 'netease_profile_cache.dart';
+import '../domain/platform_session.dart';
 import 'full/netease_manual_routes.dart';
-import '../../themes/music_typography.dart';
 
 /// Official account level is independent of membership and the local SVIP
 /// switch. Missing fields remain unknown, including progress requirements.
@@ -36,8 +37,16 @@ class NeteaseAccountLevel {
 
   int? get songsRemaining => remaining('nextPlayCount', 'nowPlayCount');
   int? get daysRemaining => remaining('nextLoginCount', 'nowLoginCount');
-  String get benefits =>
-      '${data['info'] ?? ''}'.replaceAll(RegExp(r'<[^>]+>'), '').trim();
+  String get benefits => '${data['info'] ?? ''}'
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]+>'), '')
+      .trim();
+
+  List<String> get benefitItems => benefits
+      .split(RegExp(r'[\$\r\n]+'))
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList(growable: false);
 }
 
 class NeteaseAccountOverview {
@@ -101,11 +110,56 @@ final neteaseAccountOverviewProvider = FutureProvider.autoDispose((ref) async {
   );
 }, retry: (_, _) => null);
 
+/// My's compact Windows metric reads only the level endpoint.
+final neteaseProfileLevelProvider = FutureProvider.autoDispose
+    .family<int?, String>((ref, owner) {
+      final account = ref.watch(platformAccountProvider).value;
+      if (account == null ||
+          account.platform != MusicPlatform.netease ||
+          account.ownerId != owner) {
+        return Future.value(null);
+      }
+      final music = ref.watch(neteaseMusicRepositoryProvider);
+      Future<int?> fetch() async {
+        final contract = neteaseCompleteContract('/user/level', const {})!;
+        final response = await music.api.request(
+          contract.path,
+          contract.data,
+          weapi: contract.weapi,
+          expectedCredential: music.credential,
+        );
+        return NeteaseAccountLevel.parse(response)?.level;
+      }
+
+      final cache = ref.watch(neteaseProfileCacheProvider);
+      return cache?.load(
+            ref,
+            account.ownerId,
+            NeteaseProfileField.level,
+            decode: (value) => value as int?,
+            encode: (value) => value,
+            fetch: fetch,
+            canStore: (value) => value != null,
+          ) ??
+          fetch();
+    }, retry: (_, _) => null);
+
 class NeteaseAccountOverviewPage extends ConsumerWidget {
   const NeteaseAccountOverviewPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) => PlatformPageFrame(
-    title: '账号与收藏概览',
+    title: '听歌等级',
+    centerTitle: true,
+    backgroundColor: Theme.of(context).brightness == Brightness.light
+        ? Colors.white
+        : null,
+    actions: [
+      BetaGlassCircleButton(
+        label: '刷新等级',
+        icon: const Icon(CupertinoIcons.refresh),
+        onPressed: () => ref.invalidate(neteaseAccountOverviewProvider),
+      ),
+    ],
     child: ref
         .watch(neteaseAccountOverviewProvider)
         .when(
@@ -118,14 +172,13 @@ class NeteaseAccountOverviewPage extends ConsumerWidget {
           ),
           data: (value) {
             final level = value.level;
-            final scheme = Theme.of(context).colorScheme;
             const countLabels = {
-              'createdPlaylistCount': '创建的歌单',
-              'subPlaylistCount': '收藏的歌单',
-              'artistCount': '收藏的歌手',
-              'albumCount': '收藏的专辑',
-              'mvCount': '收藏的 MV',
-              'djRadioCount': '收藏的播客',
+              'createdPlaylistCount': '创建歌单',
+              'subPlaylistCount': '收藏歌单',
+              'artistCount': '收藏歌手',
+              'mvCount': '收藏 MV',
+              'albumCount': '收藏专辑',
+              'djRadioCount': '收藏播客',
             };
             return ListView(
               padding: BetaContentInsets.musicPaddingOf(
@@ -133,101 +186,66 @@ class NeteaseAccountOverviewPage extends ConsumerWidget {
                 const EdgeInsets.fromLTRB(22, 20, 22, 40),
               ),
               children: [
-                Center(
-                  child: PlatformAvatar(
-                    url: '${value.profile['avatarUrl'] ?? ''}',
-                    size: 80,
-                  ),
+                ListeningLevelIdentity(
+                  name: '${value.profile['nickname'] ?? '网易云账号'}',
+                  avatar: '${value.profile['avatarUrl'] ?? ''}',
+                  platform: '网易云音乐',
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  '${value.profile['nickname'] ?? '网易云账号'}',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 24),
-                if (level != null) ...[
-                  Text(
-                    '当前等级：Lv.${level.level}',
-                    key: const ValueKey('netease-account-level'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: MusicTypography.sectionTitleSize,
-                      fontWeight: MusicTypography.titleWeight,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (var i = 0; i <= 10; i++)
-                        Text(
-                          '$i',
-                          style: MusicTypography.caption.copyWith(
-                            color: i == level.level
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: level.level / 10,
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  const SizedBox(height: 24),
-                  if (level.benefits.isNotEmpty) ...[
-                    const Text(
-                      '当前等级权益',
-                      style: TextStyle(
-                        fontSize: MusicTypography.bodySize,
-                        fontWeight: MusicTypography.titleWeight,
+                const SizedBox(height: 20),
+                ListeningLevelCard(
+                  key: const ValueKey('netease-account-level'),
+                  level: level?.level,
+                  nextLevel: level != null && level.level < 10
+                      ? level.level + 1
+                      : null,
+                  accent: neteaseLevelAccent,
+                  progress: level == null
+                      ? null
+                      : _NeteaseLevelRail(level: level.level),
+                  requirements: [
+                    if (level != null && level.level < 10) ...[
+                      ListeningLevelFact(
+                        label: '升级还需收听',
+                        value: switch (level.songsRemaining) {
+                          final int songs => '$songs 首',
+                          null => '暂未提供',
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(level.benefits),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      ListeningLevelFact(
+                        label: '登录天数',
+                        value: switch (level.daysRemaining) {
+                          null => '暂未提供',
+                          0 => '已达标',
+                          final int days => '还需 $days 天',
+                        },
+                      ),
+                    ] else if (level != null)
+                      const Text('已达到最高等级'),
                   ],
-                  if (level.level < 10) ...[
-                    Text(
-                      '距离下一级：Lv.${level.level + 1}',
-                      style: const TextStyle(
-                        fontSize: MusicTypography.bodySize,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      level.songsRemaining == null
-                          ? '听歌量进度暂未提供'
-                          : '还需听 ${level.songsRemaining} 首歌',
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      level.daysRemaining == null
-                          ? '登录天数进度暂未提供'
-                          : '还需登录 ${level.daysRemaining} 天',
-                    ),
-                  ] else
-                    const Text('已达到最高等级', textAlign: TextAlign.center),
-                ] else
-                  const Text('账号等级暂未获取', textAlign: TextAlign.center),
-                const SizedBox(height: 28),
-                const Text(
-                  '收藏概览',
-                  style: TextStyle(
-                    fontSize: MusicTypography.headingSize,
-                    fontWeight: MusicTypography.titleWeight,
-                  ),
                 ),
-                for (final entry in countLabels.entries)
-                  if (value.counts[entry.key] is num)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(entry.value),
-                      trailing: Text('${value.counts[entry.key]}'),
-                    ),
+                if (level != null && level.benefitItems.isNotEmpty) ...[
+                  const SizedBox(height: 22),
+                  Text('当前等级权益', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 10),
+                  _NeteaseLevelBenefits(items: level.benefitItems),
+                ],
+                const SizedBox(height: 22),
+                Text('收藏概览', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 10),
+                if (countLabels.keys.any((key) => value.counts[key] is num))
+                  ListeningLevelMetrics(
+                    entries: [
+                      for (final entry in countLabels.entries)
+                        if (value.counts[entry.key] is num)
+                          (
+                            label: entry.value,
+                            value: '${value.counts[entry.key]}',
+                          ),
+                    ],
+                  )
+                else
+                  const Text('收藏数量暂未获取'),
                 if (value.failed.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   Text('${value.failed.join('、')}暂时无法加载，其余内容已保留。'),
@@ -242,5 +260,119 @@ class NeteaseAccountOverviewPage extends ConsumerWidget {
             );
           },
         ),
+  );
+}
+
+/// At large text sizes there is room for the current and endpoint labels.
+/// The precise current level remains visible in the heading in all layouts.
+class _NeteaseLevelRail extends StatelessWidget {
+  const _NeteaseLevelRail({required this.level});
+  final int level;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = listeningLevelInk(context, neteaseLevelAccent);
+    return Column(
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textSize = MediaQuery.textScalerOf(context).scale(12);
+            final ticks = constraints.maxWidth < textSize * 18
+                ? (<int>{0, level, 10}.toList()..sort())
+                : List.generate(11, (index) => index);
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final tick in ticks)
+                  Text(
+                    '$tick',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: tick == level ? accent : scheme.onSurfaceVariant,
+                      fontWeight: tick == level
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          value: level / 10,
+          color: accent,
+          backgroundColor: accent.withValues(alpha: .17),
+          minHeight: 6,
+          borderRadius: BorderRadius.circular(6),
+          semanticsLabel: '当前等级',
+        ),
+      ],
+    );
+  }
+}
+
+class _NeteaseLevelBenefits extends StatelessWidget {
+  const _NeteaseLevelBenefits({required this.items});
+  final List<String> items;
+
+  /// Only recognized benefit formats get an emphasized amount. New server
+  /// wording stays intact and is rendered as an ordinary text tile.
+  (String, String)? _amountFor(String text) {
+    final cloud = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*G(?:B)?\s*(.*网盘.*)$',
+    ).firstMatch(text);
+    if (cloud != null) return ('${cloud[1]} GB', cloud[2]!);
+    final blacklist = RegExp(r'^(黑名单上限)\s*(\d+)$').firstMatch(text);
+    if (blacklist != null) return ('${blacklist[2]} 人', blacklist[1]!);
+    final coupon = RegExp(
+      r'^(.*?)\s*(满\s*\d+\s*减\s*\d+\s*元?)(.*优惠券)$',
+    ).firstMatch(text);
+    if (coupon != null) return (coupon[2]!, '${coupon[1]}${coupon[3]}');
+    final coins = RegExp(r'^价值\s*(\d+)\s*云贝$').firstMatch(text);
+    if (coins != null) return ('${coins[1]} 云贝', '等级权益');
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final pair =
+          constraints.maxWidth >= 270 &&
+          MediaQuery.textScalerOf(context).scale(14) <= 20;
+      final width = pair
+          ? (constraints.maxWidth - 10) / 2
+          : constraints.maxWidth;
+      return Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          for (final item in items)
+            SizedBox(
+              width: width,
+              child: ListeningLevelSurface(
+                padding: const EdgeInsets.all(12),
+                child: switch (_amountFor(item)) {
+                  (final amount, final label) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        amount,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(label, style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                  null => Text(item),
+                },
+              ),
+            ),
+        ],
+      );
+    },
   );
 }

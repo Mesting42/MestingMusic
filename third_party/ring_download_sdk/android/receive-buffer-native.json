@@ -1,11 +1,11 @@
 {
   "status": "candidate_not_published",
-  "source_sha256": "a30c17a8e82fa630675654c23f55d791ae7d7054b885a6e7593839a91b5025db",
+  "source_sha256": "229ff20ff47f96bd67e67d6b2fa4a27182635e242da561428022c809ca687233",
   "NDK_version": "28.2.13676358",
   "libraries": {
     "arm64-v8a": {
-      "sha256": "b76fde1a5a5b2ed29f83670480d59a809d421a531da1e4bfc68d9e0fe820e823",
-      "bytes": 11136,
+      "sha256": "bae6e7f36c52d677f7ccccb1be60adb78ecd3175ac60a0d0a8459680eb6df50f",
+      "bytes": 11848,
       "API": 24,
       "LOAD_alignment": 16384,
       "target": "aarch64-linux-android24",
@@ -27,8 +27,8 @@
       ]
     },
     "armeabi-v7a": {
-      "sha256": "fccaf9f147aa5d739daf2e21d8a66ac98b3c7e92bd1f189b98eb607f2c734aec",
-      "bytes": 10248,
+      "sha256": "4ae88046fd9b11758ed57253418ce3c9e71b1b28b5f7deaa8274255b19689720",
+      "bytes": 10824,
       "API": 24,
       "LOAD_alignment": 16384,
       "target": "armv7a-linux-androideabi24",
@@ -50,8 +50,8 @@
       ]
     },
     "x86": {
-      "sha256": "0ee163fb464c3517800ad752cbcb605cef4acfa7a2931bcd9bbf02be19fefc5c",
-      "bytes": 9840,
+      "sha256": "b85ce7f36cc4cbbed6bd0045dbcd6e55c0c7a2fefc8add081eeceb1724382984",
+      "bytes": 10280,
       "API": 24,
       "LOAD_alignment": 16384,
       "target": "i686-linux-android24",
@@ -73,8 +73,8 @@
       ]
     },
     "x86_64": {
-      "sha256": "84af8e5a6249d238fa27503d41675fe5040c157cb045fd7d6a6c272783b46449",
-      "bytes": 11368,
+      "sha256": "86409f11eb3ddb2379be46cd3becf35e41d39ca20a4efe355cb125f0b4dfab18",
+      "bytes": 11824,
       "API": 24,
       "LOAD_alignment": 16384,
       "target": "x86_64-linux-android24",

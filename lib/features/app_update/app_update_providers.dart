@@ -14,6 +14,7 @@ import 'data/app_update_repository.dart';
 import 'data/app_update_release_source.dart';
 import 'data/ring_app_update_transport.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'domain/app_update_models.dart';
 
 const _snoozedVersionPreference = 'app_update_snoozed_version';
@@ -34,6 +35,7 @@ final appUpdateDownloadTransportProvider =
       if (!DistributionChannel.isBeta) return null;
       final transport = RingAppUpdateTransport(
         directoryProvider: getApplicationSupportDirectory,
+        appId: isWindowsDesktop ? RingAppUpdateTransport.windowsAppId : 'music',
       );
       ref.onDispose(() => unawaited(transport.dispose()));
       return transport;
@@ -63,11 +65,14 @@ final appUpdateStatisticsProvider = StreamProvider<RingTransferStatistics?>((
 });
 
 final appUpdateRepositoryProvider = Provider<AppUpdateRepository>((ref) {
+  final transport = ref.watch(appUpdateDownloadTransportProvider);
   return AppUpdateRepository(
-    downloadTransport: ref.watch(appUpdateDownloadTransportProvider),
+    downloadTransport: transport,
     client: ref.watch(appUpdateHttpClientProvider),
     platform: ref.watch(appUpdatePlatformProvider),
-    releaseSource: DistributionChannel.isBeta
+    releaseSource: isWindowsDesktop && transport is RingAppUpdateTransport
+        ? transport
+        : DistributionChannel.isBeta && !isWindowsDesktop
         ? CsnasUpdateReleaseSource(
             client: ref.watch(appUpdateHttpClientProvider),
             packageName: DistributionChannel.packageName,
@@ -389,8 +394,19 @@ class AppUpdateController extends Notifier<AppUpdateState> {
           return;
         }
       }
+      // Give the verified-update notice a chance to render before the window
+      // closes. The repository revalidates the exact installer at handoff.
+      if (ref.read(appUpdatePlatformProvider).automaticallyRestartsWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 950));
+      }
       await _repository.installApk(path);
       state = state.copyWith(phase: AppUpdatePhase.installLaunched);
+    } on AppUpdateException catch (error) {
+      state = state.copyWith(
+        phase: AppUpdatePhase.failed,
+        downloadedPath: error.code == 'sha256' ? null : state.downloadedPath,
+        errorMessage: error.message,
+      );
     } on PlatformException catch (error) {
       state = state.copyWith(
         phase: AppUpdatePhase.failed,
@@ -399,7 +415,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     } on Object {
       state = state.copyWith(
         phase: AppUpdatePhase.failed,
-        errorMessage: '无法打开系统安装页面，请稍后重试',
+        errorMessage: '无法启动安装包，请稍后重试',
       );
     } finally {
       _installInFlight = false;

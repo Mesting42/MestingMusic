@@ -15,6 +15,9 @@ export 'package:liquid_glass_easy/src/widgets/liquid_glass_style.dart'
 // on Skia / Web.
 export 'package:liquid_glass_easy/src/widgets/lens/liquid_glass_lens.dart'
     show LiquidGlassLens;
+// Custom materials can sample the view's existing capture on Skia.
+export 'package:liquid_glass_easy/src/widgets/lens/liquid_glass_lens_scope.dart'
+    show LiquidGlassLensScope;
 // Group: DEPRECATED — `LiquidGlassBlender(smoothness: 0)` is the same
 // widget with a different default, and says the same thing.
 export 'package:liquid_glass_easy/src/widgets/lens/liquid_glass_group.dart'

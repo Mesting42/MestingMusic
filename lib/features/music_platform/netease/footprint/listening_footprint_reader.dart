@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../../../../core/network/music_network_diagnostics.dart';
 import '../../data/music_platform_api.dart';
@@ -14,6 +16,7 @@ class ListeningFootprintReader extends ChangeNotifier {
     this.source, {
     required this.current,
     DateTime Function()? now,
+    this.onOfficialReport,
   }) : now = now ?? DateTime.now {
     for (final scale in FootprintScale.values) {
       _selections[scale] = FootprintPeriod.containing(this.now(), scale);
@@ -23,6 +26,12 @@ class ListeningFootprintReader extends ChangeNotifier {
   final OfficialFootprintDetailSource source;
   final bool Function() current;
   final DateTime Function() now;
+  final Future<void> Function(
+    FootprintPeriod period,
+    OfficialListeningReport report,
+    DateTime readAt,
+  )?
+  onOfficialReport;
   final _selections = <FootprintScale, FootprintPeriod>{};
   final _reports = <String, FootprintReading<OfficialListeningReport>>{};
   final _work = <String, Future<void>>{};
@@ -158,11 +167,22 @@ class ListeningFootprintReader extends ChangeNotifier {
           throw const FormatException('日期已变化，请刷新官方报表');
         }
         if (_valid) {
+          final readAt = now();
           _reports[key] = FootprintReading(
             value: value,
-            readAt: now(),
+            readAt: readAt,
             key: key,
           );
+          final capture = onOfficialReport;
+          if (capture != null) {
+            // A database open or write can run after the report is visible.
+            // Evidence capture must never delay official report navigation.
+            unawaited(
+              Future<void>.sync(
+                () => capture(selected, value, readAt),
+              ).catchError((Object _) {}),
+            );
+          }
         }
       },
       (failure) {

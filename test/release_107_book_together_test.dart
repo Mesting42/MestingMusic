@@ -14,6 +14,10 @@ import 'package:http/testing.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
+import 'package:mesting_music/core/persistence/app_preferences.dart';
+import 'package:mesting_music/core/platform/distribution_channel.dart';
+import 'package:mesting_music/app/windows/desktop_search_field.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
 import 'package:mesting_music/features/audiobooks/audiobook_models.dart';
 import 'package:mesting_music/features/audiobooks/audiobook_playback.dart';
 import 'package:mesting_music/features/audiobooks/audiobook_repository.dart';
@@ -26,10 +30,11 @@ import 'package:mesting_music/features/kugou_together/together_repository.dart';
 import 'package:mesting_music/features/music_platform/data/embedded_music_server.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/themes/app_theme.dart';
 import 'package:mesting_music/features/themes/music_theme_preset.dart';
 import 'package:mesting_music/shared/models/track.dart';
-import 'package:mesting_music/shared/widgets/beta_bottom_search.dart';
+import 'package:mesting_music/shared/widgets/beta_page_search_layout.dart';
 
 const _hash = '0123456789abcdef0123456789abcdef';
 const _identity = PlatformSession(
@@ -203,8 +208,11 @@ class _Books extends AudiobookRepository {
   String? lastSearch, category;
   bool fail = false;
   Completer<BookPage<BookAlbum>>? gate;
+  Completer<List<BookCategory>>? categoryGate;
+  final albumRequests = <(String, bool, int)>[];
   @override
   Future<List<BookCategory>> categories({Future<void>? abortTrigger}) async =>
+      categoryGate?.future ??
       const [
         BookCategory('906', '有声小说'),
         BookCategory('1097', '玄幻异界'),
@@ -213,10 +221,15 @@ class _Books extends AudiobookRepository {
   @override
   Future<BookPage<BookAlbum>> albums({
     String category = '906',
+    bool freeOnly = true,
+    int sort = 0,
+    int gender = 0,
+    int status = 0,
     int page = 1,
     Future<void>? abortTrigger,
   }) async {
     this.category = category;
+    albumRequests.add((category, freeOnly, sort));
     if (fail) throw const MusicPlatformException('示例书库暂未加载');
     return gate?.future ??
         const BookPage(
@@ -229,6 +242,12 @@ class _Books extends AudiobookRepository {
           page: 1,
         );
   }
+
+  @override
+  Future<List<BookAlbum>> recommendations(
+    BookRecommendation section, {
+    Future<void>? abortTrigger,
+  }) async => [_album];
 
   @override
   Future<BookPage<BookAlbum>> search(
@@ -400,6 +419,9 @@ void main() {
         containsPair('album_id', '123'),
       );
       expect(requests.last.url.queryParameters, containsPair('pagesize', '50'));
+      await repo.albums(category: '932', freeOnly: false);
+      expect(requests.last.url.queryParameters, containsPair('tag_id', '932'));
+      expect(requests.last.url.queryParameters, containsPair('free', '0'));
     },
   );
 
@@ -631,6 +653,8 @@ void main() {
         brightnessResolver: Theme.maybeBrightnessOf,
         child: ProviderScope(
           overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            platformAccountProvider.overrideWithBuild((_, _) => null),
             audiobookRepositoryProvider.overrideWithValue(books ?? _Books()),
             audiobookResumeStoreProvider.overrideWithValue(store),
             audiobookProgressBindingProvider.overrideWithValue(_NoProgress()),
@@ -686,15 +710,44 @@ void main() {
     (tester) async {
       final books = _Books();
       await mount(tester, const AudiobooksPage(), books: books);
+      expect(find.text('为你推荐'), findsOneWidget);
+      expect(find.byKey(const ValueKey('audiobook-resume-card')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('audiobook-home-search')));
+      await tester.pumpAndSettle();
+      final homeSearch = tester
+          .widget<BetaPageSearchLayout>(find.byType(BetaPageSearchLayout))
+          .controller;
+      expect(homeSearch.focus.hasFocus, isTrue);
+      homeSearch.setActive(false);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('免费听书库'));
+      await tester.pumpAndSettle();
       expect(find.text('示例 · 山海故事'), findsOneWidget);
       expect(find.text('有声小说'), findsOneWidget);
+      await capture(tester, 'free-books-categories');
+      final sortWidth = tester.getSize(find.byTooltip('排序')).width;
+      await tester.tap(find.text('默认'));
+      await tester.pumpAndSettle();
+      if (DistributionChannel.isBeta) {
+        final menu = tester.widget<BetaLiquidMenu>(find.byType(BetaLiquidMenu));
+        // The glass menu opens at the trigger width, with a 90 dp minimum.
+        expect(
+          menu.layout.width,
+          closeTo(sortWidth.clamp(90.0, double.infinity), .01),
+        );
+        expect(menu.motion, same(BetaMenuMotion.standard));
+      } else {
+        expect(find.byType(PopupMenuItem<int>), findsNWidgets(3));
+      }
+      await tester.tap(find.text('更新时间').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('更新时间'), findsOneWidget);
       await tester.tap(find.text('玄幻异界'));
       await tester.pumpAndSettle();
       expect(books.category, '1097');
-      // This fixture isolates book business states. The shared glass field's
-      // real input/keyboard flow is covered by search_menu_fm_regression_test.
+      // The same search layout can attach to the shell dock or its own route.
       final search = tester
-          .widget<BetaBottomSearchBinding>(find.byType(BetaBottomSearchBinding))
+          .widget<BetaPageSearchLayout>(find.byType(BetaPageSearchLayout).last)
           .controller;
       search.text.text = '山海';
       search.submit('山海');
@@ -707,6 +760,77 @@ void main() {
       expect(find.text('重试'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('free book categories survive changing sort while tags load', (
+    tester,
+  ) async {
+    final categoryGate = Completer<List<BookCategory>>();
+    final books = _Books()..categoryGate = categoryGate;
+    await mount(tester, const AudiobooksPage(freeLibrary: true), books: books);
+    expect(find.text('玄幻异界'), findsNothing);
+    await tester.tap(find.text('默认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新时间').hitTestable());
+    await tester.pumpAndSettle();
+    expect(books.albumRequests.last, ('906', true, 2));
+    categoryGate.complete(const [
+      BookCategory('906', '有声小说'),
+      BookCategory('1097', '玄幻异界'),
+    ]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('玄幻异界'));
+    await tester.pumpAndSettle();
+    expect(books.albumRequests.last, ('1097', true, 2));
+  });
+
+  testWidgets(
+    'Windows book home uses one search and loads catalogue genres on demand',
+    (tester) async {
+      final books = _Books();
+      await mount(tester, const AudiobooksPage(), books: books, width: 1266);
+      expect(find.byType(DesktopSearchField), findsOneWidget);
+      expect(find.byKey(const ValueKey('audiobook-home-search')), findsNothing);
+      expect(books.albumRequests, [('906', false, 0)]);
+      final shelf = find.byKey(const ValueKey('906'));
+      final comedy = find.descendant(of: shelf, matching: find.text('相声评书'));
+      await tester.ensureVisible(comedy);
+      await tester.tap(comedy);
+      await tester.pumpAndSettle();
+      expect(books.albumRequests.last, ('932', false, 0));
+      final all = find.text('查看全部');
+      await tester.ensureVisible(all);
+      await tester.tap(all);
+      await tester.pumpAndSettle();
+      expect(find.text('相声评书'), findsOneWidget);
+      expect(books.albumRequests.last, ('932', false, 0));
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'book home puts a saved chapter and progress ahead of the free library',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = AudiobookResumeStore(prefs, 'synthetic');
+      await store.save(
+        BookResume(
+          album: _album,
+          track: _chapter.track,
+          position: const Duration(seconds: 39),
+          updatedAt: DateTime(2026, 11, 21),
+        ),
+      );
+      store.dispose();
+      await mount(tester, const AudiobooksPage());
+      final resume = find.byKey(const ValueKey('audiobook-resume-card'));
+      final free = find.byKey(const ValueKey('audiobook-free-library'));
+      expect(resume, findsOneWidget);
+      expect(tester.getCenter(resume).dy, lessThan(tester.getCenter(free).dy));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets(

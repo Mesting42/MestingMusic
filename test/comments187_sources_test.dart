@@ -1,5 +1,6 @@
 import 'package:mesting_music/shared/widgets/beta_swipe_pages.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_design.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_comments_page.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -131,6 +132,64 @@ void main() {
       );
       expect(requests, hasLength(1));
     },
+  );
+  testWidgets(
+    'Windows comment sort and scope animate and accept clicks after opening',
+    (tester) async {
+      final repository = _Comments(
+        const PlatformSession(userId: 'fixture', token: 'fixture'),
+        '测试评论',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            platformAccountProvider.overrideWith(_UI.new),
+            showPlatformFeaturesProvider.overrideWithValue(true),
+          ],
+          child: _glass(
+            MaterialApp(
+              home: PlatformCommentsPage(
+                repository: repository,
+                resource: const PlatformCommentResource(
+                  kind: PlatformCommentKind.song,
+                  id: 'fixture',
+                  name: '测试歌曲',
+                ),
+                sourceCurrent: () => true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final morph = find.byType(BetaLiquidMenu);
+      final sort = find.byTooltip('评论排序');
+      await tester.tap(sort);
+      await tester.pumpAndSettle();
+      expect(morph, findsOneWidget);
+      final newest = find.text('最新').hitTestable();
+      expect(newest, findsOneWidget);
+      await tester.tap(newest);
+      await tester.pumpAndSettle();
+      expect(morph, findsNothing);
+      expect(find.descendant(of: sort, matching: find.text('最新')), findsOneWidget);
+
+      final scope = find.byTooltip('评论范围');
+      final trigger = tester.getCenter(scope);
+      await tester.tap(scope);
+      await tester.pumpAndSettle();
+      expect(morph, findsOneWidget);
+      await tester.tapAt(trigger);
+      await tester.pumpAndSettle();
+      expect(morph, findsNothing);
+      await tester.tap(scope);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(760, 520));
+      await tester.pumpAndSettle();
+      expect(morph, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
   for (final guest in [false, true]) {
     testWidgets(

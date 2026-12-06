@@ -153,7 +153,12 @@ class _BetaEditingMenuState extends State<_BetaEditingMenu>
   Future<void> _close([VoidCallback? action]) async {
     if (_closing) return;
     _closing = true;
-    if (!MediaQuery.disableAnimationsOf(context)) await _menu.close();
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      await _menu.close().timeout(
+        const Duration(milliseconds: 1000),
+        onTimeout: () {},
+      );
+    }
     if (!mounted || !e.mounted) return;
     e.hideToolbar();
     action?.call();

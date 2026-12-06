@@ -302,13 +302,15 @@ class ListeningSyncCoordinator with WidgetsBindingObserver {
       // playback URL may omit album_audio_id, so keep the 1.1.15 catalogue ID
       // as the fallback instead of turning a valid song into an unresolvable
       // history row.
-      'recordingId':
-          origin?.albumRecordingId.isNotEmpty == true
-              ? origin!.albumRecordingId
-              : listeningRecordingId(track),
+      'recordingId': origin?.albumRecordingId.isNotEmpty == true
+          ? origin!.albumRecordingId
+          : listeningRecordingId(track),
       'heardMs': 0,
       'allocatedMs': 0,
       'time': now.millisecondsSinceEpoch ~/ 1000,
+      // Retain subsecond start identity when a new play follows a user
+      // history deletion within the same wall-clock second.
+      'startedAtMs': now.millisecondsSinceEpoch,
       // Record the event lane even if decoder provenance is unavailable.
       // Duration/history may still be measured, while closeSegment omits an
       // ineligible BI event instead of creating an unsendable legacy CSCC row.

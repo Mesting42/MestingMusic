@@ -1,6 +1,7 @@
 import '../../themes/glass_rendering_mode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/music_rhythm.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../themes/profile_effect_style.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -22,9 +23,10 @@ class VipProfileEffects extends ConsumerStatefulWidget {
     required this.avatarKey,
     required this.child,
     this.inGallery = false,
+    this.desktopHeader = false,
     super.key,
   });
-  final bool enabled, inGallery;
+  final bool enabled, inGallery, desktopHeader;
   final VipEffectAnchorHandle avatarKey;
   final Widget child;
 
@@ -46,12 +48,13 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
   bool _visibilityCheckPending = false;
   BetaMusicChromeController? _chrome;
   ScrollPosition? _galleryScroll;
+  bool get _watchViewport => widget.inGallery || widget.desktopHeader;
 
   @override
   void initState() {
     super.initState();
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _foreground = appWindowCanAnimate(lifecycle);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -64,7 +67,7 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
       _chrome = chrome;
       _chrome?.addListener(_sync);
     }
-    final galleryScroll = widget.inGallery
+    final galleryScroll = _watchViewport
         ? Scrollable.maybeOf(context)?.position
         : null;
     if (_galleryScroll != galleryScroll) {
@@ -85,7 +88,7 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    _foreground = appWindowCanAnimate(state);
     _sync();
   }
 
@@ -144,7 +147,7 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
             rect != null &&
             rect.bottom > 0 &&
             rect.top < height &&
-            (!widget.inGallery || _galleryPreviewVisible());
+            (!_watchViewport || _previewVisible());
         _headerVisibility.value = _headerVisible;
         _geometryChanges.value++;
         _sync();
@@ -152,7 +155,7 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
     }
   }
 
-  bool _galleryPreviewVisible() {
+  bool _previewVisible() {
     final box = _paintKey.box;
     if (box == null || !box.attached || !box.hasSize) return false;
     final viewport = RenderAbstractViewport.maybeOf(box);
@@ -176,71 +179,88 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
     super.dispose();
   }
 
+  /// Keep the desktop particle canvas with the avatar as the header scrolls.
+  /// Its size stays bounded even when the identity card fills an ultrawide.
+  Widget _effectBounds(Widget child) => widget.desktopHeader
+      ? Align(
+          alignment: AlignmentDirectional.topStart,
+          child: SizedBox(
+            key: const ValueKey('desktop-profile-effect-bounds'),
+            width: 186,
+            height: 116,
+            child: ClipRect(child: child),
+          ),
+        )
+      : child;
+
   @override
   Widget build(BuildContext context) {
     final selectedEffect = ref.watch(profileEffectProvider);
     ref.listen(profileEffectProvider, (_, _) => _sync());
     final reduced = GlassMotionPreferences.decorationsDisabledOf(context);
-    return _VipMotion(
+    final content = _VipMotion(
       animation: _clock,
       reduced: reduced,
       child: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: Stack(
-          fit: StackFit.expand,
+          fit: widget.desktopHeader ? StackFit.passthrough : StackFit.expand,
           children: [
             widget.child,
             if (widget.enabled && selectedEffect != ProfileEffectStyle.none)
               Positioned.fill(
                 child: IgnorePointer(
                   child: ExcludeSemantics(
-                    child: RepaintBoundary(
-                      child: VipEffectAnchor(
-                        handle: _paintKey,
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _headerVisibility,
-                          builder: (context, headerVisible, _) =>
-                              MusicRhythmSurface(
-                                respectChrome: !widget.inGallery,
-                                enabled:
-                                    (selectedEffect ==
-                                            ProfileEffectStyle.rhythm ||
-                                        selectedEffect ==
-                                            ProfileEffectStyle.aurora) &&
-                                    headerVisible,
-                                builder: (context, frame) => Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    if (selectedEffect ==
-                                        ProfileEffectStyle.aurora)
-                                      ProfileAuroraRibbon(
-                                        frame: frame,
-                                        avatarRect: _avatarRect,
-                                        geometryChanges: _geometryChanges,
-                                        animate: headerVisible && !reduced,
-                                      )
-                                    else
-                                      CustomPaint(
-                                        painter: VipProfilePainter(
-                                          style: selectedEffect,
+                    child: _effectBounds(
+                      RepaintBoundary(
+                        child: VipEffectAnchor(
+                          handle: _paintKey,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _headerVisibility,
+                            builder: (context, headerVisible, _) =>
+                                MusicRhythmSurface(
+                                  respectChrome: !widget.inGallery,
+                                  enabled:
+                                      (selectedEffect ==
+                                              ProfileEffectStyle.rhythm ||
+                                          selectedEffect ==
+                                              ProfileEffectStyle.aurora) &&
+                                      headerVisible,
+                                  builder: (context, frame) => Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (selectedEffect ==
+                                          ProfileEffectStyle.aurora)
+                                        ProfileAuroraRibbon(
                                           frame: frame,
-                                          animation: _clock,
-                                          geometryChanges: _geometryChanges,
                                           avatarRect: _avatarRect,
-                                          reduced: reduced,
+                                          geometryChanges: _geometryChanges,
+                                          animate: headerVisible && !reduced,
+                                        )
+                                      else
+                                        CustomPaint(
+                                          painter: VipProfilePainter(
+                                            style: selectedEffect,
+                                            frame: frame,
+                                            animation: _clock,
+                                            geometryChanges: _geometryChanges,
+                                            avatarRect: _avatarRect,
+                                            reduced: reduced,
+                                            desktopHeader: widget.desktopHeader,
+                                          ),
                                         ),
-                                      ),
-                                    if (selectedEffect ==
-                                            ProfileEffectStyle.rhythm &&
-                                        !reduced &&
-                                        headerVisible)
-                                      ProfileRhythmNotes(
-                                        frame: frame,
-                                        avatarRect: _avatarRect,
-                                      ),
-                                  ],
+                                      if (selectedEffect ==
+                                              ProfileEffectStyle.rhythm &&
+                                          !reduced &&
+                                          headerVisible)
+                                        ProfileRhythmNotes(
+                                          frame: frame,
+                                          avatarRect: _avatarRect,
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                          ),
                         ),
                       ),
                     ),
@@ -251,6 +271,9 @@ class _VipProfileEffectsState extends ConsumerState<VipProfileEffects>
         ),
       ),
     );
+    return widget.desktopHeader
+        ? ClipRRect(borderRadius: BorderRadius.circular(20), child: content)
+        : content;
   }
 }
 
@@ -358,12 +381,13 @@ class VipProfilePainter extends CustomPainter {
     required Listenable geometryChanges,
     required this.avatarRect,
     required this.reduced,
+    this.desktopHeader = false,
   }) : super(repaint: Listenable.merge([animation, geometryChanges]));
   final ProfileEffectStyle style;
   final MusicRhythmFrame frame;
   final Animation<double> animation;
   final Rect? Function() avatarRect;
-  final bool reduced;
+  final bool reduced, desktopHeader;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -417,7 +441,7 @@ class VipProfilePainter extends CustomPainter {
       final p = (phase * 3 + i / 3) % 1;
       canvas.drawCircle(
         center,
-        radius + p * 19,
+        radius + p * (desktopHeader ? 12 : 19),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1
@@ -429,8 +453,9 @@ class VipProfilePainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     // Every beam travels from the ring to the top wall, flashes on impact,
     // then reflects diagonally before becoming a slow, rotating pink petal.
-    for (var i = 0; i < 14; i++) {
-      final t = (phase + i / 14) % 1;
+    final count = desktopHeader ? 8 : 14;
+    for (var i = 0; i < count; i++) {
+      final t = (phase + i / count) % 1;
       final seed = i * 2.399963;
       final start =
           center +
@@ -478,13 +503,13 @@ class VipProfilePainter extends CustomPainter {
             reflected +
             Offset(
               math.sin(p * math.pi * 2 + seed) * 22 * p,
-              p * p * (center.dy + 150),
+              p * p * (desktopHeader ? avatar.height : center.dy + 150),
             );
         final opacity = math.min(p * 10, 1.0) * (1 - p);
         if (p < .1) {
           canvas.drawCircle(
             hit,
-            p * 110,
+            p * (desktopHeader ? 60 : 110),
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.2
@@ -539,5 +564,6 @@ class VipProfilePainter extends CustomPainter {
       frame != oldDelegate.frame ||
       animation != oldDelegate.animation ||
       avatarRect != oldDelegate.avatarRect ||
+      desktopHeader != oldDelegate.desktopHeader ||
       reduced != oldDelegate.reduced;
 }

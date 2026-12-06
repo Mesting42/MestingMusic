@@ -7,6 +7,7 @@ import '../music_platform/domain/platform_session.dart';
 import 'notification_bridge.dart';
 import 'notification_models.dart';
 import 'notification_sources.dart';
+import 'notification_target.dart';
 
 const noticePlatforms = [MusicPlatform.netease, MusicPlatform.kugou];
 
@@ -16,6 +17,7 @@ const noticePlatforms = [MusicPlatform.netease, MusicPlatform.kugou];
 class MusicNoticeRunner {
   MusicNoticeRunner({
     this.bridge = const MusicNotificationBridge(),
+    this.foreground = false,
     Future<NoticeAccount?> Function(MusicPlatform)? readAccount,
     NoticeSourceBundle Function(NoticeAccount, String)? sourceFactory,
   }) : readAccount = readAccount ?? readNoticeAccount,
@@ -23,8 +25,49 @@ class MusicNoticeRunner {
            sourceFactory ??
            ((account, machine) => NoticeSources(account, machine: machine));
   final MusicNotificationBridge bridge;
+  final bool foreground;
   final Future<NoticeAccount?> Function(MusicPlatform) readAccount;
   final NoticeSourceBundle Function(NoticeAccount, String) sourceFactory;
+
+  /// Realtime and foreground poll deliveries may already be acknowledged by
+  /// the upstream channel before the next scheduled inbox poll. Publish their
+  /// incoming private-message projections directly into the native inbox.
+  /// Native serializes this with normal polls and deduplicates by message ID.
+  Future<bool> receiveKugouRows(
+    NoticeAccount account,
+    List<Map<String, dynamic>> rows, {
+    required bool Function() isCurrent,
+  }) async {
+    if (!bridge.supported || account.platform != MusicPlatform.kugou) {
+      return true;
+    }
+    final feed = parseKugouNoticePoll(
+      {'status': 1, 'list': rows},
+      MusicPlatform.kugou,
+      ownerId: account.identity.userId,
+    );
+    final incoming = feed.events.where(
+      (event) => event.kind == MusicNoticeKind.privateMessage,
+    );
+    if (incoming.isEmpty) return true;
+    if (!isCurrent() ||
+        (await readAccount(MusicPlatform.kugou))?.scope != account.scope) {
+      return false;
+    }
+    await bridge.call<void>('bind', {
+      'owners': {'kugou': account.scope},
+    });
+    if (!isCurrent() ||
+        (await readAccount(MusicPlatform.kugou))?.scope != account.scope) {
+      return false;
+    }
+    return await bridge.call<bool>('receive', {
+          'platform': 'kugou',
+          'scope': account.scope,
+          'events': incoming.map((event) => event.toJson()).toList(),
+        }) ==
+        true;
+  }
 
   static void installCredentialGuard() {
     CredentialMutationSignal.beforeMutation = (key) async {
@@ -131,7 +174,12 @@ class MusicNoticeRunner {
             'feed': source.key,
             'state': jsonEncode(diff.state),
             'events': feed.events.map((e) => e.toJson()).toList(),
-            'fresh': diff.fresh.map((e) => e.toJson()).toList(),
+            'fresh': [
+              for (final event in diff.fresh)
+                if (event.target?.kind != NoticeTargetKind.togetherInvitation ||
+                    !foreground && source.key == 'together-invitations')
+                  event.toJson(),
+            ],
           });
           if (accepted != true) {
             abandoned = true;

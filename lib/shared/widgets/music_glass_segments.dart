@@ -17,6 +17,7 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
     required this.onValueChanged,
     this.groupValue,
     this.proportionalWidth = false,
+    this.expand = false,
     this.thumbColor = CupertinoColors.white,
     this.backgroundColor,
     this.padding = const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
@@ -25,6 +26,10 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
   final Map<T, Widget> children;
   final T? groupValue;
   final bool proportionalWidth;
+
+  /// Makes the beta glass track fill its bounded parent while keeping every
+  /// segment equal-width. Intrinsic controls retain their compact sizing.
+  final bool expand;
   final ValueChanged<T?> onValueChanged;
   final Color thumbColor;
   final Color? backgroundColor;
@@ -78,7 +83,9 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
         ),
         onChanged: (index) => onValueChanged(keys[index]),
         width: math.min(
-          cell * keys.length + 8,
+          expand && bounds.hasBoundedWidth
+              ? bounds.maxWidth
+              : cell * keys.length + 8,
           bounds.hasBoundedWidth ? bounds.maxWidth : double.infinity,
         ),
         height: math.max(34, MediaQuery.textScalerOf(context).scale(14) + 18),

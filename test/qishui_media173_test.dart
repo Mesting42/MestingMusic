@@ -78,6 +78,32 @@ void main() {
       expect(audioRequests.toSet(), {'/primary.mp3', '/backup1.mp3'});
     },
   );
+  test('media TLS failure recovers with a granted CDN backup', () async {
+    final selected = QishuiPlaybackSelection.candidates(
+      candidates173(),
+      catalogDuration: const Duration(seconds: 230),
+      download: false,
+      requireQuality: false,
+    );
+    final requested = <String>[];
+    final result = await prepareQishuiMediaCandidates(
+      selected,
+      current: () => true,
+      prepare: (candidate, attempt) async {
+        requested.add(candidate.media.url);
+        if (attempt == 1) {
+          throw const QishuiException(
+            'fixture',
+            code: 'media_tls',
+            kind: QishuiFailureKind.connection,
+          );
+        }
+        return candidate.media.url;
+      },
+    );
+    expect(result, 'https://audio.example/backup1.mp3');
+    expect(requested, [selected.first.media.url, result]);
+  });
   for (final kind in [
     QishuiFailureKind.connection,
     QishuiFailureKind.authentication,

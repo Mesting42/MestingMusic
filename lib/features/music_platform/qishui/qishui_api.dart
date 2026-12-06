@@ -78,12 +78,15 @@ class QishuiApi {
     this.persistRefresh,
     this.signer,
     BrowseResponseCache? browseCache,
+    bool trackPlaybackOwner = true,
   }) : context = context ?? qishuiAndroidContext,
+       _trackPlaybackOwner = trackPlaybackOwner,
        browseCache = browseCache ?? browseResponseCache;
   static const host = 'beta-luna.douyin.com';
   final http.Client client;
   final QishuiContext context;
   final QishuiRequestSigner? signer;
+  final bool _trackPlaybackOwner;
   final BrowseResponseCache browseCache;
   final _browseAbortOwners = Expando<int>('soda-browse-cancellation-owner');
   int _nextBrowseAbortOwner = 0;
@@ -102,7 +105,8 @@ class QishuiApi {
   int authenticationRevision = 0;
   QishuiSession? get session => _session;
   String? get credential => _session?.credentialId;
-  QishuiApi loginClient() => QishuiApi(client, context: context);
+  QishuiApi loginClient() =>
+      QishuiApi(client, context: context, trackPlaybackOwner: false);
 
   /// A settings change revokes old in-flight work without replacing the live
   /// account jar. Already-dispatched writes keep the existing unknown journal.
@@ -115,7 +119,9 @@ class QishuiApi {
   }
 
   void configure(QishuiSession? session) {
-    QishuiPlaybackFailures.shared.beginOwner(session?.credentialId);
+    if (_trackPlaybackOwner) {
+      QishuiPlaybackFailures.shared.beginOwner(session?.credentialId);
+    }
     ++_epoch;
     if (!_identityAbort.isCompleted) _identityAbort.complete();
     _identityAbort = Completer<void>();

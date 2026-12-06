@@ -18,7 +18,7 @@ Future<void> openBetaLogin(
     );
   } else {
     await Navigator.of(context).push(
-      betaEntryRoute<void>(
+      betaLoginRoute<void>(
         Builder(
           builder: (entry) =>
               BetaWelcomePage(onExperience: () => Navigator.of(entry).pop()),

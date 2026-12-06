@@ -246,6 +246,7 @@ class _NoticeInboxState extends State<MusicNotificationInboxPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      leading: const Center(child: BetaGlassBackButton()),
       title: Text(
         widget.category == null
             ? '消息提醒'

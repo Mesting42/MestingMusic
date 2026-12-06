@@ -1,3 +1,4 @@
+import '../../themes/beta_appearance.dart';
 import '../../library/presentation/song_favorite_count_badge.dart';
 import '../qishui/qishui_song_actions.dart';
 import 'dart:async';
@@ -5,7 +6,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/playback_providers.dart';
-import '../../../core/platform/share_bridge.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../player/sharing/song_share_sheet.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
@@ -27,6 +29,7 @@ import '../netease/fallback/netease_source_picker.dart';
 import '../netease/netease_creator_link.dart';
 import 'platform_catalog_detail_page.dart';
 import 'platform_comments_page.dart';
+import '../../audiobooks/audiobook_models.dart';
 import 'platform_feedback.dart';
 import '../../themes/music_typography.dart';
 
@@ -49,28 +52,70 @@ class SongActionsButton extends ConsumerWidget {
     this.favorites = false,
     this.enabled = true,
     this.playable = true,
+    this.inQueue = false,
     this.extras = const [],
+    this.onPressed,
     super.key,
   });
   final Track track;
-  final bool favorites, enabled, playable;
+  final bool favorites, enabled, playable, inQueue;
   final List<SongMenuExtraAction> extras;
+
+  /// Deferred rows resolve their catalogue track before opening the shared sheet.
+  final VoidCallback? onPressed;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => IconButton(
-    key: ValueKey('song-actions-${track.id}'),
-    tooltip: '歌曲操作',
-    onPressed: enabled
-        ? () => showSongActions(
-            context,
-            ref,
-            track,
-            favorites: favorites,
-            playable: playable,
-            extras: extras,
-          )
-        : null,
-    icon: const Icon(Icons.more_vert_rounded, size: 23),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final desktop = isWindowsDesktop;
+    final netease =
+        enabled &&
+        !desktop &&
+        (track.source == TrackSource.netease ||
+            ref.watch(
+                  platformAccountProvider.select((s) => s.value?.platform),
+                ) ==
+                MusicPlatform.netease);
+    return IconButton(
+      key: ValueKey('song-actions-${track.id}'),
+      tooltip: '歌曲操作',
+      onPressed: enabled
+          ? onPressed ??
+                () => showSongActions(
+                  context,
+                  ref,
+                  track,
+                  favorites: favorites,
+                  playable: playable,
+                  inQueue: inQueue,
+                  extras: extras,
+                )
+          : null,
+      style: desktop
+          ? IconButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size.square(32),
+              fixedSize: const Size.square(32),
+              maximumSize: const Size.square(32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              backgroundColor: Colors.transparent,
+              overlayColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(7),
+              ),
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? BorderSide(color: Theme.of(context).colorScheme.outline)
+                    : BorderSide.none,
+              ),
+            )
+          : null,
+      icon: Icon(
+        desktop ? CupertinoIcons.ellipsis : Icons.more_vert_rounded,
+        size: desktop ? 17 : 23,
+        color: netease ? BetaAppearance.neteaseMenuDots : null,
+      ),
+    );
+  }
 }
 
 /// Return an intent from the sheet and perform it through the original audio,
@@ -81,6 +126,7 @@ Future<void> showSongActions(
   Track track, {
   bool favorites = false,
   bool playable = true,
+  bool inQueue = false,
   List<SongMenuExtraAction> extras = const [],
   Future<Track> Function()? prepareForQueue,
 }) async {
@@ -130,6 +176,9 @@ Future<void> showSongActions(
   final choice = await showLiquidGlassBottomSheet<Object>(
     context: context,
     useRootNavigator: true,
+    // SongActionsPanel supplies its own close button in every layout.
+    desktopCloseButton: false,
+    desktopQueueMotion: inQueue,
     useSafeArea: true,
     isScrollControlled: true,
     showDragHandle: true,
@@ -241,19 +290,7 @@ Future<void> showSongActions(
           await openPlatformSongComments(context, ref, track);
         }
       case 'share':
-        // Share only public catalogue information. Device-private audio paths,
-        // headers and account state must never leave through Android sharing.
-        final url = Uri.tryParse(track.externalUrl);
-        final public = url != null && {'http', 'https'}.contains(url.scheme)
-            ? track.externalUrl
-            : '';
-        await ShareBridge.shareText(
-          [
-            '${track.title} — ${track.artist}',
-            if (public.isNotEmpty) public,
-          ].join('\n'),
-          title: track.title,
-        );
+        await showSongShareSheet(context, track);
       case 'source':
         await showNeteaseTrackSources(context, ref, track);
     }
@@ -454,7 +491,11 @@ class _SongActionsPanelState extends ConsumerState<SongActionsPanel> {
                           'download',
                         ),
                       if (widget.platformAvailable)
-                        _action('评论', Icons.chat_bubble_outline, 'comments'),
+                        _action(
+                          bookIdentity(track) != null ? '听书评论' : '评论',
+                          Icons.chat_bubble_outline,
+                          'comments',
+                        ),
                       _action('分享', CupertinoIcons.share, 'share'),
                     ]),
                     const SizedBox(height: 12),

@@ -9,12 +9,16 @@ class BetaPageSearchController extends ChangeNotifier {
     required this.onSubmitted,
     required this.onCleared,
     this.onChanged,
+    this.onClosed,
   });
 
   final String hintText;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onCleared;
   final ValueChanged<String>? onChanged;
+
+  /// Dedicated search routes already have a real Back destination.
+  final VoidCallback? onClosed;
   final text = TextEditingController();
   final focus = FocusNode();
   bool _active = false, _hasResults = false;

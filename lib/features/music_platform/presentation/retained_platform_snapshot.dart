@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../music_platform_providers.dart';
 import '../domain/platform_session.dart';
+import '../guest_platform.dart';
 import 'platform_display_snapshots.dart';
 import '../../../shared/widgets/beta_entrance_readiness.dart';
 import '../../../shared/widgets/beta_root_tab_viewport.dart';
 import '../../../shared/widgets/browse_presentation_activity.dart';
+import '../../../shared/widgets/music_skeleton_reveal.dart';
 
 /// A discovery section keeps its last usable, same-account data during a
 /// refresh. This is a presentation fallback when disposable disk caching is
@@ -25,6 +27,8 @@ class RetainedPlatformSnapshot<T> extends ConsumerStatefulWidget {
     required this.data,
     this.artwork,
     this.cacheKey,
+    this.canReplace,
+    this.sweepOnLoad = false,
     super.key,
   });
 
@@ -33,6 +37,11 @@ class RetainedPlatformSnapshot<T> extends ConsumerStatefulWidget {
   final Widget Function(Object error, StackTrace stack) error;
   final Widget Function(T value) data;
   final Iterable<String> Function(T value)? artwork;
+  final bool sweepOnLoad;
+
+  /// A successful but empty refresh can leave an earlier populated shelf in
+  /// place where the feature treats an empty response as a missing update.
+  final bool Function(T value)? canReplace;
 
   /// Only stable, explicitly named page sections opt into cross-platform
   /// retention. Unnamed detail/search instances cannot overwrite one another.
@@ -50,6 +59,7 @@ class _RetainedPlatformSnapshotState<T>
   AsyncData<T>? _shown;
   T? _candidate;
   int _generation = 0;
+  Object _revealIdentity = Object();
   BrowsePresentationActivity? _activity;
 
   @override
@@ -74,7 +84,11 @@ class _RetainedPlatformSnapshotState<T>
 
   void _remember(T value) {
     final key = widget.cacheKey;
-    if (key == null || value == null) return;
+    if (key == null ||
+        value == null ||
+        widget.canReplace?.call(value) == false) {
+      return;
+    }
     ref
         .read(platformDisplaySnapshotsProvider)
         .remember(
@@ -91,7 +105,10 @@ class _RetainedPlatformSnapshotState<T>
     // Including isLoading discarded usable content during account revalidation
     // even though neither owner nor credential changed. Missing/new identities
     // still invalidate immediately, including logout and cross-platform users.
-    return (session?.ownerId, session?.token);
+    return platformDisplayOwner(
+      session,
+      guest: ref.read(activeGuestPlatformProvider),
+    );
   }
 
   Future<void> _prepare(
@@ -127,10 +144,12 @@ class _RetainedPlatformSnapshotState<T>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(activeGuestPlatformProvider);
     final owner = _identity(ref.watch(platformAccountProvider));
     if (_owner != owner || _slot != widget.cacheKey) {
       _owner = owner;
       _slot = widget.cacheKey;
+      _revealIdentity = Object();
       final key = widget.cacheKey;
       final snapshots = ref.read(platformDisplaySnapshotsProvider);
       final restored = key == null ? null : snapshots.read<T>(owner, key);
@@ -153,7 +172,9 @@ class _RetainedPlatformSnapshotState<T>
         _candidate = null;
         _generation++;
       }
-    } else if (value.hasValue) {
+    } else if (value.hasValue &&
+        (_shown == null ||
+            widget.canReplace?.call(value.requireValue) != false)) {
       final incoming = value.requireValue;
       if (_shown == null || widget.artwork == null) {
         if (canPrepare) {
@@ -167,11 +188,21 @@ class _RetainedPlatformSnapshotState<T>
         unawaited(_prepare(_shown!.value, incoming, owner, ++_generation));
       }
     }
-    if (_shown != null) return widget.data(_shown!.value);
     // Strip Riverpod's previous value on an identity reload. A former account
     // must never reappear through AsyncLoading/AsyncError.copyWithPrevious.
-    if (value.isLoading) return widget.loading();
-    if (value.hasError) return widget.error(value.error!, value.stackTrace!);
-    return widget.loading();
+    final shown = _shown;
+    final failed = shown == null && !value.isLoading && value.hasError;
+    final child = shown != null
+        ? widget.data(shown.value)
+        : failed
+        ? widget.error(value.error!, value.stackTrace!)
+        : widget.loading();
+    if (!widget.sweepOnLoad) return child;
+    return MusicSkeletonReveal(
+      key: ObjectKey(_revealIdentity),
+      loading: shown == null && !failed,
+      reveal: shown != null,
+      child: child,
+    );
   }
 }

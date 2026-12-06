@@ -258,7 +258,6 @@ void main() {
         tester,
         const FirstLaunchDisclaimerCoordinator(child: BetaWelcomePage()),
       );
-      await decodeCharacters(tester);
       expect(prefs.getBool(userAgreementAcceptedPreferenceKey), isNull);
       expect(prefs.getBool(privacyPolicyAcceptedPreferenceKey), isNull);
       expect(find.byKey(liquidGlassDisclaimerSurfaceKey), findsNothing);
@@ -498,12 +497,14 @@ void main() {
     () {
       if (!DistributionChannel.isBeta) return;
       final policy = legalDocumentFor(LegalDocumentType.privacyPolicy);
-      expect(policy.effectiveDate, contains('2026 年 11 月 7 日'));
+      expect(policy.effectiveDate, contains('2026 年 11 月 19 日'));
       expect(
         policy.sections.map((s) => s.body).join(),
         contains('可在设置中关闭后续上报'),
       );
-      expect(policy.sections.map((s) => s.body).join(), contains('不会自动注销平台账号'));
+      final dataPolicy = policy.sections.map((s) => s.body).join();
+      expect(dataPolicy, contains('忘记此账号'));
+      expect(dataPolicy, contains('平台账号及云端歌单、评论、会员资料由平台管理'));
       expect(
         policy.sections.map((s) => s.body).join(),
         isNot(contains('@example')),
@@ -580,11 +581,9 @@ void main() {
           dark: dark,
           reduced: false,
         );
-        await decodeCharacters(tester);
         await capture(tester, 'welcome-${dark ? 'dark' : 'light'}');
-        await tester.tap(find.byType(MestingMusicCompanions));
         await tester.pump(const Duration(milliseconds: 350));
-        await capture(tester, 'welcome-${dark ? 'dark' : 'light'}-greeting');
+        await capture(tester, 'welcome-${dark ? 'dark' : 'light'}-highlight');
         await tester.pumpWidget(const SizedBox());
         await mount(
           tester,

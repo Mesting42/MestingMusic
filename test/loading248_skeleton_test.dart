@@ -2,9 +2,73 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/shared/widgets/artwork_loading_motion.dart';
 import 'package:mesting_music/shared/widgets/beta_entrance_readiness.dart';
+import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
+import 'package:mesting_music/shared/widgets/desktop_back_shortcuts.dart';
 import 'package:mesting_music/shared/widgets/music_skeleton.dart';
+import 'package:mesting_music/shared/widgets/playlist_loading.dart';
 
 void main() {
+  testWidgets(
+    'Windows cold collection uses exactly one back control',
+    (tester) async {
+      final shellHasBack = ValueNotifier(true);
+      addTearDown(shellHasBack.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => Scaffold(
+                      body: ValueListenableBuilder(
+                        valueListenable: shellHasBack,
+                        builder: (context, visible, _) => Column(
+                          children: [
+                            if (visible)
+                              BetaGlassBackButton(
+                                key: const ValueKey('shell-back'),
+                                onPressed: () => Navigator.of(context).pop(),
+                              ),
+                            Expanded(
+                              child: DesktopShellBack(
+                                visible: visible,
+                                child: const PlaylistLoading(
+                                  loading: true,
+                                  cover: true,
+                                  child: SizedBox(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('打开歌单'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开歌单'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 325));
+      expect(find.byType(BetaGlassBackButton), findsOneWidget);
+      expect(find.byKey(const ValueKey('shell-back')), findsOneWidget);
+      shellHasBack.value = false;
+      await tester.pump();
+      expect(find.byType(BetaGlassBackButton), findsOneWidget);
+      await tester.tap(find.byType(BetaGlassBackButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 325));
+      expect(find.text('打开歌单').hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
   testWidgets('skeletons share one clock and pause when hidden or scrolling', (
     tester,
   ) async {

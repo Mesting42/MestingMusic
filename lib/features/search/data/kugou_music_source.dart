@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 
 import '../../../shared/models/track.dart';
+import '../../music_platform/data/platform_track_duration.dart';
 import '../domain/music_source.dart';
 import 'abortable_json_client.dart';
 import 'online_music_config.dart';
@@ -237,6 +238,52 @@ class KugouMusicSource implements MusicSource {
       audioUrl: _preferHttps(audioUrl),
       lyricsLocator: lyricsLocator,
       isPreview: preview,
+    );
+  }
+
+  /// Kugou's own public play-info endpoint can grant playback for a guest.
+  /// Ask for the exact selected file hash and require a successful receipt.
+  Future<Track?> resolvePublicTrack(
+    Track track, {
+    Future<void>? abortTrigger,
+  }) async {
+    if (track.source != TrackSource.kugou ||
+        !RegExp(r'^kugou_[a-fA-F0-9]{32}$').hasMatch(track.id)) {
+      return null;
+    }
+    final hash = track.id.substring('kugou_'.length).toLowerCase();
+    final payload = _asMap(
+      await _jsonClient.get(
+        Uri.parse(
+          _legacySongInfoBaseUrl,
+        ).replace(queryParameters: {'cmd': 'playInfo', 'hash': hash}),
+        abortTrigger: abortTrigger,
+      ),
+    );
+    if (payload == null || '${payload['status']}' != '1') return null;
+    final reportedHash = '${payload['hash'] ?? ''}'.toLowerCase();
+    if (reportedHash.isNotEmpty && reportedHash != hash) return null;
+    final audio = _extractAudio(payload);
+    final uri = Uri.tryParse(audio.url);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final actual = PlatformTrackDuration.fromFields(payload);
+    final preview =
+        audio.isPreview ||
+        (actual != null &&
+            actual + const Duration(seconds: 5) < track.duration);
+    return track.copyWith(
+      audioAsset: uri.toString(),
+      audioAlternatives: const [],
+      audioHeaders: const {},
+      audioOrigin: AudioOrigin('酷狗公开音源', track.id, mediaHash: hash),
+      duration: preview ? null : actual,
+      isPreview: preview,
+      availabilityMessage: preview ? '酷狗试听片段' : '',
     );
   }
 

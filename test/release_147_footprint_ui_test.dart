@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
+import 'package:mesting_music/shared/widgets/desktop_back_shortcuts.dart';
 import 'support/ui_fix_capture.dart';
 import 'support/release_147_qa.dart';
 import 'package:flutter/services.dart';
@@ -70,6 +72,7 @@ void main() {
     WidgetTester tester, {
     bool dark = false,
     bool compact = false,
+    bool desktopShell = false,
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -86,7 +89,9 @@ void main() {
     addTearDown(container.dispose);
     await container.read(platformAccountProvider.future);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = compact
+    tester.view.physicalSize = desktopShell
+        ? const Size(1800, 960)
+        : compact
         ? const Size(320, 720)
         : const Size(390, 844);
     addTearDown(tester.view.reset);
@@ -107,7 +112,10 @@ void main() {
                 child: child!,
               ),
             ),
-            home: const NeteaseListeningFootprintPage(),
+            home: DesktopShellBack(
+              visible: desktopShell,
+              child: const NeteaseListeningFootprintPage(),
+            ),
           ),
         ),
       ),
@@ -138,6 +146,19 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'desktop report centers its content and shares the shell back action',
+    (tester) async {
+      await mount(tester, desktopShell: true);
+      final header = byKey('footprint-shared-header');
+      expect(tester.getSize(header).width, 1080);
+      expect(tester.getCenter(header).dx, 900);
+      expect(find.byType(BetaGlassBackButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.windows}),
+  );
 
   for (final dark in [false, true]) {
     testWidgets('compact height and only-at-top reveal dark=$dark', (

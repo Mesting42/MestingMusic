@@ -22,6 +22,7 @@ import 'netease_features_page.dart';
 import 'netease_features_repository.dart';
 import 'netease_user_page.dart';
 import 'netease_user_providers.dart';
+import 'netease_profile_cache.dart';
 import 'netease_user_repository.dart';
 import '../../themes/music_typography.dart';
 
@@ -164,6 +165,12 @@ class _NeteasePersonalConnectionsPageState
           onPressed: _tabs[_index].busy
               ? null
               : () {
+                  ref
+                      .read(neteaseProfileCacheProvider)
+                      ?.markStale(
+                        widget.ownerId,
+                        NeteaseProfileField.relations,
+                      );
                   ref.invalidate(neteasePersonalStatsProvider);
                   unawaited(_tabs[_index].refresh());
                 },

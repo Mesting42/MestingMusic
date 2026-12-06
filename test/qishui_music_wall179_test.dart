@@ -16,10 +16,11 @@ void main() {
   setUp(QishuiDiagnostics.shared.clear);
   tearDown(QishuiDiagnostics.shared.clear);
 
-  for (final missing in [false, true]) {
+  for (final result in ['musicWall', 'listenStats', 'missing']) {
     test(
-      'official capability bytes are signed; missing duration=$missing',
+      'official duration signs each supported read and handles $result',
       () async {
+        final missing = result != 'musicWall';
         final envelopes = <Map<String, dynamic>>[];
         var officialCalls = 0;
         final client = MockClient((request) async {
@@ -33,15 +34,35 @@ void main() {
           officialCalls++;
           expect(request.method, 'POST');
           expect(request.url.host, 'api.qishui.com');
-          expect(request.url.path, '/luna/me/music_wall');
-          expect(request.body, envelopes.single['body']);
+          expect(request.body, envelopes.last['body']);
           final body = jsonDecode(request.body) as Map;
+          if (officialCalls == 2) {
+            expect(missing, isTrue);
+            expect(request.url.path, '/luna/me/listen_stats');
+            expect(body.keys.toSet(), {'ab_param'});
+            expect(jsonDecode(body['ab_param'] as String), {
+              'enable_fav_artists': true,
+              'enable_fav_playables': false,
+            });
+            return reply({
+              'status_code': 0,
+              'data': {
+                'friend_rankings': {
+                  'my_listen_duration': result == 'missing'
+                      ? null
+                      : {'total_duration': 123456, 'week_duration': 789},
+                },
+              },
+            });
+          }
+          expect(request.url.path, '/luna/me/music_wall');
           expect(body.keys.toSet(), {'feed_music_wall_extra', 'ab_param'});
           expect(body['feed_music_wall_extra'], isEmpty);
           expect(body['ab_param'], isA<String>());
           // Expected values were recovered independently from official call
           // sites, rather than derived from the product constant under test.
           expect(jsonDecode(body['ab_param'] as String), {
+            'listen_stats_page_style': 0,
             'enable_new_music_wall': 1,
             'enable_fav_artists': false,
             'enable_fav_playables': false,
@@ -67,7 +88,7 @@ void main() {
           api: api,
           current: () => true,
         );
-        if (missing) {
+        if (result == 'missing') {
           await expectLater(
             repository.fetch(),
             throwsA(isA<QishuiException>()),
@@ -81,8 +102,8 @@ void main() {
           expect(snapshot.totalSeconds, 123456);
           expect(snapshot.weekSeconds, 789);
         }
-        expect(officialCalls, 1);
-        expect(envelopes, hasLength(1));
+        expect(officialCalls, missing ? 2 : 1);
+        expect(envelopes, hasLength(officialCalls));
         final encoded = jsonEncode(envelopes);
         expect(encoded, isNot(contains('music-secret167')));
         expect(encoded, isNot(contains(token168)));

@@ -1,3 +1,4 @@
+import '../../core/platform/windows_desktop.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../core/platform/distribution_channel.dart';
@@ -14,7 +15,19 @@ class MusicActivityIndicator extends StatelessWidget {
     this.independent = false,
     this.strokeWidth = 2,
     super.key,
-  });
+  }) : _windowsOnly = false;
+
+  /// Windows routes can opt in without changing an existing Android surface.
+  const MusicActivityIndicator.windows({
+    this.color,
+    this.radius = 10,
+    this.label = '正在加载',
+    this.strokeWidth = 4,
+    super.key,
+  }) : independent = true,
+       _windowsOnly = true;
+
+  final bool _windowsOnly;
   final Color? color;
   final double radius, strokeWidth;
   final String label;
@@ -24,10 +37,13 @@ class MusicActivityIndicator extends StatelessWidget {
     if (!independent && MusicLoadingScope.coveredOf(context)) {
       return SizedBox.square(dimension: radius * 2);
     }
+    final useTicks = _windowsOnly
+        ? isWindowsDesktop
+        : DistributionChannel.isBeta;
     final indicator = Semantics(
       label: label,
       liveRegion: true,
-      child: DistributionChannel.isBeta
+      child: useTicks
           ? CupertinoActivityIndicator(
               color: color,
               radius: radius,
@@ -35,7 +51,7 @@ class MusicActivityIndicator extends StatelessWidget {
             )
           : CircularProgressIndicator(color: color, strokeWidth: strokeWidth),
     );
-    return DistributionChannel.isBeta && !independent
+    return useTicks && !independent
         ? ArtworkPendingContent(child: indicator)
         : indicator;
   }

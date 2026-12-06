@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../app/windows/desktop_window_chrome.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 
 /// Artwork gestures are vertical. Keep ordinary list/comment entry on its
@@ -20,10 +22,15 @@ Route<T> songCommentsRoute<T>(
     reverseTransitionDuration: reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 280),
-    pageBuilder: (context, _, _) => ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: builder(context),
-    ),
+    pageBuilder: (context, _, _) {
+      final comments = Builder(builder: builder);
+      return ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: isWindowsDesktop
+            ? DesktopTitleBarInset(child: comments)
+            : comments,
+      );
+    },
     transitionsBuilder: (context, animation, secondary, child) =>
         MediaQuery.disableAnimationsOf(context)
         ? child

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/windows_desktop.dart';
 
 import '../../../shared/utils/duration_format.dart';
 import '../../../shared/widgets/artwork_image.dart';
@@ -118,7 +119,11 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         title: const Text('移除这首音乐？', style: MusicTypography.titleEmphasis),
-        content: const Text('手机中的原文件会保留，之后可以重新扫描或导入。'),
+        content: Text(
+          isWindowsDesktop
+              ? '电脑中的原文件会保留，之后可以重新扫描或导入。'
+              : '手机中的原文件会保留，之后可以重新扫描或导入。',
+        ),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -167,53 +172,123 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
     final available = view.available;
     final busy = state.busy || _preparingPlayback;
 
+    final desktop = isWindowsDesktop;
+    final desktopEmpty =
+        desktop && !state.loading && state.library.entries.isEmpty;
+    final refresh = busy
+        ? const Padding(
+            padding: EdgeInsets.all(14),
+            child: BetaActivityIndicator(label: '正在处理本地音乐'),
+          )
+        : Tooltip(
+            message: '刷新本地音乐',
+            child: BetaGlassButton(
+              label: '刷新本地音乐',
+              width: 48,
+              height: 48,
+              onPressed: controller.refresh,
+              child: const Icon(CupertinoIcons.arrow_clockwise, size: 21),
+            ),
+          );
+    final tabs = MusicGlassSegments<String>(
+      groupValue: _view,
+      onValueChanged: (value) {
+        if (value != null) _selectView(value == 'songs' ? 0 : 1);
+      },
+      children: const {
+        'songs': Padding(
+          padding: EdgeInsets.symmetric(vertical: 4, horizontal: 14),
+          child: Text('全部歌曲'),
+        ),
+        'folders': Padding(
+          padding: EdgeInsets.symmetric(vertical: 4, horizontal: 14),
+          child: Text('文件夹'),
+        ),
+      },
+    );
+
+    Widget imports({bool centered = false}) {
+      final buttons = [
+        _ImportButton(
+          label: desktop ? '扫描音乐文件夹' : '扫描手机',
+          icon: CupertinoIcons.search_circle,
+          onPressed: busy ? null : controller.scan,
+          primary: state.library.entries.isEmpty,
+        ),
+        _ImportButton(
+          label: '导入文件',
+          icon: CupertinoIcons.doc,
+          onPressed: busy ? null : controller.importFiles,
+        ),
+        _ImportButton(
+          label: '导入文件夹',
+          icon: CupertinoIcons.folder,
+          onPressed: busy ? null : controller.importDirectory,
+        ),
+      ];
+      if (desktop) {
+        return Wrap(
+          key: const ValueKey('local-import-actions'),
+          alignment: centered ? WrapAlignment.center : WrapAlignment.start,
+          spacing: 8,
+          runSpacing: 8,
+          children: buttons,
+        );
+      }
+      return SingleChildScrollView(
+        key: const ValueKey('local-import-actions'),
+        scrollDirection: Axis.horizontal,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(spacing: 8, children: buttons),
+        ),
+      );
+    }
+
     return BetaPageSearchLayout(
       controller: _bottomSearch,
       child: PlatformPageFrame(
         title: '本地音乐',
         subtitle: '${state.library.entries.length} 首音乐 · 离线随时听',
         pageKey: const ValueKey('local-music-page'),
-        actions: [
-          if (busy)
-            const Padding(
-              padding: EdgeInsets.all(14),
-              child: BetaActivityIndicator(label: '正在处理本地音乐'),
-            )
-          else
-            Tooltip(
-              message: '刷新本地音乐',
-              child: BetaGlassButton(
-                label: '刷新本地音乐',
-                width: 48,
-                height: 48,
-                onPressed: controller.refresh,
-                child: const Icon(CupertinoIcons.arrow_clockwise, size: 21),
-              ),
-            ),
-        ],
+        headerInScroll: desktop,
+        actions: desktop ? const [] : [refresh],
         child: Column(
+          crossAxisAlignment: desktop
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           children: [
+            if (desktop)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 10, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '本地音乐',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${state.library.entries.length} 首音乐',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-              child: MusicGlassSegments<String>(
-                groupValue: _view,
-                onValueChanged: (value) {
-                  if (value != null) {
-                    _selectView(value == 'songs' ? 0 : 1);
-                  }
-                },
-                children: const {
-                  'songs': Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4, horizontal: 14),
-                    child: Text('全部歌曲'),
-                  ),
-                  'folders': Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4, horizontal: 14),
-                    child: Text('文件夹'),
-                  ),
-                },
-              ),
+              child: desktop
+                  ? Row(
+                      children: [
+                        Flexible(child: tabs),
+                        const Spacer(),
+                        refresh,
+                      ],
+                    )
+                  : tabs,
             ),
+            if (desktop) const Divider(height: 1),
             Expanded(
               child: BetaSwipePages(
                 index: _view == 'songs' ? 0 : 1,
@@ -232,46 +307,7 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                // Keep related imports beside each other. Normal phone
-                                // widths fit all three; narrow/large-text layouts can scroll
-                                // this row without wrapping folder import onto a new line.
-                                SingleChildScrollView(
-                                  key: const ValueKey('local-import-actions'),
-                                  scrollDirection: Axis.horizontal,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        _ImportButton(
-                                          label: '扫描手机',
-                                          icon: CupertinoIcons.search_circle,
-                                          onPressed: busy
-                                              ? null
-                                              : controller.scan,
-                                          blue: state.library.entries.isEmpty,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _ImportButton(
-                                          label: '导入文件',
-                                          icon: CupertinoIcons.doc,
-                                          onPressed: busy
-                                              ? null
-                                              : controller.importFiles,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _ImportButton(
-                                          label: '导入文件夹',
-                                          icon: CupertinoIcons.folder,
-                                          onPressed: busy
-                                              ? null
-                                              : controller.importDirectory,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                                if (!desktopEmpty) imports(),
                                 if (state.error.isNotEmpty) ...[
                                   const SizedBox(height: 18),
                                   Semantics(
@@ -324,22 +360,16 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 24),
-                                const SizedBox(height: 22),
+                                if (!desktopEmpty)
+                                  SizedBox(height: desktop ? 14 : 46),
                                 if (_folderId != null)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 12),
                                     child: Row(
                                       children: [
-                                        CupertinoButton(
-                                          padding: EdgeInsets.zero,
-                                          minimumSize: const Size(44, 44),
+                                        BetaGlassBackButton(
                                           onPressed: () =>
                                               setState(() => _folderId = null),
-                                          child: const Icon(
-                                            CupertinoIcons.chevron_back,
-                                            size: 21,
-                                          ),
                                         ),
                                         Expanded(
                                           child: Text(
@@ -393,12 +423,26 @@ class _LocalMusicPageState extends ConsumerState<LocalMusicPage> {
                               child: Center(child: BetaActivityIndicator()),
                             ),
                           )
+                        else if (desktopEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: _EmptyLibrary(
+                                icon: CupertinoIcons.music_albums,
+                                title: '还没有本地音乐',
+                                message: '扫描或导入音乐。原文件仍保留在电脑上。',
+                                action: imports(centered: true),
+                              ),
+                            ),
+                          )
                         else if (state.library.entries.isEmpty)
-                          const SliverToBoxAdapter(
+                          SliverToBoxAdapter(
                             child: _EmptyLibrary(
                               icon: CupertinoIcons.music_albums,
                               title: '把喜欢的音乐留在身边',
-                              message: '扫描手机中的音频，或选择文件与文件夹导入。音乐会保留在这台设备上。',
+                              message: isWindowsDesktop
+                                  ? '扫描电脑的音乐文件夹，或选择要导入的文件。原文件会保留在电脑上。'
+                                  : '扫描手机中的音频，或选择文件与文件夹导入。音乐会保留在这台设备上。',
                             ),
                           )
                         else if (showingFolders && visibleFolders.isEmpty)
@@ -545,25 +589,49 @@ class _ImportButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
-    this.blue = false,
+    this.primary = false,
   });
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
-  final bool blue;
+  final bool primary;
   @override
-  Widget build(BuildContext context) => BetaGlassButton(
-    label: label,
-    height: 46,
-    horizontalPadding: 11,
-    fontSize: 13.5,
-    blue: blue,
-    onPressed: onPressed,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [Icon(icon, size: 18), const SizedBox(width: 6), Text(label)],
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (isWindowsDesktop) {
+      final labelWidget = Text(label);
+      final iconWidget = Icon(icon, size: 18);
+      return primary
+          ? FilledButton.icon(
+              onPressed: onPressed,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffd71313),
+                foregroundColor: Colors.white,
+              ),
+              icon: iconWidget,
+              label: labelWidget,
+            )
+          : OutlinedButton.icon(
+              onPressed: onPressed,
+              icon: iconWidget,
+              label: labelWidget,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onSurface,
+              ),
+            );
+    }
+    return BetaGlassButton(
+      label: label,
+      height: 46,
+      horizontalPadding: 11,
+      fontSize: 13.5,
+      blue: primary,
+      onPressed: onPressed,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [Icon(icon, size: 18), const SizedBox(width: 6), Text(label)],
+      ),
+    );
+  }
 }
 
 class _LocalArtwork extends ConsumerWidget {
@@ -600,15 +668,24 @@ class _EmptyLibrary extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.action,
   });
   final IconData icon;
   final String title, message;
+  final Widget? action;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(34, 42, 34, 24),
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 46, color: Theme.of(context).colorScheme.primary),
+        Icon(
+          icon,
+          size: 46,
+          color: action == null
+              ? Theme.of(context).colorScheme.primary
+              : const Color(0xffd71313),
+        ),
         const SizedBox(height: 20),
         Text(
           title,
@@ -628,6 +705,10 @@ class _EmptyLibrary extends StatelessWidget {
             color: context.musicThemeTokens.textSecondary,
           ),
         ),
+        if (action case final buttons?) ...[
+          const SizedBox(height: 20),
+          buttons,
+        ],
       ],
     ),
   );

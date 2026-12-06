@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/playback_providers.dart';
 import '../../core/persistence/app_preferences.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'domain/platform_audio_quality.dart';
+import 'netease/together/netease_together_rights.dart';
 import 'data/platform_quality_catalog.dart';
 import 'music_platform_providers.dart';
 import 'data/music_platform_api.dart';
@@ -59,7 +61,21 @@ final platformSongQualitiesProvider = FutureProvider.autoDispose
         final music = session?.platform == MusicPlatform.netease
             ? ref.watch(neteaseMusicRepositoryProvider)
             : await ref.watch(supplementaryNeteaseMusicProvider.future);
-        return music.qualities(id);
+        if (!isWindowsDesktop) return music.qualities(id);
+        final result = await music.playbackQualities(id);
+        // A same-song source replacement changes the Track instance. Retain
+        // resource metadata independently from the signed audio address.
+        if (ref.mounted && result.isNotEmpty) {
+          final retention = ref.read(_qualityRetentionsProvider);
+          final close = ref.keepAlive().close;
+          final expiry = Timer(const Duration(minutes: 2), close);
+          retention.retain(id, close);
+          ref.onDispose(() {
+            expiry.cancel();
+            retention.forget(id, close);
+          });
+        }
+        return result;
       }
       // Song provenance, rather than the page's selected platform, owns the
       // quality request. Fusion must never send the current platform's jar to
@@ -129,17 +145,75 @@ final platformPlaybackQualitiesProvider = FutureProvider.autoDispose
       final api = foreignKugou
           ? await ref.watch(supplementaryKugouApiProvider.future)
           : ref.watch(musicPlatformApiProvider);
-      final timer = Timer(const Duration(seconds: 35), () {
-        if (!abort.isCompleted) abort.complete();
-      });
+      Future<Track?> resolveTier(
+        PlatformAudioQuality tier,
+        Future<void> abortTrigger,
+        bool Function() valid,
+      ) async {
+        if (!valid() || origin == null) return null;
+        if (origin.adapter == AudioOrigin.qishui) {
+          return ref
+              .read(qishuiRepositoryProvider)
+              .resolve(track, quality: tier, abortTrigger: abortTrigger);
+        }
+        if (origin.isNetease) {
+          return music.resolve(
+            track,
+            tier,
+            requireQuality: true,
+            abortTrigger: abortTrigger,
+          );
+        }
+        if (origin.adapter == AudioOrigin.kugou) {
+          return PlatformPlaybackResolver(api).resolve(
+            track,
+            quality: tier,
+            requireRequestedQuality: true,
+            abortTrigger: abortTrigger,
+          );
+        }
+        return fallback?.resolve(
+          track.copyWith(playbackQuality: tier.code),
+          current: valid,
+          requiredQuality: tier.code,
+          onlySource: origin.adapter,
+          requiredRecordingId: origin.recordingId,
+          abortTrigger: abortTrigger,
+        );
+      }
+
+      // Desktop menus show catalogue metadata without waiting for media
+      // verification. The NetEase menu can warm two slow resource addresses.
+      final deferred =
+          isWindowsDesktop &&
+          (origin?.isNetease == true || origin?.adapter == AudioOrigin.kugou);
+      final timer = deferred
+          ? null
+          : Timer(const Duration(seconds: 35), () {
+              if (!abort.isCompleted) abort.complete();
+            });
       try {
         Iterable<PlatformAudioQuality> candidates = const [];
         if (origin?.isNetease == true ||
             origin?.adapter == AudioOrigin.kugou ||
             origin?.adapter == AudioOrigin.qishui) {
-          candidates = await ref.watch(
-            platformSongQualitiesProvider(track.id).future,
-          );
+          try {
+            final metadata = ref.watch(
+              platformSongQualitiesProvider(track.id).future,
+            );
+            candidates = deferred
+                ? await metadata.timeout(const Duration(seconds: 5))
+                : await metadata;
+          } on Object {
+            if (!deferred || origin?.isNetease != true) rethrow;
+            // Leave common tiers selectable even when resource metadata is
+            // late. The selected exact stream is still checked below.
+            candidates = const [
+              PlatformAudioQuality.standard,
+              PlatformAudioQuality.high,
+              PlatformAudioQuality.lossless,
+            ];
+          }
         } else if (origin != null &&
             origin.recordingId.isNotEmpty &&
             fallback != null) {
@@ -149,57 +223,62 @@ final platformPlaybackQualitiesProvider = FutureProvider.autoDispose
         }
         final values = await verifyPlaybackQualities(
           track: track,
-          candidates: candidates,
+          candidates: deferred ? const [] : candidates,
           current: current,
-          resolve: (tier) async {
-            if (abort.isCompleted || !current()) return null;
-            if (origin?.adapter == AudioOrigin.qishui) {
-              return ref
-                  .read(qishuiRepositoryProvider)
-                  .resolve(track, quality: tier, abortTrigger: abort.future);
-            }
-            if (origin!.isNetease) {
-              return music.resolve(
-                track,
-                tier,
-                requireQuality: true,
-                abortTrigger: abort.future,
-              );
-            }
-            if (origin.adapter == AudioOrigin.kugou) {
-              return PlatformPlaybackResolver(api).resolve(
-                track,
-                quality: tier,
-                requireRequestedQuality: true,
-                abortTrigger: abort.future,
-              );
-            }
-            return fallback?.resolve(
-              track.copyWith(playbackQuality: tier.code),
-              current: current,
-              requiredQuality: tier.code,
-              onlySource: origin.adapter,
-              requiredRecordingId: origin.recordingId,
-              abortTrigger: abort.future,
-            );
-          },
+          resolve: (tier) => resolveTier(
+            tier,
+            abort.future,
+            () => current() && !abort.isCompleted,
+          ),
         );
-        // The selection returns after the dialog route is removed. Keep its
-        // verified URLs briefly alive; account/source dependencies still revoke
-        // this lease immediately when their identity changes.
+        if (!current()) {
+          throw const MusicPlatformException('歌曲、音源或账号已变化，请重新打开音质选择');
+        }
+        // The selected row returns after the dialog closes. A Windows master
+        // may still be staging; an account identity change revokes the lease.
         final lease = ref.keepAlive();
-        final expiry = Timer(const Duration(seconds: 45), lease.close);
-        ref.onDispose(expiry.cancel);
-        return VerifiedPlaybackQualities(
+        Timer? expiry;
+        void armExpiry() {
+          expiry?.cancel();
+          expiry = Timer(Duration(seconds: deferred ? 120 : 45), lease.close);
+        }
+
+        armExpiry();
+        ref.onCancel(armExpiry);
+        ref.onResume(() => expiry?.cancel());
+        ref.onDispose(() => expiry?.cancel());
+        final catalog = VerifiedPlaybackQualities(
           track,
           values,
           current: current,
-          candidates: origin?.isNetease == true
+          verifyOnSelection: deferred,
+          reloadTier: (tier, valid) async {
+            // Preflight's cancellation signal is already complete. Give the
+            // one selected tier its own bounded, account-bound request.
+            final reloadAbort = Completer<void>();
+            try {
+              return await resolveTier(
+                tier,
+                reloadAbort.future,
+                valid,
+              ).timeout(const Duration(seconds: 8));
+            } finally {
+              reloadAbort.complete();
+            }
+          },
+          candidates: deferred || origin?.isNetease == true
               ? {...candidates, ...values.keys}
               : values.keys,
         );
+        if (deferred && origin?.isNetease == true) {
+          catalog.warmSelection(const [
+            PlatformAudioQuality.vivid,
+            PlatformAudioQuality.jyMaster,
+          ]);
+        }
+        return catalog;
       } finally {
-        timer.cancel();
+        timer?.cancel();
         if (!abort.isCompleted) abort.complete();
       }
     }, retry: (_, _) => null);
@@ -209,7 +288,9 @@ class PlatformQualityState {
     this.preferred, {
     this.switching = false,
     this.switchingTrackId,
+    this.roomLimited = false,
   });
+  final bool roomLimited;
   final PlatformAudioQuality preferred;
   final bool switching;
   final String? switchingTrackId;
@@ -228,7 +309,9 @@ class PlatformQualityController extends Notifier<PlatformQualityState> {
   PlatformQualityState build() {
     // Rebuild even when switching between two users of the same platform, so
     // an old in-flight quality change cannot leave the new account busy.
-    ref.watch(platformAccountProvider.select((a) => a.value?.ownerId));
+    ref.watch(
+      platformAccountProvider.select((a) => (a.value?.ownerId, a.value?.token)),
+    );
     final netease = ref.watch(usesNeteaseProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
     final saved = PlatformAudioQuality.fromCode(
@@ -255,43 +338,74 @@ class PlatformQualityController extends Notifier<PlatformQualityState> {
     if (state.switching) return false;
     final handler = ref.read(audioHandlerProvider);
     final currentTrack = handler.trackForId(handler.mediaItem.value?.id ?? '');
+    final limited =
+        currentTrack?.source == TrackSource.netease &&
+        ref.read(neteaseTogetherLimitedProvider);
+    if (limited && (!togetherFreeQuality(quality) || catalog != null)) {
+      throw const MusicPlatformException('一起听房间当前按非会员音质播放');
+    }
     if (catalog != null &&
         (!catalog.current() ||
             currentTrack == null ||
             currentTrack.id != catalog.track.id ||
             currentTrack.audioAsset != catalog.track.audioAsset ||
-            !catalog.values.containsKey(quality))) {
+            !catalog.canSelect(quality))) {
       return false;
     }
-    if (catalog != null && currentTrack?.playbackQuality == quality.code) {
+    final needsWindowsOutputCheck =
+        isWindowsDesktop && catalog?.origin?.isNetease == true;
+    if (catalog != null &&
+        currentTrack?.playbackQuality == quality.code &&
+        !needsWindowsOutputCheck) {
       return true;
     }
-    final owner = ref.read(platformAccountProvider).value?.ownerId;
+    final owner = ref.read(platformAccountProvider).value;
+    bool ownerCurrent() {
+      if (!ref.mounted) return false;
+      final active = ref.read(platformAccountProvider).value;
+      return active?.ownerId == owner?.ownerId &&
+          active?.token == owner?.token &&
+          (currentTrack?.source != TrackSource.netease ||
+              ref.read(neteaseTogetherLimitedProvider) == limited);
+    }
+
     final preference = _key;
     final previous = state.preferred;
     var saved = previous;
-    state = PlatformQualityState(
+    final operation = PlatformQualityState(
       quality,
       switching: true,
-      switchingTrackId: ref.read(currentTrackProvider).id,
+      switchingTrackId: currentTrack?.id ?? ref.read(currentTrackProvider).id,
+      roomLimited: limited,
     );
+    state = operation;
     try {
       final applied = catalog == null
           ? await handler.refreshCurrentSource()
-          : await handler.refreshVerifiedSource((original) async {
-              if (!catalog.current() ||
-                  original.id != catalog.track.id ||
-                  playbackAudioOrigin(original) != catalog.origin) {
-                throw const MusicPlatformException('歌曲、音源或账号已变化，请重新打开音质选择');
-              }
-              return catalog.values[quality]!;
-            });
+          : await handler.refreshVerifiedSource(
+              (original) async {
+                if (!catalog.current() ||
+                    original.id != catalog.track.id ||
+                    playbackAudioOrigin(original) != catalog.origin) {
+                  throw const MusicPlatformException('歌曲、音源或账号已变化，请重新打开音质选择');
+                }
+                final resolved = await catalog.forSelection(
+                  quality,
+                  ownerCurrent,
+                );
+                if (resolved == null) {
+                  throw const MusicPlatformException('当前账号与音源暂未提供此歌曲的该档音质');
+                }
+                return resolved;
+              },
+              stillCurrent: () => ownerCurrent() && catalog.current(),
+              retry: (active) => catalog.retry(quality, active),
+            );
       // A cancelled/stale request is not an applied choice. Read the audio owner
       // synchronously: the StreamProvider may still hold the previous item.
       if (!applied ||
-          !ref.mounted ||
-          (catalog != null && !catalog.current()) ||
-          ref.read(platformAccountProvider).value?.ownerId != owner) {
+          !ownerCurrent() ||
+          (catalog != null && !catalog.current())) {
         return false;
       }
       final activeHandler = ref.read(audioHandlerProvider);
@@ -301,14 +415,15 @@ class PlatformQualityController extends Notifier<PlatformQualityState> {
       if (actual?.playbackQuality != quality.code) {
         throw const MusicPlatformException('未能切换到所选音质，已保留原音源');
       }
-      await ref
-          .read(sharedPreferencesProvider)
-          .setString(preference, quality.code);
-      saved = quality;
+      if (!limited) {
+        await ref
+            .read(sharedPreferencesProvider)
+            .setString(preference, quality.code);
+        saved = quality;
+      }
       return true;
     } finally {
-      if (ref.mounted &&
-          ref.read(platformAccountProvider).value?.ownerId == owner) {
+      if (ref.mounted && identical(state, operation)) {
         state = PlatformQualityState(saved);
       }
     }

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'app_upgrade_p2p_diagnostics.dart';
+import 'app_upgrade_https_bootstrap_progress.dart';
 import 'app_upgrade_seed_candidates.dart';
 import 'app_upgrade_p2p_piece_receiver.dart';
 import 'app_upgrade_p2p_piece_store.dart';
@@ -21,6 +22,7 @@ import 'app_upgrade_cache_verifier.dart';
 import '../../p8p/window.dart';
 import '../../p8p/source_diversity.dart';
 import '../../p8p/receiver_first_ice.dart';
+import '../../p8p/lab_trace.dart';
 import '../../p8p/leases.dart';
 import '../../p8p/lifecycle_trace.dart';
 import '../../p8p/ordered_writer.dart';
@@ -48,6 +50,7 @@ class AppUpgradeV40P2PClient {
     this.uploadBudget,
     void Function(AppUpgradeP2PDiagnostic)? diagnostic,
     bool? isAndroid,
+    bool? platformSupported,
     this.timeouts = const AppUpgradeP2PTimeouts(),
     this.sharingDuration = const Duration(minutes: 3),
     this.preferredSeedBatchPieces = 4,
@@ -74,7 +77,8 @@ class AppUpgradeV40P2PClient {
        _networkEvents = networkEvents,
        _peerFactory = peerFactory ?? createPeerConnection,
        _diagnosticObserver = diagnostic ?? AppUpgradeP2PDiagnostics.record,
-       _isAndroid = isAndroid ?? Platform.isAndroid {
+       _platformSupported =
+           platformSupported ?? isAndroid ?? Platform.isAndroid {
     if (p8pPeerRaceLimit < 2 || p8pPeerRaceLimit > 4) {
       throw RangeError.range(p8pPeerRaceLimit, 2, 4, 'p8pPeerRaceLimit');
     }
@@ -101,7 +105,7 @@ class AppUpgradeV40P2PClient {
     }
   }
 
-  final bool _isAndroid;
+  final bool _platformSupported;
   final AppUpgradeP2PTimeouts timeouts;
   // Null keeps a verified cache available for the current foreground lifetime.
   // Compatibility callers retain the existing finite window by default.
@@ -178,11 +182,17 @@ class AppUpgradeV40P2PClient {
     P8PRangeReader? p8pRangePiece,
     P8PProgressRangeReader? p8pProgressRangePiece,
     int Function()? bootstrapReceivedBytes,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
     void Function()? bootstrapRejected,
     int bootstrapInitialBytes = 0,
     void Function()? onFileVerified,
   }) {
-    final key = '$downloadUrl|$expectedSlug|$expectedSha256|${partFile.path}';
+    final labOptions = p8pLabOptions(this);
+    final labKey = labOptions != null && labOptions.peerBodyOnly
+        ? '|lab_peer_body_only:${labOptions.requestMode.name}'
+        : '';
+    final key =
+        '$downloadUrl|$expectedSlug|$expectedSha256|${partFile.path}$labKey';
     final current = _flight;
     if (current != null) {
       if (_flightKey == key) return current;
@@ -209,9 +219,11 @@ class AppUpgradeV40P2PClient {
           p8pRangePiece: p8pRangePiece,
           p8pProgressRangePiece: p8pProgressRangePiece,
           bootstrapReceivedBytes: bootstrapReceivedBytes,
+          bootstrapProgress: bootstrapProgress,
           bootstrapRejected: bootstrapRejected,
           bootstrapInitialBytes: bootstrapInitialBytes,
           onFileVerified: onFileVerified,
+          labOptions: labOptions,
         ).whenComplete(() {
           if (identical(_flight, flight)) {
             _flight = null;
@@ -330,9 +342,11 @@ class AppUpgradeV40P2PClient {
     P8PRangeReader? p8pRangePiece,
     P8PProgressRangeReader? p8pProgressRangePiece,
     int Function()? bootstrapReceivedBytes,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
     void Function()? bootstrapRejected,
     int bootstrapInitialBytes = 0,
     void Function()? onFileVerified,
+    required P8PLabOptions? labOptions,
   }) async {
     if (_closed) throw const AppUpgradeP2PFailure('session_stopped');
     final generation = ++_generation;
@@ -346,16 +360,16 @@ class AppUpgradeV40P2PClient {
       downloadUrl,
       expectedSlug,
     );
-    if (!_isAndroid || origin == null) {
+    if (!_platformSupported || origin == null) {
       _diagnostic(
         AppUpgradeP2PDiagnostic(
           stage: 'routing',
-          code: !_isAndroid ? 'platform_unsupported' : 'source_not_p2p',
+          code: !_platformSupported ? 'platform_unsupported' : 'source_not_p2p',
         ),
       );
       return length;
     }
-    final session = _newSession(partFile);
+    final session = _newSession(partFile, labTrace: labOptions?.trace);
     _diagnosticSession = session;
     _downloadSession = session;
     if (cancelToken != null) {
@@ -374,7 +388,6 @@ class AppUpgradeV40P2PClient {
     }
     try {
       final result = await session.download(
-        origin: origin,
         slug: expectedSlug,
         version: expectedVersion,
         versionCode: expectedVersionCode,
@@ -387,9 +400,12 @@ class AppUpgradeV40P2PClient {
         p8pRangePiece: p8pRangePiece,
         p8pProgressRangePiece: p8pProgressRangePiece,
         bootstrapReceivedBytes: bootstrapReceivedBytes,
+        bootstrapProgress: bootstrapProgress,
         bootstrapRejected: bootstrapRejected,
         bootstrapInitialBytes: bootstrapInitialBytes,
         onFileVerified: onFileVerified,
+        labPeerBodyOnly: labOptions?.peerBodyOnly == true,
+        labRequestMode: labOptions?.requestMode ?? P8PLabRequestMode.eager,
       );
       if (generation == _generation) {
         _lastManifest = session.manifest;
@@ -413,7 +429,10 @@ class AppUpgradeV40P2PClient {
     }
   }
 
-  _P2PDownloadSession _newSession(File file) => _P2PDownloadSession(
+  _P2PDownloadSession _newSession(
+    File file, {
+    void Function(Map<String, Object?> sample)? labTrace,
+  }) => _P2PDownloadSession(
     dio: _dio,
     file: file,
     networkReader: _networkReader,
@@ -424,6 +443,7 @@ class AppUpgradeV40P2PClient {
     cacheVerifier: _cacheVerifier,
     candidateHistory: _candidateHistory,
     diagnostic: _diagnostic,
+    labTraceSink: labTrace,
     transferObservation: _transferObservation,
     timeouts: timeouts,
     preferredSeedBatchPieces: preferredSeedBatchPieces.clamp(1, 6),
@@ -447,7 +467,7 @@ class AppUpgradeV40P2PClient {
     final origin = _lastOrigin;
     final generation = _generation;
     if (_closed ||
-        !_isAndroid ||
+        !_platformSupported ||
         manifest == null ||
         origin == null ||
         sharingDuration == Duration.zero) {
@@ -505,7 +525,7 @@ class AppUpgradeV40P2PClient {
       expectedSlug,
     );
     if (_closed ||
-        !_isAndroid ||
+        !_platformSupported ||
         !_foreground ||
         !allowSharing ||
         !_resourcesAllowed ||
@@ -544,14 +564,7 @@ class AppUpgradeV40P2PClient {
           final session = _newSession(file);
           _sharingSession = session;
           try {
-            final json = await session._request(
-              'manifest',
-              '${AppUpgradeP2PManifest.serviceOrigin}/api/app/$expectedSlug/p2p/manifest',
-              auth: false,
-            );
-            final manifest = AppUpgradeP2PManifest.parse(
-              json,
-              origin: origin,
+            final (manifest, _) = await session._fetchManifest(
               slug: expectedSlug,
               version: expectedVersion,
               versionCode: expectedVersionCode,
@@ -814,6 +827,7 @@ class _P2PDownloadSession {
     required this.cacheVerifier,
     required this.candidateHistory,
     required this.diagnostic,
+    required this.labTraceSink,
     required this.transferObservation,
     required this.timeouts,
     required this.preferredSeedBatchPieces,
@@ -838,6 +852,7 @@ class _P2PDownloadSession {
   final AppUpgradeCacheVerifier cacheVerifier;
   final _P2PCandidateHistory candidateHistory;
   final void Function(AppUpgradeP2PDiagnostic) diagnostic;
+  final void Function(Map<String, Object?> sample)? labTraceSink;
   final AppUpgradeTransferObservation transferObservation;
   _P2PPeer? _statisticsLegacyPeer;
 
@@ -865,8 +880,11 @@ class _P2PDownloadSession {
   P8POrderedWriter? _multiWriter;
   P8PCoordinator? _multiCoordinator;
   bool _multiHandoff = false;
+  bool _labPeerBodyOnly = false;
+  P8PLabRequestMode _labRequestMode = P8PLabRequestMode.eager;
   bool get _hybrid =>
-      hybridStartup && (_bootstrapPiece != null || _hybridWinner != null);
+      hybridStartup &&
+      (_bootstrapPiece != null || _hybridWinner != null || _labPeerBodyOnly);
   Duration? _backgroundBudget;
   Duration get _connectBudget => _backgroundBudget ?? manifest!.connectTimeout;
   _P2PPeer? _hybridWinner;
@@ -876,6 +894,13 @@ class _P2PDownloadSession {
   Future<({_P2PPeer peer, String sdp})?>? _seedPreparation;
   static int _nextTask = 0;
   final int _task = ++_nextTask;
+  late final P8PLabTrace? _lab = labTraceSink == null
+      ? null
+      : P8PLabTrace(
+          labTraceSink!,
+          task: _task,
+          elapsedMs: () => _elapsed.elapsedMilliseconds,
+        );
   final Stopwatch _elapsed = Stopwatch()..start();
   Stopwatch? _connectWatch;
   Timer? _startupTimer;
@@ -931,6 +956,7 @@ class _P2PDownloadSession {
 
   void _peerEvent(_P2PPeer peer, String code) {
     if (!_active || peer.closed || !peer.diagnosticStages.add(code)) return;
+    if (code == 'first_payload_received') _traceLabPeer(code, peer);
     _emit(
       'attempt',
       code,
@@ -949,6 +975,20 @@ class _P2PDownloadSession {
         peer.id,
         firstPieceMs: peer.connectWatch.elapsedMilliseconds,
       );
+    }
+    final pc = peer.pc;
+    final observer = peer.receiveBuffer;
+    if (stage == 'first_piece_ms' &&
+        pc != null &&
+        observer is AppUpgradeReceiveBufferObserver) {
+      unawaited(() async {
+        try {
+          await (observer as AppUpgradeReceiveBufferObserver)
+              .observeSelectedBuffer(pc.getStats, attempt['alias'] as String);
+        } catch (_) {
+          // Optional lab observations cannot affect download or retirement.
+        }
+      }());
     }
     _emit(
       'attempt',
@@ -1011,7 +1051,6 @@ class _P2PDownloadSession {
   bool _supportsBootstrapTelemetry = false;
 
   Future<int> download({
-    required String origin,
     required String slug,
     required String version,
     int? versionCode,
@@ -1024,44 +1063,35 @@ class _P2PDownloadSession {
     P8PRangeReader? p8pRangePiece,
     P8PProgressRangeReader? p8pProgressRangePiece,
     int Function()? bootstrapReceivedBytes,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
     void Function()? bootstrapRejected,
     int bootstrapInitialBytes = 0,
     void Function()? onFileVerified,
+    required bool labPeerBodyOnly,
+    required P8PLabRequestMode labRequestMode,
   }) async {
-    _bootstrapPiece = bootstrapPiece;
-    _bootstrapReceivedBytes = bootstrapReceivedBytes;
-    _bootstrapRejected = bootstrapRejected;
-    _bootstrapInitialBytes = bootstrapInitialBytes;
+    _labPeerBodyOnly = labPeerBodyOnly;
+    _labRequestMode = labRequestMode;
+    _bootstrapPiece = labPeerBodyOnly ? null : bootstrapPiece;
+    _bootstrapReceivedBytes = labPeerBodyOnly ? null : bootstrapReceivedBytes;
+    _bootstrapRejected = labPeerBodyOnly ? null : bootstrapRejected;
+    _bootstrapInitialBytes = labPeerBodyOnly ? 0 : bootstrapInitialBytes;
     var prefix = file.existsSync() ? await file.length() : 0;
     var sourceWaitUs = 0, steadySourceWaitUs = 0;
     try {
       _checkActive();
       _appVersion = await AppUpgradeP2PDiagnostics.clientVersion();
-      final json = await _request(
-        'manifest',
-        '${AppUpgradeP2PManifest.serviceOrigin}/api/app/$slug/p2p/manifest',
-        auth: false,
-      );
-      diagnostic(
-        AppUpgradeP2PDiagnostic(
-          stage: 'manifest',
-          code: 'metadata_compared',
-          expectedBytes: size,
-          actualBytes: json['file_size'] is num
-              ? (json['file_size'] as num).toInt()
-              : null,
-        ),
-      );
-      manifest = AppUpgradeP2PManifest.parse(
-        json,
-        origin: origin,
+      final (selectedManifest, json) = await _fetchManifest(
         slug: slug,
         version: version,
         versionCode: versionCode,
         fileSize: size,
         sha256: sha,
       );
-      if (_hybrid && json['p2p_background_connect_timeout_ms'] is int) {
+      manifest = selectedManifest;
+      if (_hybrid &&
+          !labPeerBodyOnly &&
+          json['p2p_background_connect_timeout_ms'] is int) {
         final ms = json['p2p_background_connect_timeout_ms'] as int;
         if (ms >= manifest!.connectTimeout.inMilliseconds && ms <= 15000) {
           _backgroundBudget = Duration(milliseconds: ms);
@@ -1074,6 +1104,10 @@ class _P2PDownloadSession {
       prefix = await _store.verifyPrefix();
       _storeReady = true;
       onProgress(prefix, size);
+      if (labPeerBodyOnly &&
+          (!enableP8P || !manifest!.p8pTransfer || !_hybrid)) {
+        throw const AppUpgradeP2PFailure('manifest_protocol_unsupported');
+      }
       await _startSession();
       if (prefix == size && await _store.completeAndVerified()) {
         onFileVerified?.call();
@@ -1088,18 +1122,19 @@ class _P2PDownloadSession {
           enableP8P &&
           manifest!.p8pTransfer &&
           _hybrid &&
-          p8pRangePiece != null &&
-          bootstrapHandoff != null;
+          (labPeerBodyOnly ||
+              p8pRangePiece != null && bootstrapHandoff != null);
       if (multisource && _active) {
         prefix = await _downloadMultiSource(
           prefix,
           onProgress: onProgress,
           beforeP2PWrite: beforeP2PWrite,
-          handoff: bootstrapHandoff,
-          rangePiece: p8pRangePiece,
-          progressRangePiece: p8pProgressRangePiece,
+          handoff: labPeerBodyOnly ? null : bootstrapHandoff,
+          rangePiece: labPeerBodyOnly ? null : p8pRangePiece,
+          progressRangePiece: labPeerBodyOnly ? null : p8pProgressRangePiece,
+          bootstrapProgress: labPeerBodyOnly ? null : bootstrapProgress,
         );
-        multisource = _multiHandoff || !_active;
+        multisource = labPeerBodyOnly || _multiHandoff || !_active;
       }
       if (!multisource && prewarmSeed && _active) {
         // Local preparation overlaps discovery; hybrid mode starts the seed
@@ -1279,7 +1314,8 @@ class _P2PDownloadSession {
           'server_trickle_supported': true,
         // Match the server seed deadline to background negotiation only while
         // HTTPS is already making progress; foreground clients retain 8s.
-        if (_hybrid && !_cacheSharing) 'https_downloading': true,
+        if (_hybrid && !_cacheSharing && !_labPeerBodyOnly)
+          'https_downloading': true,
       },
     );
     _sessionRequest = request;
@@ -1323,6 +1359,7 @@ class _P2PDownloadSession {
     if (_token.isEmpty || !_isPeerId(_selfId)) {
       throw const AppUpgradeP2PFailure('session_response_invalid');
     }
+    _lab?.bindSession(_selfId);
     if (!_active) {
       cleanup = _reportAndLeave('client_interrupted', 'session_stopped', false);
       unawaited(cleanup);
@@ -1368,9 +1405,10 @@ class _P2PDownloadSession {
     int prefix, {
     required void Function(int, int) onProgress,
     required Future<void> Function()? beforeP2PWrite,
-    required Future<void> Function() handoff,
-    required P8PRangeReader rangePiece,
+    required Future<void> Function()? handoff,
+    required P8PRangeReader? rangePiece,
     P8PProgressRangeReader? progressRangePiece,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
   }) async {
     if (_httpsNearlyComplete) return prefix;
     final clock = Stopwatch()..start();
@@ -1389,6 +1427,7 @@ class _P2PDownloadSession {
       book,
       _store,
       paused: true,
+      onVerified: _lab?.pieceVerified,
       beforeWrite: (lease) async {
         _checkActive();
         if (lease.source != 'https') await beforeP2PWrite?.call();
@@ -1423,6 +1462,7 @@ class _P2PDownloadSession {
           (lease.source == 'server' ? _server : _peers[lease.source])
               ?.observation,
         );
+        _lab?.piecePersisted(lease);
         onProgress(book.persistedBytes, book.fileBytes);
         _scheduleHeartbeat();
       },
@@ -1432,6 +1472,9 @@ class _P2PDownloadSession {
       writer,
       clockMicros: () => clock.elapsedMicroseconds,
       requestTimeout: timeouts.transfer,
+      hasRecentHttpsProgress: bootstrapProgress == null
+          ? null
+          : () => bootstrapProgress.hasRecentRangeEvidence,
       onSourceFailed: (id) => onBodySourceFailed?.call(id),
       onLifecycle: (event) => _emitLifecycle(event),
       onDiagnostic: (event) => _emit(
@@ -1449,6 +1492,7 @@ class _P2PDownloadSession {
     );
     final ready = <P8PRtcPieceSource>[];
     var branches = 0;
+    final startupBranches = _labPeerBodyOnly ? 1 : 2;
     var startupPieceProven = false;
     final discoveredPeerIds = <String>{};
     final admittedPeerIds = <String>{};
@@ -1575,6 +1619,11 @@ class _P2PDownloadSession {
           await source.close();
           return;
         }
+        final lab = _lab;
+        if (lab != null) {
+          lab.admitSource(source.id, _labAttempt(peer));
+          _traceLabPeer('source_admitted', peer);
+        }
         ready.add(source);
         if (peer.id != 'server') {
           admittedPeerIds.add(peer.id);
@@ -1591,15 +1640,17 @@ class _P2PDownloadSession {
     }
 
     final opening = <Future<void>>[];
-    opening.add(() async {
-      try {
-        await add(await _openSeed(leased: true), null);
-      } catch (_) {
-      } finally {
-        branches++;
-        notify();
-      }
-    }());
+    if (!_labPeerBodyOnly) {
+      opening.add(() async {
+        try {
+          await add(await _openSeed(leased: true), null);
+        } catch (_) {
+        } finally {
+          branches++;
+          notify();
+        }
+      }());
+    }
     Future<void> discoverPeers({bool late = false}) async {
       final connecting = <Future<void>>{};
       // The explicit three-owner mode starts with two attempts. An extra
@@ -1838,6 +1889,10 @@ class _P2PDownloadSession {
       }
     }
 
+    _lab?.startBody(
+      book,
+      bootstrapBytes: () => _bootstrapReceivedBytes?.call() ?? 0,
+    );
     try {
       while (_active && !book.closed && selected == null) {
         if (_httpsNearlyComplete) break;
@@ -1845,7 +1900,10 @@ class _P2PDownloadSession {
         while (cursor < ready.length) {
           probe(ready[cursor++]);
         }
-        if (selected != null || branches == 2 && pendingProbes == 0) break;
+        if (selected != null ||
+            branches == startupBranches && pendingProbes == 0) {
+          break;
+        }
         changed = Completer<void>();
         await Future.any([
           changed.future,
@@ -1860,7 +1918,7 @@ class _P2PDownloadSession {
       }
       // Only a SHA-verified peer/seed piece can stop the independent HTTP
       // bootstrap. It remains paused in the writer until that stream quiesces.
-      await handoff();
+      if (handoff != null) await handoff();
       _checkActive();
       _multiHandoff = true;
       // The stopped HTTP prefix can extend beyond the startup lookahead.
@@ -1868,7 +1926,7 @@ class _P2PDownloadSession {
       // work, so later cached pieces cannot lose a race to an RTC request.
       // A live probe still owns its lease; do not overwrite or refund it.
       writer.resume();
-      var cacheUnavailable = false;
+      var cacheUnavailable = _labPeerBodyOnly;
       while (_active && !book.closed && !book.complete && !cacheUnavailable) {
         coordinator.poll();
         await writer.idle;
@@ -1910,34 +1968,51 @@ class _P2PDownloadSession {
         // scheduling and physical-stop handling resolve it instead of spinning.
         if (book.persistedPieces == prefixBefore) break;
       }
-      Future<Uint8List> readHttp(
-        int index,
-        CancelToken token, [
-        void Function(int)? receivedBytes,
-      ]) async {
-        _checkActive();
-        if (token.isCancelled) throw token.cancelError!;
-        final cached = await _bootstrapPiece?.call(index);
-        if (cached != null) {
-          if (_store.validPiece(index, cached)) {
-            cachedIndices.add(index);
-            return cached;
+      if (rangePiece != null) {
+        Future<Uint8List> readHttp(
+          int index,
+          CancelToken token, [
+          void Function(int)? receivedBytes,
+        ]) async {
+          _checkActive();
+          if (token.isCancelled) throw token.cancelError!;
+          final cached = await _bootstrapPiece?.call(index);
+          if (cached != null) {
+            if (_store.validPiece(index, cached)) {
+              cachedIndices.add(index);
+              return cached;
+            }
+            _bootstrapRejected?.call();
+            _bootstrapPiece = null;
           }
-          _bootstrapRejected?.call();
-          _bootstrapPiece = null;
+          if (receivedBytes != null && progressRangePiece != null) {
+            final lab = _lab;
+            if (lab == null) {
+              return progressRangePiece(index, token, receivedBytes);
+            }
+            var observed = 0;
+            return progressRangePiece(index, token, (count) {
+              if (count > observed) {
+                lab.httpBodyReceived(count - observed);
+                observed = count;
+              }
+              receivedBytes(count);
+            });
+          }
+          final lab = _lab;
+          if (lab == null) return rangePiece(index, token);
+          final body = await rangePiece(index, token);
+          lab.httpBodyReceived(body.length);
+          return body;
         }
-        if (receivedBytes != null && progressRangePiece != null) {
-          return progressRangePiece(index, token, receivedBytes);
-        }
-        return rangePiece(index, token);
-      }
 
-      final http = P8PHttpPieceSource(
-        writer,
-        readHttp,
-        readWithProgress: readHttp,
-      );
-      coordinator.add(http, diagnosticAlias: 'https');
+        final http = P8PHttpPieceSource(
+          writer,
+          readHttp,
+          readWithProgress: readHttp,
+        );
+        coordinator.add(http, diagnosticAlias: 'https');
+      }
       _emit('p8p', 'multisource_started');
       // A newly published APK can reach permanent nodes after startup. Keep
       // one bounded discovery task beside the running writer, with no extra
@@ -1987,6 +2062,7 @@ class _P2PDownloadSession {
     } catch (error) {
       if (!_ended) _reason = _failureCode(error);
     } finally {
+      _lab?.stopBody();
       discoveryCancel.cancel('multisource_stopped');
       discoveryTimer?.cancel();
       if (discoveryWait?.isCompleted == false) discoveryWait!.complete();
@@ -2399,7 +2475,7 @@ class _P2PDownloadSession {
         manifest!.peerCandidateIdentity;
     final json = await _request(
       'peers',
-      '${manifest!.apiBase}/peers${p8p ? '?p8p=1${identity ? '&candidate_identity=1' : ''}${p8pSourcePortDiversity && manifest!.p8pTransfer && _sessionTrickle ? '&ice_diversity=1' : ''}' : ''}',
+      '${manifest!.apiBase}/peers${p8p ? '?p8p=1${identity ? '&candidate_identity=1' : ''}${p8pReceiverFirstIce ? '&ice_publish_early=1' : ''}${p8pSourcePortDiversity && manifest!.p8pTransfer && _sessionTrickle ? '&ice_diversity=1' : ''}' : ''}',
       operationCancel: operationCancel,
     );
     final values = json['peers'];
@@ -2592,6 +2668,14 @@ class _P2PDownloadSession {
       };
       _attempts.add(peer.attempt!);
     }
+    if (!inbound && !_cacheSharing && _lab != null) {
+      final observation = peer.observation;
+      _lab.observeSource(
+        _labAttempt(peer),
+        id == 'server' ? 'seed' : 'peer',
+        observation == null ? null : () => observation.receivedBytes,
+      );
+    }
     peer.trickle =
         manifest!.trickleIce &&
         (id == 'server' || (_sessionTrickle && trickle));
@@ -2613,7 +2697,9 @@ class _P2PDownloadSession {
             // its native connection and must release it here.
             peer.pc = pc;
             if (peer.closed || !_active) {
-              unawaited(_trackTransportRetirement(_releaseNativePeer(pc)));
+              unawaited(
+                _trackTransportRetirement(_releaseNativePeer(pc, peer)),
+              );
             }
             return pc;
           });
@@ -2625,7 +2711,7 @@ class _P2PDownloadSession {
         _queueRemoteCandidate(candidate);
       }
       if (!_active || peer.closed) {
-        unawaited(_trackTransportRetirement(_releaseNativePeer(pc)));
+        unawaited(_trackTransportRetirement(_releaseNativePeer(pc, peer)));
         throw const AppUpgradeP2PFailure('session_stopped');
       }
       pc.onDataChannel = (channel) => _bindChannel(peer, channel);
@@ -2791,6 +2877,10 @@ class _P2PDownloadSession {
     }
 
     final firstId = freshId();
+    // Capability advice and the remaining-budget gate both selected this
+    // protocol path. This is not evidence that a retry or an ICE recovery
+    // succeeded, and must not expose either generation's identifier.
+    _emit('attempt', 'peer_reconnect_negotiated', source: 'peer');
     _P2PPeer? first;
     try {
       return await _openPeerOnce(
@@ -2821,6 +2911,14 @@ class _P2PDownloadSession {
           _httpsNearlyComplete) {
         rethrow;
       }
+      // An ordinary timeout can be the absolute task deadline too. Do not
+      // allocate a recovery request after its original budget has expired.
+      // Check before constructing futures: Dart evaluates Future.any's list
+      // before its trailing timeout argument, so timeout(left()) is too late.
+      final retirementBudget = left();
+      if (retirementBudget < const Duration(seconds: 2)) {
+        rethrow;
+      }
       _peerReconnectClaimed = true;
       _emit('attempt', 'peer_reconnect_releasing', source: 'peer');
       final cancel = CancelToken();
@@ -2829,6 +2927,7 @@ class _P2PDownloadSession {
       );
       Future<void> remoteClosed() async {
         for (var poll = 0; poll < 8; poll++) {
+          left();
           final response = await _request(
             'peer_close',
             '${manifest!.apiBase}/peer-close',
@@ -2861,7 +2960,7 @@ class _P2PDownloadSession {
           _httpCancel.whenCancel.then(
             (_) => throw const AppUpgradeP2PFailure('client_interrupted'),
           ),
-        ]).timeout(left());
+        ]).timeout(retirementBudget);
         left();
         if (_ordinaryPeerOwners.contains(previous) || _httpsNearlyComplete) {
           rethrow;
@@ -2917,6 +3016,13 @@ class _P2PDownloadSession {
     }
     _outboundPeerIds.add(id);
     _attemptedCandidateKeys.add(_candidateKey(id));
+    final publishEarly =
+        p8pReceiverFirstIce &&
+        _candidates.any(
+          (candidate) =>
+              candidate['peer_id'] == id &&
+              candidate['ice_publish_early'] == true,
+        );
     final peer = await _makePeer(
       id,
       trickle: trickle,
@@ -2928,6 +3034,7 @@ class _P2PDownloadSession {
     );
     peer.reconnectSlice = reconnectSlice;
     if (p8pReceiverFirstIce &&
+        !publishEarly &&
         _hybrid &&
         leased &&
         peer.trickle &&
@@ -2996,6 +3103,7 @@ class _P2PDownloadSession {
               throw const AppUpgradeP2PFailure('peer_connect_timeout'),
         );
         _checkPeer(peer);
+        peer.armReconnectCheck?.call();
         await _waitOpen(peer);
         return peer;
       });
@@ -3315,6 +3423,7 @@ class _P2PDownloadSession {
   }
 
   bool _peerHasCheckProgress(_P2PPeer peer) =>
+      peer.iceCheckProgressObserved ||
       (peer.iceStats['ice_responses_received'] ?? 0) > 0 ||
       (peer.iceStats['ice_requests_received'] ?? 0) > 0 ||
       (peer.iceStats['ice_pairs_succeeded'] ?? 0) > 0 ||
@@ -3324,31 +3433,67 @@ class _P2PDownloadSession {
 
   Future<T> _connect<T>(_P2PPeer peer, Future<T> Function() operation) async {
     Timer? retryTimer;
+    var reconnectCheckActive = true;
     try {
       final remaining = _remaining(peer);
       final userPeer = !peer.inbound && peer.id != 'server';
-      final work = operation();
       final slice = peer.reconnectSlice;
-      Future<T> waiting = work;
-      if (slice != null) {
-        final retry = Completer<T>();
-        retryTimer = Timer(slice, () {
-          // Preserve the original deadline while signaling is pending or ICE
-          // has observable progress. Missing statistics remain unknown.
-          if (_active &&
-              !_peerReconnectClaimed &&
-              !peer.closed &&
-              peer.remoteReady &&
-              peer.diagnosticStages.contains('offer_accepted') &&
-              !_peerHasCheckProgress(peer) &&
-              !retry.isCompleted) {
-            retry.completeError(
-              const AppUpgradeP2PFailure('peer_connect_timeout'),
-            );
+      final retry = slice == null ? null : Completer<T>();
+      if (slice != null && retry != null) {
+        final watch = Stopwatch()..start();
+        peer.armReconnectCheck = () {
+          const minimumIceObservation = Duration(milliseconds: 1500);
+          const minimumReconnectBudget = Duration(seconds: 2);
+          final untilOriginalCheck = slice - watch.elapsed;
+          final delay = untilOriginalCheck > minimumIceObservation
+              ? untilOriginalCheck
+              : minimumIceObservation;
+          // A late Answer still permits one check if the original deadline
+          // leaves time to observe ICE and retire and replace the connection.
+          if (remaining - watch.elapsed < delay + minimumReconnectBudget) {
+            return;
           }
-        });
-        waiting = Future.any([work, retry.future]);
+          retryTimer = Timer(delay, () async {
+            bool mayRetire() =>
+                reconnectCheckActive &&
+                _active &&
+                !_peerReconnectClaimed &&
+                !peer.closed &&
+                identical(_peers[peer.id], peer) &&
+                !_httpsNearlyComplete &&
+                !_peerHasCheckProgress(peer) &&
+                !retry.isCompleted;
+            if (!mayRetire()) return;
+            final pc = peer.pc;
+            if (pc == null) return;
+            final refreshBudget = _shorter(
+              const Duration(milliseconds: 150),
+              remaining - watch.elapsed - minimumReconnectBudget,
+            );
+            if (refreshBudget <= Duration.zero) return;
+            try {
+              // The regular checking snapshots can be almost two seconds old
+              // here. Refresh before closing a path that may have received its
+              // first response since then. This wait consumes only the original
+              // budget beyond the two seconds reserved for disposal/recreation.
+              await _readPeerIceStats(peer, pc).timeout(refreshBudget);
+              if (!mayRetire() || !identical(pc, peer.pc)) return;
+            } catch (_) {
+              // Missing/late statistics remain unknown. They do not establish
+              // zero responses or erase progress already observed by this peer.
+            }
+            if (mayRetire() &&
+                identical(pc, peer.pc) &&
+                remaining - watch.elapsed >= minimumReconnectBudget) {
+              retry.completeError(
+                const AppUpgradeP2PFailure('peer_connect_timeout'),
+              );
+            }
+          });
+        };
       }
+      final work = operation();
+      final waiting = retry == null ? work : Future.any([work, retry.future]);
       return await waiting.timeout(
         remaining,
         onTimeout: () {
@@ -3366,6 +3511,8 @@ class _P2PDownloadSession {
       _closePeer(peer);
       rethrow;
     } finally {
+      reconnectCheckActive = false;
+      peer.armReconnectCheck = null;
       retryTimer?.cancel();
     }
   }
@@ -3502,7 +3649,7 @@ class _P2PDownloadSession {
         try {
           // One native request at a time. A stalled adapter is released by the
           // independent deadline and does not own signaling or the HTTPS task.
-          final reports = await rtc.getStats();
+          final reports = await _readPeerIceStats(peer, rtc);
           if (_active &&
               identical(rtc, peer.pc) &&
               ReceiverFirstIce.sentPublicCheck(
@@ -3887,6 +4034,7 @@ class _P2PDownloadSession {
     }
     _attemptStage(peer, 'channel_ms');
     _dataChannelMs ??= _sessionElapsed();
+    _traceLabPeer('channel_open', peer);
     _emit('channel', 'channel_open', source: _source(peer));
     peer.deadline?.cancel();
   }
@@ -3926,11 +4074,14 @@ class _P2PDownloadSession {
       // Handle every drained signal immediately; an incoming offer cannot hold
       // up answers in the same batch. Each peer owns its negotiation state.
       for (final message in messages.whereType<Map>()) {
+        final owner = _peers[message['from_peer_id']];
         unawaited(
           _handleSignal(message).catchError((Object error) {
             _emit('signal', _failureCode(error));
-            final id = message['from_peer_id'];
-            if (id is String) _closePeer(_peers[id]);
+            // An asynchronous failure belongs to the dispatched owner, even
+            // when another negotiation now uses the same remote identity.
+            // Newly created inbound owners clean themselves up in the handler.
+            _closePeer(owner);
           }),
         );
       }
@@ -4146,6 +4297,12 @@ class _P2PDownloadSession {
       peer.transfer = P8PTransferReceiver(
         source: peer.id,
         writer: writer,
+        singleRequest:
+            peer.id != 'server' && _labRequestMode == P8PLabRequestMode.single,
+        onPacedPrefetchReady:
+            peer.id != 'server' && _labRequestMode == P8PLabRequestMode.paced
+            ? _multiCoordinator?.sourceCapacityChanged
+            : null,
         send: (body) => _control(peer, body),
         onLifecycle: (event) => _emitLifecycle(event, peer: peer),
         onDiagnostic: (event) => _emit(
@@ -4706,7 +4863,7 @@ class _P2PDownloadSession {
       try {
         pc = await peer.creation;
       } catch (_) {}
-      if (pc != null) await _releaseNativePeer(pc);
+      if (pc != null) await _releaseNativePeer(pc, peer);
       await _closeTransport(peer);
       if (pc == null || _releasedNativePeers[pc] == true) slot?.release();
       if (ledger != null) await _reportUpload(ledger, finalReport: true);
@@ -4824,6 +4981,75 @@ class _P2PDownloadSession {
       if (_active && (sentNetwork != _network || sentSharing != allowSharing)) {
         unawaited(_heartbeat());
       }
+    }
+  }
+
+  Future<(AppUpgradeP2PManifest, Map<String, dynamic>)> _fetchManifest({
+    required String slug,
+    required String version,
+    required int? versionCode,
+    required int fileSize,
+    required String sha256,
+  }) async {
+    const origins = AppUpgradeP2PManifest.serviceOrigins;
+    final selected = Completer<(AppUpgradeP2PManifest, Map<String, dynamic>)>();
+    final cancel = CancelToken();
+    var outstanding = origins.length;
+
+    // There are no session credentials until a validated read wins the race.
+    // All subsequent requests use the winning origin, including cleanup.
+    Future<void> probe(String origin) async {
+      try {
+        final json = await _request(
+          'manifest',
+          '$origin/api/app/$slug/p2p/manifest',
+          auth: false,
+          operationCancel: cancel,
+        );
+        if (selected.isCompleted) return;
+        _checkActive();
+        final advertisedSize = json['file_size'];
+        diagnostic(
+          AppUpgradeP2PDiagnostic(
+            stage: 'manifest',
+            code: 'metadata_compared',
+            expectedBytes: fileSize,
+            actualBytes: advertisedSize is num ? advertisedSize.toInt() : null,
+          ),
+        );
+        final manifest = AppUpgradeP2PManifest.parse(
+          json,
+          origin: origin,
+          slug: slug,
+          version: version,
+          versionCode: versionCode,
+          fileSize: fileSize,
+          sha256: sha256,
+        );
+        selected.complete((manifest, json));
+      } catch (error, stack) {
+        if (selected.isCompleted) return;
+        outstanding--;
+        if (outstanding == 0) {
+          selected.completeError(error, stack);
+        }
+      }
+    }
+
+    _checkActive();
+    unawaited(
+      _httpCancel.whenCancel.then((_) => cancel.cancel('session_stopped')),
+    );
+    for (final origin in origins) {
+      unawaited(probe(origin));
+    }
+    try {
+      return await selected.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => throw const AppUpgradeP2PFailure('http_timeout'),
+      );
+    } finally {
+      cancel.cancel('manifest_race_finished');
     }
   }
 
@@ -5011,7 +5237,9 @@ class _P2PDownloadSession {
           status: status,
           durationMs: watch.elapsedMilliseconds,
         );
-        if (!cleanup && (status == 401 || code == 'p2p_disabled')) {
+        if (!cleanup &&
+            stage != 'manifest' &&
+            (status == 401 || code == 'p2p_disabled')) {
           finish(
             _cacheSharing ? 'local_cache_complete' : 'https_fallback',
             code,
@@ -5077,6 +5305,11 @@ class _P2PDownloadSession {
       _closePeer(peer, reason: reason);
     }
     _closePeer(_server, reason: reason);
+    _lab?.record('result', {
+      'outcome': AppUpgradeP2PDiagnostic.safeCode(outcome),
+      'reason': AppUpgradeP2PDiagnostic.safeCode(reason),
+      'verified': verified,
+    });
     _emit('result', outcome, verified: verified);
     _emit('result_reason', reason);
     if (_token.isNotEmpty && manifest != null) {
@@ -5188,6 +5421,89 @@ class _P2PDownloadSession {
         );
   }
 
+  Future<List<StatsReport>> _readPeerIceStats(
+    _P2PPeer peer,
+    RTCPeerConnection pc,
+  ) {
+    final pending = peer.iceStatsRead;
+    if (pending != null && identical(peer.iceStatsReadOwner, pc)) {
+      return pending;
+    }
+    final read = Future<List<StatsReport>>.sync(() => pc.getStats());
+    peer.iceStatsRead = read;
+    peer.iceStatsReadOwner = pc;
+    void finished() {
+      if (identical(peer.iceStatsRead, read)) {
+        peer.iceStatsRead = null;
+        peer.iceStatsReadOwner = null;
+      }
+    }
+
+    // A timeout cancels a caller's wait, not the native request. Retain this
+    // flight until its real completion so another timer cannot stack getStats
+    // calls behind a stalled platform adapter. Neither disposal nor transfer
+    // completion joins this optional observation.
+    unawaited(
+      read.then<void>(
+        (reports) {
+          try {
+            final owner = peer.id == 'server' ? _server : _peers[peer.id];
+            if (_active &&
+                !peer.closed &&
+                identical(owner, peer) &&
+                identical(pc, peer.pc)) {
+              // Record positive progress even if an earlier caller already timed
+              // out. A later missing/partial snapshot cannot erase this evidence.
+              _rememberIceCheckMetrics(peer, reports);
+            }
+          } catch (_) {
+            // Observation failures never affect the connection or its owner.
+          } finally {
+            finished();
+          }
+        },
+        onError: (Object _, StackTrace _) {
+          finished();
+        },
+      ),
+    );
+    return read;
+  }
+
+  void _rememberIceCheckMetrics(_P2PPeer peer, List<StatsReport> reports) {
+    final metrics = _iceCheckMetrics(reports);
+    peer.iceStats = metrics;
+    peer.iceStatsAt = peer.connectWatch.elapsedMilliseconds;
+    peer.iceCheckProgressObserved |= _iceChecksShowProgress(reports);
+  }
+
+  static bool _iceChecksShowProgress(List<StatsReport> reports) {
+    // One reliable positive observation proves progress even when another
+    // pair lacks counters or the diagnostic total is deliberately truncated.
+    // Keep aggregate completeness and this connection-protection latch apart.
+    for (final pair
+        in reports
+            .where((report) => report.type == 'candidate-pair')
+            .take(65)) {
+      if (pair.values['state'] == 'succeeded') return true;
+      for (final field in const ['requestsReceived', 'responsesReceived']) {
+        final raw = pair.values[field];
+        final value = raw is num
+            ? raw
+            : raw is String && RegExp(r'^[0-9]{1,15}$').hasMatch(raw)
+            ? int.tryParse(raw)
+            : null;
+        if (value != null &&
+            value.isFinite &&
+            value > 0 &&
+            value == value.truncateToDouble()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   Future<void> _sampleIceChecks(_P2PPeer peer) async {
     peer.iceStatsTimer = null;
     final pc = peer.pc;
@@ -5201,12 +5517,11 @@ class _P2PDownloadSession {
     // call from a transfer, cancellation or native transport retirement.
     peer.iceStatsAttempts++;
     try {
-      final reports = await pc.getStats().timeout(
-        const Duration(milliseconds: 150),
-      );
+      await _readPeerIceStats(
+        peer,
+        pc,
+      ).timeout(const Duration(milliseconds: 150));
       if (!_active || peer.closed || !identical(pc, peer.pc)) return;
-      peer.iceStats = _iceCheckMetrics(reports);
-      peer.iceStatsAt = peer.connectWatch.elapsedMilliseconds;
     } catch (_) {
       // Optional platform statistics cannot delay negotiation or disposal.
     } finally {
@@ -5392,7 +5707,7 @@ class _P2PDownloadSession {
         .then<void>(
           (pc) async {
             await _closeTransport(peer);
-            await _releaseNativePeer(pc);
+            await _releaseNativePeer(pc, peer);
             if (_releasedNativePeers[pc] == true) {
               _ordinaryPeerOwners.remove(peer);
             }
@@ -5428,17 +5743,17 @@ class _P2PDownloadSession {
         if (pc != null) {
           // dispose owns channel/event subscriptions as well as the platform
           // observer. Do not race a separate channel.close against that owner.
-          await _releaseNativePeer(pc);
+          await _releaseNativePeer(pc, peer);
         } else if (peer.channel != null) {
           try {
             await peer.channel!.close().timeout(timeouts.rtcOperation);
           } catch (_) {
-            _nativeCleanupEvent('native_close_failed');
+            _nativeCleanupEvent('native_close_failed', peer);
           }
         }
       }());
 
-  Future<void> _releaseNativePeer(RTCPeerConnection pc) =>
+  Future<void> _releaseNativePeer(RTCPeerConnection pc, _P2PPeer peer) =>
       _nativeReleases[pc] ??= () async {
         try {
           await pc.close().timeout(timeouts.rtcOperation);
@@ -5447,6 +5762,7 @@ class _P2PDownloadSession {
             error is TimeoutException
                 ? 'native_close_timeout'
                 : 'native_close_failed',
+            peer,
           );
         }
         try {
@@ -5454,18 +5770,20 @@ class _P2PDownloadSession {
           // registered. Always attempt dispose, even after close failed.
           await pc.dispose().timeout(timeouts.rtcOperation);
           _releasedNativePeers[pc] = true;
-          _nativeCleanupEvent('native_transport_released');
+          _nativeCleanupEvent('native_transport_released', peer);
         } catch (error) {
           _nativeCleanupEvent(
             error is TimeoutException
                 ? 'native_dispose_timeout'
                 : 'native_dispose_failed',
+            peer,
           );
         }
       }();
 
-  void _nativeCleanupEvent(String code) {
+  void _nativeCleanupEvent(String code, _P2PPeer peer) {
     try {
+      _traceLabPeer(code, peer);
       _emit('rtc', code);
     } catch (_) {
       // A host's diagnostic callback must not prevent native disposal.
@@ -5499,6 +5817,16 @@ class _P2PDownloadSession {
 
   void _emitLifecycle(P8PLifecycleEvent event, {_P2PPeer? peer}) {
     final alias = peer?.attempt?['alias'] as String? ?? event.alias;
+    if (_lab != null && event.code != P8PLifecycleCode.rescueSlot) {
+      if (peer != null) {
+        _traceLabPeer(event.code.code, peer, metrics: event.metrics);
+      } else {
+        _lab.record(event.code.code, {
+          'attempt': ?alias,
+          if (event.metrics.isNotEmpty) 'metrics': event.metrics,
+        });
+      }
+    }
     _emit(
       'transfer',
       event.code.code,
@@ -5512,6 +5840,22 @@ class _P2PDownloadSession {
       attempt: alias == 'https' ? null : alias,
       metrics: event.metrics,
     );
+  }
+
+  String _labAttempt(_P2PPeer peer) =>
+      peer.attempt?['alias'] as String? ?? peer.observation?.alias ?? 'unknown';
+
+  void _traceLabPeer(
+    String event,
+    _P2PPeer peer, {
+    Map<String, int> metrics = const {},
+  }) {
+    if (peer.inbound) return;
+    _lab?.record(event, {
+      'attempt': _labAttempt(peer),
+      'source': peer.id == 'server' ? 'seed' : 'peer',
+      if (metrics.isNotEmpty) 'metrics': metrics,
+    });
   }
 
   void _emit(
@@ -5718,6 +6062,9 @@ class _P2PPeer {
   int iceStatsAttempts = 0;
   int? iceStatsAt;
   Map<String, int> iceStats = const {};
+  bool iceCheckProgressObserved = false;
+  Future<List<StatsReport>>? iceStatsRead;
+  RTCPeerConnection? iceStatsReadOwner;
   void Function()? remoteIceProgress;
   final localCandidates = <Map<String, Object?>?>[];
   bool holdPublicCandidates = false, publicStatsBusy = false;
@@ -5733,6 +6080,7 @@ class _P2PPeer {
   String? offerId;
   String? peerAttemptId;
   Duration? reconnectSlice;
+  void Function()? armReconnectCheck;
   bool offerSubmitted = false;
   final Set<String> diagnosticStages = {};
   bool firstLocalCandidatePosted = false;

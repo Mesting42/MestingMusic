@@ -90,6 +90,48 @@ void main() {
     },
   );
 
+  testWidgets('performance restores elevation on raised controls only', (
+    tester,
+  ) async {
+    const elevated = ValueKey('elevated-button');
+    const flat = ValueKey('flat-button');
+    await tester.pumpWidget(
+      harness(
+        GlassRenderingMode.performance,
+        Row(
+          children: [
+            BetaGlassButton(
+              key: elevated,
+              onPressed: () {},
+              child: const Text('好友'),
+            ),
+            BetaGlassButton(
+              key: flat,
+              castShadow: false,
+              onPressed: () {},
+              child: const Text('普通按钮'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    Finder shadowInside(Key key) => find.descendant(
+      of: find.byKey(key),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is ShapeDecoration &&
+            (widget.decoration as ShapeDecoration).shadows?.length == 1,
+      ),
+    );
+    expect(shadowInside(elevated), findsOneWidget);
+    expect(shadowInside(flat), findsNothing);
+    expect(find.byType(easy.LiquidGlassLens), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(tester.getSize(find.byKey(elevated)).height, 52);
+  });
+
   for (final mode in GlassRenderingMode.values) {
     testWidgets(
       '${mode.name} compact navigation never opens IME before explicit search',
@@ -128,14 +170,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(focus.hasFocus, isFalse);
         expect(tester.testTextInput.isVisible, isFalse);
+        final editorFinder = find.byType(EditableText, skipOffstage: false);
+        expect(editorFinder, findsNothing);
+        final glass = find.byKey(const ValueKey('tab-pill-collapsed-glass'));
+        final lens = tester.widget<AdaptiveGlass>(glass);
+        expect(lens.useOwnLayer, isTrue);
+        expect(lens.settings.bodyMode, GlassBodyMode.clear);
+        expect(tester.getSize(glass).aspectRatio, closeTo(1, .02));
         searching.value = true;
         await tester.pumpAndSettle();
         expect(focus.hasFocus, isTrue);
         expect(tester.testTextInput.isVisible, isTrue);
+        final editor = tester.state<EditableTextState>(editorFinder);
         focus.unfocus();
         searching.value = false;
         await tester.pumpAndSettle();
         expect(tester.testTextInput.isVisible, isFalse);
+        expect(tester.state<EditableTextState>(editorFinder), same(editor));
         await tester.pumpWidget(const SizedBox.shrink());
         expect(tester.takeException(), isNull);
       },

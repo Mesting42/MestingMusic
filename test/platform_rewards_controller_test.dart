@@ -184,7 +184,10 @@ void main() {
       expect(result.quotaDone, true);
       expect(service.ads, 2);
       expect(container.read(platformRewardsProvider).adCount, 1);
-      expect(result.message, contains('1 次'));
+      expect(result.message, platformAdAllClaimedMessage);
+      expect(container.read(platformRewardsProvider).adDone, isTrue);
+      expect((await controller.ads()).message, platformAdAllClaimedMessage);
+      expect(service.ads, 2);
     },
   );
   test('stop during the interval prevents all further ad requests', () async {

@@ -1,4 +1,10 @@
-import 'package:mesting_music/shared/widgets/beta_selection_controls.dart';
+import 'dart:async';
+
+import 'package:mesting_music/shared/widgets/music_skeleton.dart';
+import 'package:mesting_music/core/platform/distribution_channel.dart';
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
+import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/themes/beta_appearance.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +26,11 @@ import 'package:mesting_music/shared/widgets/artwork_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/test_tracks.dart';
+
+class _Guest extends PlatformAccountController {
+  @override
+  Future<PlatformSession?> build() async => null;
+}
 
 const _onlineTrack = Track(
   id: 'audius_online_test',
@@ -81,30 +92,38 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final audioHandler = _TestAudioHandler();
+    final load = Completer<CuratedPlaylistTracks>();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          platformAccountProvider.overrideWith(_Guest.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
           audioHandlerProvider.overrideWithValue(audioHandler),
           favoriteTracksProvider.overrideWith(
             (ref) => Stream.value(const <Track>[]),
           ),
-          curatedPlaylistTracksProvider('featured-1').overrideWith(
-            (ref) async => CuratedPlaylistTracks(
-              tracks: const <Track>[_onlineTrack],
-              source: CuratedPlaylistTrackSource.online,
-            ),
-          ),
+          curatedPlaylistTracksProvider(
+            'featured-1',
+          ).overrideWith((ref) => load.future),
         ],
         child: MaterialApp(
           home: Scaffold(body: CuratedPlaylistPage(playlistId: 'featured-1')),
         ),
       ),
     );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(MusicSkeletonRows), findsOneWidget);
+    load.complete(
+      CuratedPlaylistTracks(
+        tracks: const [_onlineTrack],
+        source: CuratedPlaylistTrackSource.online,
+      ),
+    );
     await tester.pumpAndSettle();
+    expect(find.byType(MusicSkeletonRows), findsNothing);
 
-    final cover = find.byKey(const ValueKey('curated-playlist-cover-ratio'));
+    final cover = find.byKey(const ValueKey('collection-square-cover'));
     final coverSize = tester.getSize(cover);
     expect(coverSize.width, closeTo(coverSize.height, .01));
     final artwork = tester.widget<ArtworkImage>(
@@ -112,17 +131,10 @@ void main() {
     );
     expect(artwork.fit, BoxFit.cover);
     expect(artwork.decodeWidth, artwork.decodeHeight);
-    final playAll = tester.widget<BetaActionButton>(
+    final playAll = tester.widget<FilledButton>(
       find.byKey(const ValueKey('curated-playlist-play-all')),
     );
-    expect(
-      playAll.style?.backgroundColor?.resolve(const <WidgetState>{}),
-      MestingPalette.heart,
-    );
-    expect(
-      playAll.style?.foregroundColor?.resolve(const <WidgetState>{}),
-      Colors.white,
-    );
+    expect(playAll.onPressed, isNotNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -138,6 +150,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          platformAccountProvider.overrideWith(_Guest.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
           audioHandlerProvider.overrideWithValue(audioHandler),
           favoriteTracksProvider.overrideWith(
@@ -177,7 +190,12 @@ void main() {
       findsOneWidget,
     );
     final title = tester.widget<Text>(find.text('Online Track'));
-    expect(title.style?.color, MestingPalette.heart);
+    expect(
+      title.style?.color,
+      DistributionChannel.isBeta
+          ? BetaAppearance.favorite(Brightness.light)
+          : MestingPalette.heart,
+    );
   });
 
   testWidgets('在线歌曲加号按钮直接加入播放列表', (tester) async {
@@ -192,6 +210,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          platformAccountProvider.overrideWith(_Guest.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
           audioHandlerProvider.overrideWithValue(idleHandler),
           favoriteTracksProvider.overrideWith(
@@ -252,6 +271,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          platformAccountProvider.overrideWith(_Guest.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
           audioHandlerProvider.overrideWithValue(audioHandler),
           favoriteTracksProvider.overrideWith(

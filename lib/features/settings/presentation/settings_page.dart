@@ -1,6 +1,9 @@
+import '../../lyrics/presentation/lyric_display_settings.dart';
+import '../../../shared/widgets/music_activity_indicator.dart';
 import 'package:flutter/cupertino.dart';
 import '../../../shared/widgets/apple_settings.dart';
 import 'playback_preferences_page.dart';
+import 'music_storage_page.dart';
 import '../../downloads/audio_downloads_page.dart';
 import '../../music_platform/qishui/qishui_signer_settings_page.dart';
 import '../../music_platform/qishui/qishui_providers.dart';
@@ -11,23 +14,30 @@ import '../../music_platform/presentation/platform_account_page.dart';
 import '../../music_platform/presentation/platform_login_options_page.dart';
 import '../../auth/presentation/beta_login_navigation.dart';
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/beta_content_insets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../app/windows/desktop_glass.dart';
+import '../../../app/windows/desktop_window_chrome.dart';
 import '../../music_platform/music_platform_providers.dart';
 import '../../music_platform/domain/platform_session.dart';
+import '../../music_platform/guest_platform.dart';
 import '../../app_update/app_update_providers.dart';
 import '../../app_update/domain/app_update_models.dart';
 import '../../app_update/presentation/app_update_sheet.dart';
 import '../../app_update/presentation/release_history_page.dart';
 import '../../themes/music_theme_tokens.dart';
 import '../../themes/theme_gallery_page.dart';
+import '../../themes/theme_controller.dart';
 import '../../../shared/widgets/mesting_loading_indicator.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
+import '../../../shared/widgets/beta_control_material.dart';
 import '../../auth/presentation/beta_onboarding_page.dart';
-import '../../auth/presentation/beta_welcome_page.dart';
+import 'settings_page_route.dart';
 import 'haptic_settings_page.dart';
 import '../../notifications/notification_pages.dart';
 import 'frame_diagnostics_page.dart';
@@ -37,63 +47,43 @@ import 'music_sleep_timer_sheet.dart';
 import '../../music_platform/presentation/music_effects_page.dart';
 import '../../music_platform/platform_backend_providers.dart';
 import '../../music_platform/netease/netease_playback_settings_page.dart';
+import '../../themes/desktop_music_typography.dart';
 import '../../themes/music_typography.dart';
 import '../../themes/glass_rendering_mode.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 
-class SettingsPage extends ConsumerWidget {
+/// Guests and signed-in users use the same settings location for a catalogue.
+final embeddedPersonalSettingsProvider = Provider<bool>(
+  (ref) =>
+      DistributionChannel.isBeta &&
+      !isWindowsDesktop &&
+      !ref.watch(qishuiNavigationProvider) &&
+      ref.watch(activeGuestPlatformProvider) != MusicPlatform.qishui,
+);
+
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    if (isWindowsDesktop) return const _DesktopSettingsPage();
     final beta = DistributionChannel.isBeta;
-    final sections = <Widget>[
-      const _SettingsHeader(),
-      const _SettingsAppearanceSection(),
-      if (beta)
-        const _SettingsGroup(
-          title: '玻璃效果',
-          child: GlassRenderingModeSettings(),
-        ),
-      const _SettingsAccountSection(),
-      if (beta && ref.watch(qishuiNavigationProvider))
-        const _SettingsQishuiSection(),
-      if (beta) const _SettingsPlaybackSection(),
-      const _SettingsAboutSection(),
-    ];
-    final topInset = MediaQuery.paddingOf(context).top;
-
     return AppleSettingsScope(
       child: CustomScrollView(
         physics: const ArtworkFrontierPhysics(parent: BouncingScrollPhysics()),
+        // Groups construct several rows together. Avoid building a group before
+        // it approaches the viewport on the first settings frame.
+        cacheExtent: beta ? 0 : null,
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              topInset + 12,
-              16,
-              DistributionChannel.isBeta
-                  ? 210 +
-                        MediaQuery.viewPaddingOf(context).bottom +
-                        2 *
-                            (MediaQuery.textScalerOf(context).scale(24) - 24)
-                                .clamp(0, 28)
-                  : 42,
-            ),
-            // Each group owns its subscriptions and only builds on approach.
-            // Opening Settings does not construct the rows in offscreen groups.
-            sliver: SliverList.builder(
-              itemCount: sections.length,
-              itemBuilder: (context, index) => Padding(
-                padding: EdgeInsets.only(
-                  bottom: index == sections.length - 1
-                      ? 0
-                      : index == 0
-                      ? 24
-                      : 18,
-                ),
-                child: sections[index],
-              ),
-            ),
+          SettingsSectionsSliver(
+            top: MediaQuery.paddingOf(context).top + 12,
+            bottom: beta
+                ? 210 +
+                      MediaQuery.viewPaddingOf(context).bottom +
+                      2 *
+                          (MediaQuery.textScalerOf(context).scale(24) - 24)
+                              .clamp(0, 28)
+                : 42,
           ),
         ],
       ),
@@ -153,6 +143,51 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
+/// Desktop settings share one scroll position, including the inline playback
+/// fields. Task-oriented flows such as editing an account retain their routes.
+class _DesktopSettingsPage extends ConsumerWidget {
+  const _DesktopSettingsPage();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
+    builder: (context, bounds) {
+      final gutter = bounds.maxWidth < 550 ? 14.0 : 24.0;
+      final groups = [
+        const _SettingsAppearanceSection(),
+        const _SettingsGroup(title: '侧边栏歌词', child: LyricDisplaySettings()),
+        const _SettingsPlaybackSection(includeStorage: false, inline: true),
+        const _SettingsAccountSection(loginRedirect: '/music/settings'),
+        if (ref.watch(qishuiNavigationProvider)) const _SettingsQishuiSection(),
+        const _SettingsGroup(
+          title: '存储与下载',
+          child: _SettingsStorageSection(inline: true),
+        ),
+        const _SettingsAboutSection(),
+      ];
+      return ListView(
+        key: const PageStorageKey('desktop-settings'),
+        padding: EdgeInsets.fromLTRB(
+          gutter,
+          20,
+          gutter,
+          BetaContentInsets.bottomOf(context, 22),
+        ),
+        children: [
+          Text(
+            '设置',
+            style: DesktopMusicTypography.pageTitle.copyWith(
+              color: context.musicThemeTokens.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 20),
+          for (final group in groups)
+            Padding(padding: const EdgeInsets.only(bottom: 20), child: group),
+        ],
+      );
+    },
+  );
+}
+
 class _SettingsGroup extends StatelessWidget {
   const _SettingsGroup({required this.title, required this.child});
   final String title;
@@ -165,17 +200,87 @@ class _SettingsGroup extends StatelessWidget {
   );
 }
 
+/// Both entry points render the same grouped options and detail routes.
+class SettingsSectionsSliver extends ConsumerWidget {
+  const SettingsSectionsSliver({
+    this.embedded = false,
+    this.top = 0,
+    this.bottom = 0,
+    super.key,
+  });
+
+  final bool embedded;
+  final double top;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final beta = DistributionChannel.isBeta;
+    final sections = <Widget>[
+      if (!embedded) const _SettingsHeader(),
+      const _SettingsAppearanceSection(),
+      if (beta && !isWindowsDesktop)
+        const _SettingsGroup(
+          title: '玻璃效果',
+          child: _SettingsSurface(child: GlassRenderingModeSettings()),
+        ),
+      _SettingsAccountSection(
+        loginRedirect: embedded ? '/profile' : '/music/settings',
+      ),
+      if (beta && !embedded && ref.watch(qishuiNavigationProvider))
+        const _SettingsQishuiSection(),
+      if (beta) const _SettingsPlaybackSection(),
+      const _SettingsAboutSection(),
+    ];
+    final list = SliverPadding(
+      padding: EdgeInsets.fromLTRB(16, top, 16, bottom),
+      sliver: SliverList.builder(
+        itemCount: sections.length,
+        itemBuilder: (context, index) => Padding(
+          padding: EdgeInsets.only(
+            bottom: index == sections.length - 1
+                ? 0
+                : !embedded && index == 0
+                ? 24
+                : 18,
+          ),
+          child: sections[index],
+        ),
+      ),
+    );
+    return embedded
+        ? AppleSettingsScope(paintBackdrop: false, child: list)
+        : list;
+  }
+}
+
 class _SettingsAppearanceSection extends ConsumerWidget {
   const _SettingsAppearanceSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final showNotifications = !ref.watch(qishuiNavigationProvider);
+    final showNotifications =
+        !isWindowsDesktop && !ref.watch(qishuiNavigationProvider);
     return _SettingsGroup(
       title: '外观',
       child: _SettingsSurface(
         child: Column(
           children: [
+            if (isWindowsDesktop) ...[
+              const _DesktopThemeMode(),
+              const _SettingsDivider(),
+              const _DesktopCaptionStyleSetting(),
+              const _SettingsDivider(),
+              _SettingsTile(
+                key: const ValueKey('settings-desktop-sidebar'),
+                icon: Icons.view_sidebar_outlined,
+                iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                title: '自定义侧边栏',
+                subtitle: '选择要显示的快捷入口并调整顺序',
+                onTap: () => context.push('/music/settings/sidebar'),
+              ),
+              const _SettingsDivider(),
+            ],
             _SettingsTile(
               key: const ValueKey('settings-theme'),
               icon: (DistributionChannel.isBeta
@@ -189,7 +294,7 @@ class _SettingsAppearanceSection extends ConsumerWidget {
               highlighted: true,
               onTap: () => showDressUpCenterSheet(context),
             ),
-            if (DistributionChannel.isBeta)
+            if (DistributionChannel.isBeta && !isWindowsDesktop)
               _SettingsTile(
                 key: const ValueKey('settings-haptics'),
                 icon: (DistributionChannel.isBeta
@@ -201,7 +306,7 @@ class _SettingsAppearanceSection extends ConsumerWidget {
                 onTap: () => Navigator.of(
                   context,
                   rootNavigator: true,
-                ).push(betaEntryRoute<void>(const HapticSettingsPage())),
+                ).push(settingsPageRoute<void>(const HapticSettingsPage())),
               ),
             if (DistributionChannel.isBeta && showNotifications) ...[
               const _SettingsDivider(),
@@ -214,11 +319,14 @@ class _SettingsAppearanceSection extends ConsumerWidget {
                 title: '消息与通知',
                 subtitle: '网易云、酷狗消息与分类提醒',
                 onTap: () => Navigator.of(context).push(
-                  betaEntryRoute<void>(const MusicNotificationSettingsPage()),
+                  settingsPageRoute<void>(
+                    const MusicNotificationSettingsPage(),
+                  ),
                 ),
               ),
             ],
-            if (DistributionChannel.isBeta) const _SettingsDivider(),
+            if (!isWindowsDesktop && DistributionChannel.isBeta)
+              const _SettingsDivider(),
           ],
         ),
       ),
@@ -226,8 +334,156 @@ class _SettingsAppearanceSection extends ConsumerWidget {
   }
 }
 
+/// Both Windows appearance settings use the same trailing segmented control.
+class _DesktopCaptionStyleSetting extends ConsumerWidget {
+  const _DesktopCaptionStyleSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _DesktopAppearanceSetting(
+        key: const ValueKey('settings-desktop-caption-style'),
+        icon: Icons.web_asset_outlined,
+        title: '窗口按钮样式',
+        control: _DesktopSegments(
+          selected: ref.watch(desktopCaptionStyleProvider),
+          options: const {
+            DesktopCaptionStyle.macOS: 'macOS',
+            DesktopCaptionStyle.windows: 'Windows',
+          },
+          onSelect: ref.read(desktopCaptionStyleProvider.notifier).select,
+        ),
+      );
+}
+
+class _DesktopThemeMode extends ConsumerWidget {
+  const _DesktopThemeMode();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _DesktopAppearanceSetting(
+        icon: Icons.contrast_outlined,
+        title: '外观模式',
+        control: _DesktopSegments(
+          selected: musicThemeMode(ref.watch(musicThemeProvider)),
+          options: const {
+            ThemeMode.system: '跟随系统',
+            ThemeMode.light: '浅色',
+            ThemeMode.dark: '深色',
+          },
+          optionIcons: const {
+            ThemeMode.system: Icons.desktop_windows_outlined,
+            ThemeMode.light: Icons.light_mode_outlined,
+            ThemeMode.dark: Icons.dark_mode_outlined,
+          },
+          onSelect: (value) =>
+              ref.read(musicThemeProvider.notifier).select(switch (value) {
+                ThemeMode.system => 'classic-system',
+                ThemeMode.light => 'classic',
+                ThemeMode.dark => 'classic-dark',
+              }),
+        ),
+      );
+}
+
+class _DesktopAppearanceSetting extends StatelessWidget {
+  const _DesktopAppearanceSetting({
+    required this.icon,
+    required this.title,
+    required this.control,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget control;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 16),
+          Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
+          const SizedBox(width: 12),
+          Flexible(
+            flex: 3,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: control,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DesktopSegments<T extends Object> extends StatelessWidget {
+  const _DesktopSegments({
+    required this.selected,
+    required this.options,
+    required this.onSelect,
+    this.optionIcons = const {},
+  });
+
+  final T selected;
+  final Map<T, String> options;
+  final Map<T, IconData> optionIcons;
+  final ValueChanged<T> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return CupertinoSlidingSegmentedControl<T>(
+      groupValue: selected,
+      backgroundColor: colors.surfaceContainerHighest.withValues(alpha: .65),
+      thumbColor: colors.secondaryContainer,
+      padding: const EdgeInsets.all(3),
+      children: {
+        for (final option in options.entries)
+          option.key: Padding(
+            key: ValueKey(
+              'desktop-theme-${option.key is ThemeMode ? (option.key as ThemeMode).name : option.key}',
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (optionIcons[option.key] case final icon?) ...[
+                  Icon(icon, color: colors.onSurfaceVariant, size: 14),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    option.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: option.key == selected
+                          ? colors.onSecondaryContainer
+                          : colors.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      },
+      onValueChanged: (value) {
+        if (value != null && value != selected) onSelect(value);
+      },
+    );
+  }
+}
+
 class _SettingsAccountSection extends ConsumerWidget {
-  const _SettingsAccountSection();
+  const _SettingsAccountSection({required this.loginRedirect});
+
+  final String loginRedirect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -252,9 +508,9 @@ class _SettingsAccountSection extends ConsumerWidget {
                   ? '登录音乐平台，管理当前账号'
                   : '${platform.label}账号 · 已登录',
               onTap: () => platform == null
-                  ? openBetaLogin(context, redirect: '/music/settings')
+                  ? openBetaLogin(context, redirect: loginRedirect)
                   : Navigator.of(context).push(
-                      betaEntryRoute<void>(
+                      settingsPageRoute<void>(
                         PlatformAccountPage(platform: platform),
                       ),
                     ),
@@ -282,7 +538,7 @@ class _SettingsAccountSection extends ConsumerWidget {
                   : '酷狗播放同步',
               subtitle: qishui ? '查看汽水账号资料与登录状态' : '播放历史、真实听歌时长与同步状态',
               onTap: () => Navigator.of(context).push(
-                betaEntryRoute<void>(
+                settingsPageRoute<void>(
                   ref.read(usesQishuiProvider)
                       ? const QishuiAccountPage()
                       : ref.read(usesNeteaseProvider)
@@ -318,15 +574,62 @@ class _SettingsQishuiSection extends StatelessWidget {
           onTap: () => Navigator.of(
             context,
             rootNavigator: true,
-          ).push(betaEntryRoute<void>(const QishuiSignerSettingsPage())),
+          ).push(settingsPageRoute<void>(const QishuiSignerSettingsPage())),
         ),
       ),
     );
   }
 }
 
+class _SettingsStorageSection extends StatelessWidget {
+  const _SettingsStorageSection({this.inline = false});
+
+  final bool inline;
+
+  static List<Widget> entries(BuildContext context) => [
+    _SettingsTile(
+      key: const ValueKey('settings-downloads'),
+      icon: Icons.download_outlined,
+      iconColor: const Color(0xff527fd3),
+      title: '下载管理',
+      subtitle: '下载任务、已下载歌曲与当前进度',
+      onTap: () => openAudioDownloads(context),
+    ),
+    const _SettingsDivider(),
+    _SettingsTile(
+      key: const ValueKey('settings-storage-management'),
+      icon: Icons.storage_rounded,
+      desktopLeading: const MusicStorageDriveIcon(),
+      iconColor: const Color(0xff527fd3),
+      title: '存储管理',
+      subtitle: '占用统计、缓存清理与下载修复',
+      onTap: () => Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push(settingsPageRoute<void>(const MusicStoragePage())),
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) => _SettingsSurface(
+    child: Column(
+      children: [
+        if (inline) ...[
+          const DownloadStoragePreferences(),
+          const _SettingsDivider(),
+        ],
+        ...entries(context),
+      ],
+    ),
+  );
+}
+
 class _SettingsPlaybackSection extends ConsumerWidget {
-  const _SettingsPlaybackSection();
+  const _SettingsPlaybackSection({
+    this.includeStorage = true,
+    this.inline = false,
+  });
+  final bool includeStorage, inline;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -337,31 +640,29 @@ class _SettingsPlaybackSection extends ConsumerWidget {
       child: _SettingsSurface(
         child: Column(
           children: [
-            _SettingsTile(
-              key: const ValueKey('settings-playback-preferences'),
-              icon: (DistributionChannel.isBeta
-                  ? CupertinoIcons.play_circle
-                  : Icons.high_quality_outlined),
-              iconColor: const Color(0xFF527FD3),
-              title: '播放设置',
-              subtitle: '默认最高可用音质、音质偏好与播放顺序',
-              onTap: () => Navigator.of(
-                context,
-                rootNavigator: true,
-              ).push(betaEntryRoute<void>(const PlaybackPreferencesPage())),
-            ),
+            if (inline)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 0),
+                child: PlaybackPreferencesPage(inline: true),
+              )
+            else
+              _SettingsTile(
+                key: const ValueKey('settings-playback-preferences'),
+                icon: (DistributionChannel.isBeta
+                    ? CupertinoIcons.play_circle
+                    : Icons.high_quality_outlined),
+                iconColor: const Color(0xFF527FD3),
+                title: '播放设置',
+                subtitle: '默认最高可用音质、音质偏好与播放顺序',
+                onTap: () => Navigator.of(context, rootNavigator: true).push(
+                  settingsPageRoute<void>(const PlaybackPreferencesPage()),
+                ),
+              ),
             const _SettingsDivider(),
-            _SettingsTile(
-              key: const ValueKey('settings-downloads'),
-              icon: (DistributionChannel.isBeta
-                  ? CupertinoIcons.arrow_down_circle
-                  : Icons.download_outlined),
-              iconColor: const Color(0xFF527FD3),
-              title: '下载管理',
-              subtitle: '下载任务、已下载歌曲与当前进度',
-              onTap: () => openAudioDownloads(context),
-            ),
-            const _SettingsDivider(),
+            if (includeStorage) ...[
+              ..._SettingsStorageSection.entries(context),
+              const _SettingsDivider(),
+            ],
             _SettingsTile(
               key: const ValueKey('settings-equalizer'),
               icon: (DistributionChannel.isBeta
@@ -373,7 +674,7 @@ class _SettingsPlaybackSection extends ConsumerWidget {
               onTap: () => Navigator.of(
                 context,
                 rootNavigator: true,
-              ).push(betaEntryRoute<void>(const MusicEqualizerPage())),
+              ).push(settingsPageRoute<void>(const MusicEqualizerPage())),
             ),
             const _SettingsDivider(),
             _SettingsTile(
@@ -391,7 +692,7 @@ class _SettingsPlaybackSection extends ConsumerWidget {
               onTap: () => Navigator.of(
                 context,
                 rootNavigator: true,
-              ).push(betaEntryRoute<void>(const MusicEffectsPage())),
+              ).push(settingsPageRoute<void>(const MusicEffectsPage())),
             ),
             const _SettingsDivider(),
             _SettingsTile(
@@ -411,6 +712,55 @@ class _SettingsPlaybackSection extends ConsumerWidget {
   }
 }
 
+/// Diagnostic collection keeps its existing system and consent flows. Only
+/// the entry points move out of the everyday settings group.
+class _DeveloperOptionsPage extends StatelessWidget {
+  const _DeveloperOptionsPage();
+
+  @override
+  Widget build(BuildContext context) => AppleSettingsPage(
+    title: '开发者选项',
+    wrapMusicLayout: true,
+    child: ListView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        160 + MediaQuery.viewPaddingOf(context).bottom,
+      ),
+      children: [
+        _SettingsSurface(
+          child: Column(
+            children: [
+              _SettingsTile(
+                key: const ValueKey('settings-network-diagnostics'),
+                icon: CupertinoIcons.wifi,
+                iconColor: const Color(0xFF527FD3),
+                title: '连接与播放诊断',
+                subtitle: '查看本次启动的连接结果并复制记录',
+                onTap: () => Navigator.of(context).push(
+                  settingsPageRoute<void>(const MusicNetworkDiagnosticsPage()),
+                ),
+              ),
+              const _SettingsDivider(),
+              _SettingsTile(
+                key: const ValueKey('settings-frame-diagnostics'),
+                icon: CupertinoIcons.speedometer,
+                iconColor: const Color(0xFF527FD3),
+                title: '流畅度诊断',
+                subtitle: '采集页面切换与底部控件的逐帧耗时',
+                onTap: () => Navigator.of(
+                  context,
+                ).push(settingsPageRoute<void>(const FrameDiagnosticsPage())),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _SettingsAboutSection extends StatelessWidget {
   const _SettingsAboutSection();
 
@@ -423,34 +773,20 @@ class _SettingsAboutSection extends StatelessWidget {
           children: [
             if (DistributionChannel.isBeta) ...[
               _SettingsTile(
-                key: const ValueKey('settings-network-diagnostics'),
-                icon: (DistributionChannel.isBeta
-                    ? CupertinoIcons.wifi
-                    : Icons.network_check_rounded),
+                key: const ValueKey('settings-developer-options'),
+                icon: CupertinoIcons.hammer,
                 iconColor: const Color(0xFF527FD3),
-                title: '连接与播放诊断',
-                subtitle: '查看本次启动的连接结果并复制记录',
-                onTap: () => Navigator.of(context).push(
-                  betaEntryRoute<void>(const MusicNetworkDiagnosticsPage()),
-                ),
-              ),
-              const _SettingsDivider(),
-              _SettingsTile(
-                icon: (DistributionChannel.isBeta
-                    ? CupertinoIcons.speedometer
-                    : Icons.speed_rounded),
-                iconColor: const Color(0xFF527FD3),
-                title: '流畅度诊断',
-                subtitle: '采集页面切换与底部控件的逐帧耗时',
+                title: '开发者选项',
+                subtitle: '连接、播放与流畅度诊断',
                 onTap: () => Navigator.of(
                   context,
-                ).push(betaEntryRoute<void>(const FrameDiagnosticsPage())),
+                ).push(settingsPageRoute<void>(const _DeveloperOptionsPage())),
               ),
               const _SettingsDivider(),
             ],
             const _SettingsUpdateTile(),
             const _SettingsDivider(),
-            if (DistributionChannel.isBeta) ...[
+            if (DistributionChannel.isBeta && !isWindowsDesktop) ...[
               _SettingsTile(
                 key: const ValueKey('settings-release-history'),
                 icon: (DistributionChannel.isBeta
@@ -459,9 +795,9 @@ class _SettingsAboutSection extends StatelessWidget {
                 iconColor: const Color(0xFF4A86D8),
                 title: '更新说明',
                 subtitle: '查看本次更新与历史版本内容',
-                onTap: () => Navigator.of(
-                  context,
-                ).push(betaEntryRoute<void>(const MusicReleaseHistoryPage())),
+                onTap: () => Navigator.of(context).push(
+                  settingsPageRoute<void>(const MusicReleaseHistoryPage()),
+                ),
               ),
               const _SettingsDivider(),
             ],
@@ -477,7 +813,7 @@ class _SettingsAboutSection extends StatelessWidget {
                 // The tour covers the shell, including its floating
                 // controls. System SafeArea cannot reserve app chrome.
                 onTap: () => Navigator.of(context, rootNavigator: true).push(
-                  betaEntryRoute(
+                  settingsPageRoute(
                     Builder(
                       builder: (guideContext) => BetaOnboardingPage(
                         replay: true,
@@ -514,51 +850,26 @@ class _SettingsAboutSection extends StatelessWidget {
 class _SettingsHeader extends StatelessWidget {
   const _SettingsHeader();
 
+  Widget _backButton(BuildContext context) {
+    final button = BetaGlassBackButton(
+      key: const ValueKey('settings-back'),
+      onPressed: () {
+        context.canPop() ? context.pop() : context.go('/music/recommend');
+      },
+    );
+    // A neutral settings background has no image detail for this control to
+    // refract. Let the actual custom artwork theme retain its live backing.
+    return hasBikiniTheme(context)
+        ? button
+        : BetaControlMaterial.uniform(forAllModes: true, child: button);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.musicThemeTokens;
     return Row(
       children: [
-        if (DistributionChannel.isBeta)
-          BetaGlassBackButton(
-            key: const ValueKey('settings-back'),
-            onPressed: () {
-              context.canPop() ? context.pop() : context.go('/music/recommend');
-            },
-          )
-        else
-          Tooltip(
-            message: '返回',
-            child: Material(
-              color: tokens.glassStrong,
-              borderRadius: BorderRadius.circular(17),
-              child: InkWell(
-                key: const ValueKey('settings-back'),
-                onTap: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/music/recommend');
-                  }
-                },
-                borderRadius: BorderRadius.circular(17),
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(17),
-                    border: Border.all(color: tokens.borderStrong),
-                  ),
-                  child: Icon(
-                    Icons.arrow_back_ios_new_rounded,
-                    color: tokens.textPrimary,
-                    size: 21,
-                  ),
-                ),
-              ),
-            ),
-          ),
+        _backButton(context),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -606,8 +917,10 @@ class _SettingsSectionLabel extends StatelessWidget {
         label,
         style: TextStyle(
           color: context.musicThemeTokens.textPrimary,
-          fontSize: MusicTypography.captionSize,
-          fontWeight: MusicTypography.bodyWeight,
+          fontSize: isWindowsDesktop ? 18 : MusicTypography.captionSize,
+          fontWeight: isWindowsDesktop
+              ? FontWeight.w600
+              : MusicTypography.bodyWeight,
         ),
       ),
     );
@@ -648,13 +961,11 @@ class GlassRenderingModeSettings extends ConsumerWidget {
               inMutuallyExclusiveGroup: true,
               child: AppleSettingsRow(
                 key: ValueKey('glass-rendering-mode-${mode.id}'),
-                leading: Icon(
-                  mode == GlassRenderingMode.performance
-                      ? (DistributionChannel.isBeta
-                            ? CupertinoIcons.speedometer
-                            : Icons.speed_rounded)
-                      : Icons.blur_on_rounded,
-                ),
+                leading: Icon(switch (mode) {
+                  GlassRenderingMode.performance => CupertinoIcons.speedometer,
+                  GlassRenderingMode.fullGlass => Icons.blur_on_rounded,
+                  GlassRenderingMode.adaptive => Icons.auto_awesome_rounded,
+                }),
                 title: Text(mode.label),
                 subtitle: Text(mode.description),
                 selected: selected == mode,
@@ -682,6 +993,9 @@ class _SettingsSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.musicThemeTokens;
+    if (isWindowsDesktop) {
+      return DesktopGlass(radius: 13, child: child);
+    }
     if (DistributionChannel.isBeta) return AppleSettingsGroup(child: child);
     return ClipRRect(
       borderRadius: BorderRadius.circular(23),
@@ -712,6 +1026,7 @@ class _SettingsTile extends StatelessWidget {
     required this.subtitle,
     this.onTap,
     this.highlighted = false,
+    this.desktopLeading,
     this.loading = false,
     super.key,
   });
@@ -722,11 +1037,36 @@ class _SettingsTile extends StatelessWidget {
   final String subtitle;
   final VoidCallback? onTap;
   final bool highlighted;
+  final Widget? desktopLeading;
   final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.musicThemeTokens;
+    if (isWindowsDesktop) {
+      final theme = Theme.of(context);
+      return ListTile(
+        dense: true,
+        minTileHeight: 55,
+        hoverColor: Colors.transparent,
+        leading:
+            desktopLeading ??
+            Icon(icon, color: theme.colorScheme.onSurfaceVariant, size: 20),
+        title: Text(title, style: theme.textTheme.titleSmall),
+        subtitle: subtitle.isEmpty
+            ? null
+            : Text(subtitle, style: theme.textTheme.bodySmall),
+        trailing: loading
+            ? const SizedBox.square(
+                dimension: 18,
+                child: MusicActivityIndicator.windows(strokeWidth: 2),
+              )
+            : onTap == null
+            ? null
+            : const Icon(Icons.chevron_right_rounded, size: 19),
+        onTap: onTap,
+      );
+    }
     if (DistributionChannel.isBeta) {
       return AppleSettingsRow(
         leading: AppleSettingsIcon(icon, color: iconColor),

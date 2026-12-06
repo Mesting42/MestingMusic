@@ -54,7 +54,7 @@ void main() {
     },
   );
 
-  testWidgets('dress-up sheet avoids a full-screen live blur layer', (
+  testWidgets('dress-up opens a full page without a sheet barrier', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -86,32 +86,14 @@ void main() {
     await tester.tap(find.text('open'));
     await _settlePreview(tester);
 
-    final sheetSurface = find.byKey(liquidGlassSheetSurfaceKey);
-    expect(sheetSurface, findsOneWidget);
-    final surface = tester.widget<LiquidGlassSurface>(sheetSurface);
-    expect(surface.blurSigma, 0);
-    expect(surface.showShadow, isFalse);
-    expect(surface.showDecorativeGlow, isFalse);
-    expect(surface.surfaceColor, isNull);
-    expect(surface.surfaceColorBuilder, isNotNull);
-    final surfaceBody = tester.widget<DecoratedBox>(
-      find.byKey(liquidGlassSurfaceBodyKey),
-    );
-    final surfaceDecoration = surfaceBody.decoration as BoxDecoration;
-    expect(surfaceDecoration.color?.a, 1);
-    expect(surfaceDecoration.gradient, isNull);
-    expect(
-      find.byKey(const ValueKey('theme-gallery-sheet-content')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('theme-gallery-glass-panel')),
-      findsNothing,
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byKey(liquidGlassSheetSurfaceKey), findsNothing);
+    final page = find.byKey(const ValueKey('theme-gallery-page'));
+    expect(page, findsOneWidget);
+    expect(tester.getSize(page), const Size(390, 844));
+    expect(ModalRoute.of(tester.element(page))!.opaque, isTrue);
   });
 
-  testWidgets('dress-up sheet mounts real choices in its first visible frame', (
+  testWidgets('dress-up page mounts real choices in its first visible frame', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -140,16 +122,13 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pump(const Duration(milliseconds: 16));
 
-    expect(
-      find.byKey(const ValueKey('theme-gallery-sheet-content')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('theme-gallery-page')), findsOneWidget);
     expect(find.text('品牌套装'), findsOneWidget);
     expect(find.text('播放器样式'), findsOneWidget);
     expect(find.byKey(const ValueKey('player-style-classic')), findsOneWidget);
   });
 
-  testWidgets('dress-up sheet surface follows theme changes while open', (
+  testWidgets('dress-up page surface follows theme changes while open', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -190,14 +169,13 @@ void main() {
     await tester.tap(find.text('open'));
     await _settlePreview(tester);
 
-    Color sheetColor() {
-      final body = tester.widget<DecoratedBox>(
-        find.byKey(liquidGlassSurfaceBodyKey),
-      );
-      return (body.decoration as BoxDecoration).color!;
+    Color pageColor() {
+      return tester
+          .widget<Scaffold>(find.byKey(const ValueKey('theme-gallery-page')))
+          .backgroundColor!;
     }
 
-    final lightSurfaceColor = sheetColor();
+    final lightSurfaceColor = pageColor();
     expect(lightSurfaceColor, Colors.white);
 
     await tester.runAsync(
@@ -205,12 +183,11 @@ void main() {
     );
     await _settlePreview(tester);
 
-    expect(find.byKey(liquidGlassSheetSurfaceKey), findsOneWidget);
-    expect(sheetColor(), const Color(0xFF12151C));
-    expect(sheetColor(), isNot(lightSurfaceColor));
+    expect(find.byKey(liquidGlassSheetSurfaceKey), findsNothing);
+    expect(pageColor(), isNot(lightSurfaceColor));
   });
 
-  testWidgets('close button stays fixed and settings avoid native choice UI', (
+  testWidgets('back button stays fixed and settings avoid native choice UI', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -226,7 +203,7 @@ void main() {
     );
     await _settlePreview(tester);
 
-    final close = find.byTooltip('关闭装扮');
+    final close = find.byTooltip('返回');
     expect(close, findsOneWidget);
     final initialPosition = tester.getTopLeft(close);
     expect(find.byType(ChoiceChip), findsNothing);
@@ -237,10 +214,7 @@ void main() {
     );
     expect(find.text('品牌套装'), findsOneWidget);
     expect(find.text('播放器样式'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('theme-gallery-glass-panel')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('theme-gallery-page')), findsOneWidget);
     expect(find.byKey(const ValueKey('player-style-classic')), findsOneWidget);
     expect(find.byType(ClassicVinylArtwork), findsOneWidget);
     expect(

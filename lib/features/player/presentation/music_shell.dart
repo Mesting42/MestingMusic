@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/layout/adaptive_layout.dart';
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../app/windows/windows_music_shell.dart';
 import '../../themes/music_theme_background.dart';
 import 'music_navigation.dart';
 import 'persistent_mini_player.dart';
@@ -44,6 +46,9 @@ class _MusicShellState extends ConsumerState<MusicShell> {
   Widget build(BuildContext context) {
     final location = widget.location;
     final child = widget.child;
+    if (isWindowsDesktop) {
+      return WindowsMusicShell(location: location, child: child);
+    }
     final searchOverlay = location.startsWith('/music/search');
     final settingsOverlay = location.startsWith('/music/settings');
     final fullPlayer = location.startsWith('/player');

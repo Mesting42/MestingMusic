@@ -1,3 +1,4 @@
+import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'support/source187_paging_fixture.dart';
 // This historical fixture covers NetEase/Kugou; Soda is covered by qishui_* tests.
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:mesting_music/features/music_platform/data/platform_explore.dart
 import 'package:mesting_music/features/music_platform/presentation/platform_search_landing.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/models/track_page.dart';
+import 'package:mesting_music/shared/widgets/collection_play_all_button.dart';
 import 'support/personal_profile_fixture.dart';
 import 'support/release_152_qa.dart';
 import 'release_148_data_test.dart' show Metadata148;
@@ -41,6 +43,8 @@ class _Queue extends Fake implements MestingAudioHandler {
     Duration initialPosition = Duration.zero,
     bool autoplay = true,
     bool recommendationContext = false,
+    bool resetSingleRepeat = false,
+    PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async => received = tracks;
 }
@@ -146,6 +150,12 @@ void main() {
               find.byKey(const ValueKey('ranking-play-all')),
               findsOneWidget,
             );
+            expect(find.byType(PlaylistSongToolbar), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('ranking-action-download')),
+              findsOneWidget,
+            );
+            expect(find.byIcon(Icons.download_outlined), findsOneWidget);
             expect(
               find.byKey(const ValueKey('ranking-action-save')),
               findsOneWidget,

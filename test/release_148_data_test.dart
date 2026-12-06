@@ -294,6 +294,32 @@ void main() {
     expect(values.keys, [PlatformAudioQuality.high]);
   });
   test(
+    'NetEase saved numeric IDs still admit exact official SVIP tiers',
+    () async {
+      final values = await verifyPlaybackQualities(
+        track: quality148(origin: const AudioOrigin(AudioOrigin.netease, '7')),
+        candidates: [
+          PlatformAudioQuality.jyMaster,
+          PlatformAudioQuality.sky,
+          PlatformAudioQuality.vivid,
+        ],
+        current: () => true,
+        resolve: (quality) async => quality148(
+          code: quality.code,
+          origin: AudioOrigin(
+            AudioOrigin.netease,
+            quality == PlatformAudioQuality.vivid ? 'netease_8' : 'netease_7',
+          ),
+        ),
+      );
+      expect(values.keys.toSet(), {
+        PlatformAudioQuality.high,
+        PlatformAudioQuality.jyMaster,
+        PlatformAudioQuality.sky,
+      });
+    },
+  );
+  test(
     'a preview can become a confirmed full tier; failed tiers stay hidden',
     () async {
       final values = await verifyPlaybackQualities(

@@ -15,6 +15,7 @@ import 'package:mesting_music/features/music_platform/domain/platform_search_use
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_api.dart';
+import 'package:mesting_music/features/music_platform/netease/netease_features_repository.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_music_repository.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_user_page.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_user_providers.dart';
@@ -84,6 +85,26 @@ class _Users extends NeteaseUserRepository {
       );
   int writes = 0;
   Completer<void>? pending;
+  NeteaseProfilePresentation presentation = const NeteaseProfilePresentation();
+  int podcastReads = 0;
+  bool notesUnavailable = false;
+
+  @override
+  Future<NeteaseProfilePresentation> profilePresentation(String id) async =>
+      presentation;
+
+  @override
+  Future<List<NeteaseItem>> publicPodcasts(String id) async {
+    podcastReads++;
+    return [];
+  }
+
+  @override
+  Future<List<String>> publicNotes(String id) async {
+    if (notesUnavailable) throw StateError('fixture unavailable');
+    return ['公开笔记正文'];
+  }
+
   @override
   Future<void> follow(String id, bool value) async {
     writes++;
@@ -328,6 +349,55 @@ void main() {
       expect(find.text('关注'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'profile cover surrounds the identity and empty sections have no retry',
+    (tester) async {
+      final users = _Users()
+        ..presentation = const NeteaseProfilePresentation(
+          background: 'assets/images/theme_playlists/shinchan/cover-01.jpg',
+          sections: {
+            NeteaseProfileSection.music: null,
+            NeteaseProfileSection.podcasts: 0,
+            NeteaseProfileSection.notes: null,
+          },
+        )
+        ..notesUnavailable = true;
+      await mount(tester, users, const NeteaseUserProfilePage(user: user));
+      final cover = find.byKey(const ValueKey('netease-profile-cover'));
+      final caption = tester.getCenter(find.text(user.nickname));
+      expect(tester.getRect(cover).contains(caption), isTrue);
+      expect(tester.getSize(cover).height, greaterThan(200));
+      await tester.ensureVisible(find.text('播客'));
+      await tester.tap(find.text('播客'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无公开播客'), findsOneWidget);
+      expect(users.podcastReads, 0);
+      final retry = find.text('内容暂时无法加载，点击重试');
+      expect(retry, findsNothing);
+      await tester.tap(find.text('笔记'));
+      await tester.pumpAndSettle();
+      expect(retry, findsOneWidget);
+      users.notesUnavailable = false;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.text('公开笔记正文'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('profile hides tabs the visitor was not offered', (tester) async {
+    final users = _Users()
+      ..presentation = const NeteaseProfilePresentation(
+        sections: {NeteaseProfileSection.music: null},
+      );
+    await mount(tester, users, const NeteaseUserProfilePage(user: user));
+    expect(find.text('创建的歌单'), findsOneWidget);
+    expect(find.text('播客'), findsNothing);
+    expect(find.text('笔记'), findsNothing);
+    expect(users.podcastReads, 0);
+  });
 
   for (final dark in [false, true]) {
     testWidgets(

@@ -9,16 +9,22 @@ class BetaConsentRow extends StatelessWidget {
     required this.onChanged,
     required this.onAgreement,
     required this.onPrivacy,
+    this.linkColor,
+    this.desktop = false,
     super.key,
   });
   final bool accepted;
   final ValueChanged<bool> onChanged;
   final VoidCallback onAgreement, onPrivacy;
+  final Color? linkColor;
+  final bool desktop;
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
     final style = TextStyle(
-      fontSize: MusicTypography.captionSize,
+      fontSize: desktop
+          ? MusicTypography.footnoteSize
+          : MusicTypography.captionSize,
       height: 1.5,
       color: ink.withValues(alpha: .78),
     );
@@ -32,16 +38,17 @@ class BetaConsentRow extends StatelessWidget {
           child: Text(
             label,
             style: style.copyWith(
-              color: ink,
+              color: linkColor ?? ink,
               fontWeight: MusicTypography.titleWeight,
             ),
           ),
         ),
       ),
     );
-    return Center(
+    return Align(
+      alignment: desktop ? AlignmentDirectional.centerStart : Alignment.center,
       child: Wrap(
-        alignment: WrapAlignment.center,
+        alignment: desktop ? WrapAlignment.start : WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 0,
         children: [
@@ -59,7 +66,8 @@ class BetaConsentRow extends StatelessWidget {
                     width: 14,
                     height: 14,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
+                      shape: desktop ? BoxShape.rectangle : BoxShape.circle,
+                      borderRadius: desktop ? BorderRadius.circular(3) : null,
                       border: Border.all(color: ink.withValues(alpha: .6)),
                       color: accepted ? ink : Colors.transparent,
                     ),

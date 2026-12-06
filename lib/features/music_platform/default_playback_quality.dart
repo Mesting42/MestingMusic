@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/persistence/app_preferences.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../shared/models/track.dart';
 import 'domain/platform_audio_quality.dart';
 
@@ -13,7 +14,7 @@ class DefaultPlaybackQuality extends Notifier<Map<TrackSource, String>> {
     final prefs = ref.watch(sharedPreferencesProvider);
     return {
       for (final source in supported)
-        source: prefs.getString(key(source)) ?? 'auto',
+        source: _defaultChoice(source, prefs.getString(key(source))),
     };
   }
 
@@ -38,9 +39,23 @@ class DefaultPlaybackQuality extends Notifier<Map<TrackSource, String>> {
   static List<PlatformAudioQuality> options(TrackSource source) =>
       source == TrackSource.netease
       ? PlatformAudioQuality.neteaseOrder
+            .where((tier) => _defaultChoice(source, tier.code) != 'auto')
+            .toList(growable: false)
       : source == TrackSource.qishui
       ? [PlatformAudioQuality.standard, PlatformAudioQuality.high]
       : PlatformAudioQuality.values.take(4).toList();
+}
+
+String _defaultChoice(TrackSource source, String? value) {
+  // Windows queue/restore uses direct streaming. E-AC-3 and AV3A use the
+  // software decoder on explicit same-track selections.
+  if (isWindowsDesktop &&
+      source == TrackSource.netease &&
+      (value == PlatformAudioQuality.vivid.code ||
+          value == PlatformAudioQuality.dolby.code)) {
+    return 'auto';
+  }
+  return value ?? 'auto';
 }
 
 final defaultPlaybackQualityProvider =
@@ -52,9 +67,11 @@ PlatformAudioQuality preferredPlaybackQuality(
   Map<TrackSource, String> settings,
   TrackSource source,
 ) {
-  final value = settings[source] ?? 'auto';
+  final value = _defaultChoice(source, settings[source]);
   return PlatformAudioQuality.fromCode(value) ??
       (source == TrackSource.netease
-          ? PlatformAudioQuality.vivid
+          ? (isWindowsDesktop
+                ? PlatformAudioQuality.sky
+                : PlatformAudioQuality.vivid)
           : PlatformAudioQuality.hiRes);
 }

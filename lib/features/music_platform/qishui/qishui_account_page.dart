@@ -1,10 +1,9 @@
-import '../../../shared/widgets/music_feature_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../shared/widgets/beta_glass_controls.dart';
 import '../music_platform_providers.dart';
 import '../platform_profile_provider.dart';
-import '../presentation/platform_avatar.dart';
+import '../presentation/current_platform_account_page.dart';
+import '../presentation/platform_sign_out.dart';
 import 'qishui_page_scope.dart';
 
 /// Shared account-management entry for Soda. It never shows the other
@@ -20,16 +19,27 @@ class _QishuiAccountPageState extends ConsumerState<QishuiAccountPage>
   bool _busy = false;
   String? _error;
   Future<void> _logout() async {
-    if (_busy || !ownerCurrent) return;
+    final owner = ref.read(platformAccountProvider).value;
+    if (_busy || !ownerCurrent || owner == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await ref.read(platformAccountProvider.notifier).signOut();
-      if (mounted) Navigator.of(context).maybePop();
-    } on Object {
-      if (mounted) setState(() => _error = '退出未完成，登录资料已保留，请重试');
+      final done = await signOutWithLastLogin(
+        context,
+        ref.read(platformAccountProvider.notifier),
+        owner,
+      );
+      if (mounted) {
+        if (done) {
+          Navigator.of(context).maybePop();
+        } else {
+          setState(() => _error = '本机未能保存「上次登录账号」');
+        }
+      }
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = platformLogoutMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -40,41 +50,18 @@ class _QishuiAccountPageState extends ConsumerState<QishuiAccountPage>
     if (!watchOwner()) return changedAccount();
     final account = ref.watch(platformAccountProvider).value;
     final profile = ref.watch(platformProfileProvider).value;
-    return MusicFeaturePage(
-      settingsPage: true,
-      title: '汽水账号',
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PlatformAvatar(
-              url: profile?.avatarUrl ?? account?.avatarUrl ?? '',
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            profile?.nickname ?? account?.nickname ?? '汽水账号',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          const Text('扫码登录 · 汽水音乐'),
-          const SizedBox(height: 28),
-          BetaGlassButton(
-            onPressed: _busy
-                ? null
-                : () => ref.invalidate(platformProfileProvider),
-            child: const Text('刷新账号资料'),
-          ),
-          const SizedBox(height: 16),
-          BetaGlassButton(
-            loading: _busy,
-            onPressed: _busy ? null : _logout,
-            child: const Text('退出汽水账号'),
-          ),
-          if (_error != null) ...[const SizedBox(height: 20), Text(_error!)],
-        ],
-      ),
+    if (account == null) return changedAccount();
+    return CurrentPlatformAccountSurface(
+      owner: account,
+      name: profile?.nickname ?? account.nickname,
+      avatarUrl: profile?.avatarUrl ?? account.avatarUrl,
+      working: _busy,
+      loggingOut: _busy,
+      onLogout: _logout,
+      onRefresh: () => ref.invalidate(platformProfileProvider),
+      refreshLabel: '刷新账号资料',
+      status: _error,
+      hasError: _error != null,
     );
   }
 }

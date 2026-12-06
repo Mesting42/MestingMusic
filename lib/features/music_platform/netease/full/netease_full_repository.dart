@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../../../core/cache/browse_response_cache.dart';
 import '../../../../core/cache/browse_cache_routes.dart';
 import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
 import '../netease_api.dart';
 import '../netease_cloud_upload.dart';
 import '../netease_music_repository.dart';
@@ -23,6 +24,42 @@ class NeteaseFullRepository {
         api.session?.credentialId != music.credential) {
       throw const MusicPlatformException('账号已变化，请重新打开此页面');
     }
+  }
+
+  /// The shared recognition screen submits only the locally generated
+  /// fingerprint to the same NetEase service as the catalogue entry point.
+  Future<Map<String, dynamic>> matchFingerprint(
+    String fingerprint,
+    int seconds, {
+    Future<void>? abort,
+  }) async {
+    checkOwner();
+    if (fingerprint.isEmpty || seconds <= 0) {
+      throw const MusicPlatformException('请先录制一段声音');
+    }
+    final request = http.AbortableRequest(
+      'GET',
+      Uri.https('interface.music.163.com', '/api/music/audio/match', {
+        'sessionId': '0123456789abcdef',
+        'algorithmCode': 'shazam_v2',
+        'duration': '$seconds',
+        'rawdata': fingerprint,
+        'times': '1',
+        'decrypt': '1',
+      }),
+      abortTrigger: abort,
+    );
+    final response = await api.client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 25));
+    checkOwner();
+    if (response.statusCode != 200) {
+      throw const MusicPlatformException('识曲暂未完成，请重试');
+    }
+    return _publicResult(
+      MusicPlatformApi.objectMap(jsonDecode(utf8.decode(response.bodyBytes))),
+    );
   }
 
   Future<Map<String, dynamic>> run(
@@ -210,27 +247,9 @@ class NeteaseFullRepository {
       };
     }
     if (endpoint.route == '/audio/match') {
-      if ((q['audioFP']?.toString() ?? '').isEmpty) {
-        throw const MusicPlatformException('请先录制一段声音');
-      }
-      final response = await api.client
-          .get(
-            Uri.https('interface.music.163.com', '/api/music/audio/match', {
-              'sessionId': '0123456789abcdef',
-              'algorithmCode': 'shazam_v2',
-              'duration': '${q['duration'] ?? 5}',
-              'rawdata': '${q['audioFP']}',
-              'times': '1',
-              'decrypt': '1',
-            }),
-          )
-          .timeout(const Duration(seconds: 25));
-      checkOwner();
-      if (response.statusCode != 200) {
-        throw const MusicPlatformException('识曲暂未完成，请重试');
-      }
-      return _publicResult(
-        MusicPlatformApi.objectMap(jsonDecode(response.body)),
+      return matchFingerprint(
+        '${q['audioFP'] ?? ''}',
+        int.tryParse('${q['duration'] ?? 5}') ?? 0,
       );
     }
     if (endpoint.route == '/batch') {

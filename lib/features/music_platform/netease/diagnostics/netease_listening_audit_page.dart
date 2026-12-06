@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
 import '../../../../shared/widgets/beta_diagnostic_dialog.dart';
 import '../../../../shared/widgets/beta_glass_popover.dart';
 import '../../../../shared/widgets/music_notice.dart';
@@ -28,6 +32,7 @@ class NeteaseListeningAuditPage extends ConsumerStatefulWidget {
 
 class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
   late String _month;
+  bool _exporting = false;
   @override
   void initState() {
     super.initState();
@@ -55,9 +60,7 @@ class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '仅包含日期、时长、发送状态和匿名编号，不包含账号、歌曲名称或凭据。复制后由你决定是否分享，不会自动上传。',
-                ),
+                const Text('导出包含日期、时长、上报回执、官方统计和匿名编号，已省略账号、歌曲名称与凭据。'),
                 const SizedBox(height: 12),
                 SelectableText(
                   text.length > 16000
@@ -84,7 +87,12 @@ class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
       ),
     );
     if (copy != true || !_current(report)) return;
-    await Clipboard.setData(ClipboardData(text: text));
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } on PlatformException {
+      if (_current(report)) await _exportFile(report);
+      return;
+    }
     if (!mounted || !_current(report)) return;
     showMusicNotice(
       context,
@@ -92,6 +100,50 @@ class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
       title: '已复制本月脱敏诊断',
       message: '',
     );
+  }
+
+  Future<void> _exportFile(NeteaseListeningAudit report) async {
+    if (!_current(report) || _exporting) return;
+    setState(() => _exporting = true);
+    File? file;
+    try {
+      final support = await getApplicationSupportDirectory();
+      final directory = Directory(
+        '${support.path}/netease_listening_diagnostics',
+      );
+      await directory.create(recursive: true);
+      if (!_current(report)) return;
+      file = File('${directory.path}/mesting-netease-listening-audit.json');
+      await file.writeAsString(report.json, flush: true);
+      if (!_current(report)) return;
+      final saved = await const MethodChannel(
+        'com.mesting.music/share',
+      ).invokeMethod<bool>('saveNeteaseListeningAudit', {'path': file.path});
+      if (!mounted || !_current(report)) return;
+      showMusicNotice(
+        context,
+        icon: Icons.check_rounded,
+        title: saved == true ? '完整诊断已保存到下载目录' : '已打开系统分享',
+        message: '',
+      );
+    } on Object {
+      if (mounted && _current(report)) {
+        showMusicNotice(
+          context,
+          icon: Icons.error_outline,
+          title: '导出失败，请重试',
+          message: '',
+        );
+      }
+    } finally {
+      // Native saving or copying has completed before discarding the staging file.
+      try {
+        await file?.delete();
+      } on FileSystemException {
+        /* Best effort. */
+      }
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Widget _fact(String label, String value) => Padding(
@@ -223,8 +275,20 @@ class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
                               ),
                           _fact(
                             '开始播放记录',
-                            '${report.starts['events']} 条，最近播放匹配 ${report.starts['recentPlayConfirmed']} 条',
+                            '${report.starts['events']} 条，最近播放逐次匹配 ${report.starts['recentPlayConfirmed']} 条',
                           ),
+                          if ((report.starts['legacyRecentPlayMatches']
+                                  as int) >
+                              0)
+                            _fact(
+                              '旧版按曲目匹配',
+                              '${report.starts['legacyRecentPlayMatches']} 条',
+                            ),
+                          _fact(
+                            '官方足迹采样',
+                            '${report.footprintObservationCount} 条',
+                          ),
+                          const Text('跨日核对时，请在当天及之后两天刷新云村听歌足迹，跨周时选回播放所在周。'),
                           const SizedBox(height: 16),
                           Text(
                             '历史字段检查',
@@ -253,6 +317,14 @@ class _AuditPageState extends ConsumerState<NeteaseListeningAuditPage> {
                             key: const ValueKey('audit-export'),
                             onPressed: () => _preview(report),
                             child: const Text('预览并复制脱敏 JSON'),
+                          ),
+                          const SizedBox(height: 8),
+                          BetaGlassButton(
+                            key: const ValueKey('audit-export-file'),
+                            onPressed: _exporting
+                                ? null
+                                : () => _exportFile(report),
+                            child: const Text('导出完整 JSON 文件'),
                           ),
                         ],
                       );

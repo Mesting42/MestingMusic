@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
+import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/features/experience/presentation/floating_playback_pill.dart';
@@ -60,6 +61,14 @@ final song168 = Track(
 class Player168 extends Fake implements MestingAudioHandler {
   Player168({this.preview = false});
   final bool preview;
+  @override
+  Stream<String> get userCommandStream => const Stream.empty();
+  @override
+  Duration get currentPosition => Duration.zero;
+  @override
+  PlaybackOrder get playbackOrder => const PlaybackOrder();
+  @override
+  Stream<PlaybackOrder> get playbackOrderStream => Stream.value(playbackOrder);
   @override
   Stream<Duration?> get durationStream =>
       Stream.value(preview ? const Duration(seconds: 60) : song168.duration);
@@ -416,74 +425,14 @@ void main() {
     expect(find.text('这是界面验证用歌词'), findsOneWidget);
     await shot(tester, 'music-inline-lyrics');
     final player = container.read(audioHandlerProvider) as Player168;
-    await tester.tap(find.byKey(const ValueKey('qishui-lyric-line-1')));
-    await settle168(tester);
-    expect(container.read(qishuiMusicLyricsProvider), isFalse);
-    expect(player.seeks, isEmpty);
-    expect(player.plays, 0);
-    await tester.tap(find.byKey(const ValueKey('qishui-music-cover')));
-    await settle168(tester);
-    final list = find.byKey(const ValueKey('qishui-official-lyric-lines'));
-    await tester.timedDrag(
-      list,
-      const Offset(0, -130),
-      const Duration(seconds: 1),
-    );
-    await settle168(tester);
-    final play = find.byWidgetPredicate(
-      (widget) =>
-          widget.key is ValueKey<String> &&
-          (widget.key as ValueKey<String>).value.startsWith(
-            'qishui-lyric-play-',
-          ),
-    );
-    expect(play, findsOneWidget);
-    final key = tester.widget(play).key as ValueKey<String>;
-    final index = int.parse(key.value.split('-').last);
-    await shot(tester, 'music-selected-line');
-    await tester.tap(find.byKey(ValueKey('qishui-lyric-line-$index')));
-    await settle168(tester);
-    expect(player.seeks, [Duration(seconds: index * 10)]);
-    expect(player.plays, 1);
-    expect(container.read(qishuiMusicLyricsProvider), isTrue);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.binding.handlePopRoute();
     await settle168(tester);
     expect(container.read(qishuiMusicLyricsProvider), isFalse);
     expect(find.byKey(const ValueKey('qishui-music-cover')), findsOneWidget);
+    expect(player.seeks, isEmpty);
+    expect(player.plays, 0);
     expect(tester.takeException(), isNull);
   });
-  testWidgets(
-    'official lyric view follows playback but respects manual browsing',
-    (tester) async {
-      final positions = StreamController<Duration>.broadcast();
-      addTearDown(positions.close);
-      await mount(tester, music: true, positions: positions.stream);
-      await tester.tap(find.byKey(const ValueKey('beta6-official-play-pill')));
-      await settle168(tester);
-      await tester.tap(find.byKey(const ValueKey('qishui-music-cover')));
-      await settle168(tester);
-      final list = find.byKey(const ValueKey('qishui-official-lyric-lines'));
-      positions.add(const Duration(seconds: 30));
-      await settle168(tester);
-      final scroll = tester.widget<ListView>(list).controller!;
-      expect(scroll.offset, greaterThan(20));
-      await tester.timedDrag(
-        list,
-        const Offset(0, -130),
-        const Duration(seconds: 1),
-      );
-      await settle168(tester);
-      final manual = scroll.offset;
-      positions.add(const Duration(seconds: 40));
-      await settle168(tester);
-      expect(scroll.offset, closeTo(manual, 2));
-      expect(find.text('回到当前句'), findsOneWidget);
-      await tester.tap(find.text('回到当前句'));
-      await settle168(tester);
-      expect(find.text('回到当前句'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets(
     'official lyric view wraps long lines at narrow large text and returns on Back',

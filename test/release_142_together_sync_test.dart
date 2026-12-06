@@ -56,9 +56,9 @@ const _outsideQueue = Track(
 class SyntheticTogetherRoom {
   Map<String, dynamic>? latest, replay;
   int sequence = 0, failSongReads = 0;
-  bool delayHeartbeat = false;
+  bool delayHeartbeat = false, playlistOnly = false;
   List<String> playlist = ['17', '18'];
-  int playlistWrites = 0;
+  int playlistWrites = 0, songReads = 0;
   final writes = <Map<String, dynamic>>[];
   final clients = <http.Client>[];
   http.Response reply(Map<String, Object?> fields) => http.Response(
@@ -79,7 +79,7 @@ class SyntheticTogetherRoom {
         if (delayHeartbeat && path.endsWith('/heartbeat')) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
-        data = {'commandInfo': replay ?? latest};
+        if (!playlistOnly) data = {'commandInfo': replay ?? latest};
       } else if (path.endsWith('/sync/list/command/report')) {
         final body = eapiBody(request);
         final value = jsonDecode('${body['playlistParam']}') as Map;
@@ -88,8 +88,10 @@ class SyntheticTogetherRoom {
       } else if (path.endsWith('/sync/playlist/get')) {
         data = {
           'playlist': {'displayList': playlist},
+          if (playlistOnly) 'commandInfo': latest,
         };
       } else if (path.contains('song/detail')) {
+        songReads++;
         if (failSongReads > 0) {
           failSongReads--;
           throw http.ClientException('Synthetic transient song read');
@@ -143,6 +145,24 @@ class _LateTrackPlayer extends FakeTogetherPlayer {
     await super.apply(queue, id, position, playing);
     // Model a media-item publication delivered after the apply Future returns.
     Timer.run(() => trackController.add(track!.id));
+  }
+}
+
+class _RetryableRoomPlayer extends FakeTogetherPlayer {
+  int failures = 0;
+
+  @override
+  Future<void> apply(
+    List<Track> queue,
+    String id,
+    Duration position,
+    bool playing,
+  ) async {
+    if (failures == 0) {
+      failures++;
+      throw StateError('Synthetic first decoder timeout');
+    }
+    await super.apply(queue, id, position, playing);
   }
 }
 
@@ -228,6 +248,74 @@ void main() {
       },
     );
   }
+
+  test(
+    'platform activation restores a confirmed room and its own latest song',
+    () async {
+      await prepare();
+      // Returning to the platform must follow its authoritative snapshot even
+      // when the last command originally came from this local account.
+      room.latest = {
+        'targetSongId': '18',
+        'playStatus': 'PLAY',
+        'progress': 12000,
+        'serverSeq': ++room.sequence,
+        'userId': '7',
+      };
+      await controllers.first.restoreOnActivation();
+      for (
+        var attempt = 0;
+        attempt < 40 && players.first.track?.platformSongId != '18';
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(controllers.first.active, isTrue);
+      expect(players.first.track?.platformSongId, '18');
+      expect(players.first.playing, isTrue);
+      expect(players.first.position, const Duration(seconds: 12));
+      expect(room.writes, isEmpty);
+    },
+  );
+
+  test('a returning owner retries its failed playlist command', () async {
+    await prepare();
+    room.playlistOnly = true;
+    room.latest = {
+      'targetSongId': '18',
+      'playStatus': 'PLAY',
+      'progress': 36000,
+      'serverSeq': ++room.sequence,
+      'userId': '7',
+    };
+    final player = _RetryableRoomPlayer()
+      ..track = _first
+      ..tracks = [_first, _second]
+      ..playing = false;
+    players.add(player);
+    final music = room.music('7');
+    final returning = NeteaseTogetherController(
+      music: music,
+      player: player,
+      messages: NeteaseMessagesRepository(music),
+      isCurrent: () => true,
+      automaticTimer: false,
+    );
+    controllers.add(returning);
+    final catalogReads = room.songReads;
+
+    await returning.restoreOnActivation();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.failures, 1);
+    expect(player.playing, isFalse);
+    await returning.tick();
+
+    expect(player.track?.platformSongId, '18');
+    expect(player.playing, isTrue);
+    expect(player.position, const Duration(seconds: 36));
+    expect(room.songReads, catalogReads);
+    expect(room.writes, isEmpty);
+  });
 
   test('an older response cannot undo a newer server play state', () async {
     await prepare();

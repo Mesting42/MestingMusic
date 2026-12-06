@@ -8,7 +8,6 @@ import 'package:mesting_music/features/themes/music_application_theme.dart';
 import 'package:mesting_music/features/themes/music_theme_tokens.dart';
 import 'package:mesting_music/features/themes/theme_controller.dart';
 import 'package:mesting_music/features/themes/theme_gallery_page.dart';
-import 'package:mesting_music/shared/widgets/liquid_glass_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/ui_fix_capture.dart';
 
@@ -59,17 +58,13 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
-void _expectSheet(WidgetTester tester, Brightness brightness) {
-  final context = tester.element(find.byKey(liquidGlassSheetSurfaceKey));
+void _expectPage(WidgetTester tester, Brightness brightness) {
+  final page = find.byKey(const ValueKey('theme-gallery-page'));
+  final context = tester.element(page);
   expect(Theme.of(context).brightness, brightness);
-  final decoration =
-      tester
-              .widget<DecoratedBox>(find.byKey(liquidGlassSurfaceBodyKey))
-              .decoration
-          as BoxDecoration;
   expect(
-    decoration.color,
-    MusicThemeTokens.forBrightness(brightness).glassStrong.withValues(alpha: 1),
+    tester.widget<Scaffold>(page).backgroundColor,
+    Theme.of(context).colorScheme.surface,
   );
   expect(
     context.musicThemeTokens.textPrimary,
@@ -108,7 +103,7 @@ void main() {
   }
 
   testWidgets(
-    'open dress-up sheet follows light dark and system without losing route or scroll',
+    'open dress-up page follows light dark and system without losing route or scroll',
     (tester) async {
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.light;
@@ -116,8 +111,8 @@ void main() {
         tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
       );
       await open(tester);
-      _expectSheet(tester, Brightness.light);
-      final panel = find.byKey(const ValueKey('theme-gallery-sheet-content'));
+      _expectPage(tester, Brightness.light);
+      final panel = find.byKey(const ValueKey('theme-gallery-page'));
       final route = ModalRoute.of(tester.element(panel));
       final scroll = find
           .descendant(of: panel, matching: find.byType(Scrollable))
@@ -141,7 +136,7 @@ void main() {
       expect(offset, greaterThan(0));
       await tester.tap(find.byKey(const ValueKey('theme-mode-classic-dark')));
       await _frames(tester);
-      _expectSheet(tester, Brightness.dark);
+      _expectPage(tester, Brightness.dark);
       await captureUiFix(
         tester,
         'dress-up-switched-dark',
@@ -158,7 +153,7 @@ void main() {
       expect(ModalRoute.of(tester.element(panel)), same(route));
       await tester.tap(find.byKey(const ValueKey('theme-mode-classic')));
       await _frames(tester);
-      _expectSheet(tester, Brightness.light);
+      _expectPage(tester, Brightness.light);
       await captureUiFix(
         tester,
         'dress-up-switched-light',
@@ -169,7 +164,7 @@ void main() {
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.dark;
       await _frames(tester);
-      _expectSheet(tester, Brightness.dark);
+      _expectPage(tester, Brightness.dark);
       await captureUiFix(
         tester,
         'dress-up-system-dark',
@@ -178,7 +173,7 @@ void main() {
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.light;
       await _frames(tester);
-      _expectSheet(tester, Brightness.light);
+      _expectPage(tester, Brightness.light);
       await captureUiFix(
         tester,
         'dress-up-system-light',
@@ -197,7 +192,7 @@ void main() {
           initial: app == Brightness.dark ? 'classic-dark' : 'classic',
           local: app == Brightness.dark ? Brightness.light : Brightness.dark,
         );
-        _expectSheet(tester, app);
+        _expectPage(tester, app);
         expect(tester.takeException(), isNull);
       },
     );

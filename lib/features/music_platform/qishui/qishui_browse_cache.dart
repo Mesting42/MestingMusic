@@ -10,6 +10,8 @@ class QishuiBrowseCachePolicy {
   static bool allows(String path) =>
       const {
         '/luna/discover/mix',
+        '/luna/discover',
+        '/luna/feed/playlist-square',
         '/luna/feed',
         '/luna/feed/recommend',
         '/luna/feed/song-tab',

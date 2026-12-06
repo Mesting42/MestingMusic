@@ -1,3 +1,4 @@
+import '../../../../core/platform/windows_webview.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';
@@ -236,6 +237,8 @@ class WebViewLxScriptEngine implements LxScriptEngine {
           await controller.loadHtmlString('<html></html>');
         } catch (_) {
           /* Platform teardown. */
+        } finally {
+          await disposeWindowsWebView(controller.platform);
         }
       }());
     }

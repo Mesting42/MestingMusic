@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:ring_download_sdk/ring_download_sdk.dart';
 
+import '../../../core/platform/distribution_channel.dart';
 import '../domain/app_update_models.dart';
+import '../domain/release_history.dart';
+import 'app_update_release_source.dart';
 import 'app_update_repository.dart';
 
 /// One lifecycle-aware SDK instance for Music's update feature. No user login,
@@ -15,13 +18,18 @@ abstract interface class AppUpdateStatisticsSource {
 }
 
 class RingAppUpdateTransport extends AppUpdateDownloadTransport
-    implements AppUpdateStatisticsSource {
+    implements AppUpdateStatisticsSource, AppUpdateReleaseSource {
   RingAppUpdateTransport({
     required UpdateDirectoryProvider directoryProvider,
     RingDownloadSdk Function(RingDownloadConfig)? sdkFactory,
+    String appId = 'music',
   }) : _directoryProvider = directoryProvider,
-       _sdkFactory = sdkFactory ?? RingDownloadSdk.new;
+       _sdkFactory = sdkFactory ?? RingDownloadSdk.new,
+       _appId = appId;
 
+  static const windowsAppId = 'music-windows';
+
+  final String _appId;
   final UpdateDirectoryProvider _directoryProvider;
   final RingDownloadSdk Function(RingDownloadConfig) _sdkFactory;
   Future<RingDownloadSdk>? _sdkFuture;
@@ -68,7 +76,7 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
       }
       return _sdkFactory(
         RingDownloadConfig(
-          appId: 'music',
+          appId: _appId,
           enableP2P: true,
           enableP8P: true,
           p8pReceiverFirstIce: true,
@@ -84,13 +92,55 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
     }
   }
 
-  static RingDownloadRequest requestFor(AppUpdateManifest manifest) {
+  /// Windows compares the service's generic build code, never Android's code.
+  @override
+  Future<AppUpdateManifest> latest() async {
+    try {
+      final release = await (await _sdk()).latestRelease();
+      final build = release.versionCode;
+      if (build == null ||
+          build <= 0 ||
+          release.url.path != '/$_appId/download') {
+        throw const AppUpdateException('Windows 发布信息不完整', code: 'manifest');
+      }
+      return AppUpdateManifest(
+        packageName: DistributionChannel.packageName,
+        versionName: release.version,
+        versionCode: build,
+        minimumVersionCode: 1,
+        mandatory: false,
+        title: '发现新版本',
+        releaseNotes: release.releaseNotes.isNotEmpty
+            ? release.releaseNotes
+            : notesForMusicVersion(release.version),
+        apkUrl: release.url,
+        apkBackupUrl: release.backupUrl,
+        downloadEtag: release.etag,
+        sha256: release.sha256,
+        sizeBytes: release.fileSize,
+        publishedAt: DateTime.now().toUtc(),
+      );
+    } on RingDownloadException catch (error) {
+      throw switch (error.code) {
+        RingDownloadError.invalidMetadata || RingDownloadError.invalidRequest =>
+          const AppUpdateException('Windows 发布信息不完整', code: 'manifest'),
+        _ => const AppUpdateException('无法连接 Windows 更新服务', code: 'network'),
+      };
+    }
+  }
+
+  static RingDownloadRequest requestFor(
+    AppUpdateManifest manifest, {
+    bool windows = false,
+  }) {
     final external = !RingDownloadRequest.hostedHosts.contains(
       manifest.apkUrl.host.toLowerCase(),
     );
     final backup = manifest.apkBackupUrl;
     return RingDownloadRequest(
-      releaseId: 'music-${manifest.versionCode}-${manifest.sha256}',
+      releaseId: windows
+          ? 'hosted:${manifest.sha256}'
+          : 'music-${manifest.versionCode}-${manifest.sha256}',
       version: manifest.versionName,
       url: manifest.apkUrl,
       backupUrl:
@@ -103,7 +153,8 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
           : backup,
       fileSize: manifest.sizeBytes,
       sha256: manifest.sha256,
-      androidVersionCode: manifest.versionCode,
+      androidVersionCode: windows ? null : manifest.versionCode,
+      versionCode: windows ? manifest.versionCode : null,
       etag: manifest.downloadEtag ?? '',
     );
   }
@@ -128,7 +179,9 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
       if (_disposed || cancellationToken?.isCancelled == true) {
         throw const RingDownloadException(RingDownloadError.cancelled);
       }
-      task = sdk.download(requestFor(manifest));
+      task = sdk.download(
+        requestFor(manifest, windows: _appId == windowsAppId),
+      );
       _active = task;
       final observedTask = task;
       _publishStatistics(task.latestStatistics);
@@ -211,14 +264,18 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
   @override
   Future<void> rememberInstallation(AppUpdateManifest manifest) async {
     try {
-      await (await _sdk()).rememberInstallation(requestFor(manifest));
+      await (await _sdk()).rememberInstallation(
+        requestFor(manifest, windows: _appId == windowsAppId),
+      );
     } catch (_) {}
   }
 
   @override
   Future<void> reportInstallationFailure(AppUpdateManifest manifest) async {
     try {
-      await (await _sdk()).reportInstallationFailure(requestFor(manifest));
+      await (await _sdk()).reportInstallationFailure(
+        requestFor(manifest, windows: _appId == windowsAppId),
+      );
     } catch (_) {}
   }
 

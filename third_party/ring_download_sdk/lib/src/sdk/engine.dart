@@ -14,6 +14,7 @@ import 'network.dart';
 import 'direct_https.dart';
 import 'receive_buffer.dart';
 import 'sharing_resources.dart';
+import 'platform_support.dart';
 
 /// Internal seam for meaningful SDK contract tests without WebRTC mocks leaking
 /// into the public enterprise integration API.
@@ -109,13 +110,15 @@ class DefaultRingTransferEngine
       networkReader: RingNetwork.read,
       networkEvents: RingNetwork.events,
       isAndroid: config.enableP2P && Platform.isAndroid,
+      platformSupported: Platform.isWindows ? config.enableP2P : null,
       uploadBudget: config.enableP2P && Platform.isAndroid
           ? AppUpgradeUploadBudget.mobile
           : null,
       receiveBufferFactory: config.enableP2P && Platform.isAndroid
           ? () => RingRtcReceiveBufferOwner(onDiagnostic: config.onDiagnostic)
           : null,
-      allowSharing: config.allowSharing,
+      allowSharing:
+          config.allowSharing && RingPlatformSupport.current.cacheSharing,
       enableP8P: config.enableP8P,
       p8pPeerRaceLimit: config.p8pPeerRaceLimit,
       p8pSourcePortDiversity: config.p8pSourcePortDiversity,
@@ -163,6 +166,7 @@ class DefaultRingTransferEngine
       p2pClient: _p2p,
       httpsHeadStart: true,
       allowExternalHttps: true,
+      fileExtension: Platform.isWindows ? 'exe' : 'apk',
       supportDirectoryLoader: () async {
         final parent =
             config.storageDirectory ?? await getApplicationSupportDirectory();
@@ -178,6 +182,7 @@ class DefaultRingTransferEngine
       );
       _sharingResources!.setEnabled(config.allowSharing);
     }
+    if (Platform.isWindows) _p2p.setResourcesAllowed(false);
   }
 
   final RingDownloadConfig config;
@@ -239,7 +244,7 @@ class DefaultRingTransferEngine
   AppUpgradeInfo _metadata(RingDownloadRequest request) => AppUpgradeInfo(
     releaseId: 'ring:${config.appId}:${request.releaseId}',
     versionName: request.version,
-    versionCode: request.androidVersionCode ?? 0,
+    versionCode: request.artifactVersionCode ?? 0,
     releaseNotes: '',
     forceUpdate: false,
     downloadUrl: request.url.toString(),
@@ -249,7 +254,7 @@ class DefaultRingTransferEngine
     downloadSlug: config.appId,
     downloadBackupUrl: request.backupUrl?.toString() ?? '',
     downloadEtag: request.etag,
-    downloadVersionCode: request.androidVersionCode,
+    downloadVersionCode: request.artifactVersionCode,
   );
 
   @override
@@ -257,11 +262,9 @@ class DefaultRingTransferEngine
     RingDownloadRequest request,
     void Function(int, int) onProgress,
     CancelToken cancelToken,
-  ) {
+  ) async {
     if (_disposed) {
-      return Future<File>.error(
-        const RingDownloadException(RingDownloadError.disposed),
-      );
+      throw const RingDownloadException(RingDownloadError.disposed);
     }
     _statisticsStarted = true;
     _statisticsHosted = request.usesHostedService;
@@ -282,28 +285,32 @@ class DefaultRingTransferEngine
         onBodyBytes: (bytes) => _directBodyBytes += bytes,
       ).download(request, onProgress, cancelToken);
     }
-    return _client.download(
-      info: _metadata(request),
-      url: request.url.toString(),
-      backupUrl: request.backupUrl?.toString(),
-      refreshRelease: () async {
-        final next = await config.refreshRelease?.call(request);
-        if (next == null) return null;
-        next.validate(appId: config.appId);
-        // An update to another release belongs to a NEW task. Do not silently
-        // switch identity under a caller's existing verification receipt.
-        if (next.releaseId != request.releaseId ||
-            next.sha256.toLowerCase() != request.sha256.toLowerCase() ||
-            next.fileSize != request.fileSize ||
-            next.version != request.version ||
-            next.androidVersionCode != request.androidVersionCode) {
-          return null;
-        }
-        return _metadata(next);
-      },
-      onProgress: onProgress,
-      cancelToken: cancelToken,
-    );
+    try {
+      return await _client.download(
+        info: _metadata(request),
+        url: request.url.toString(),
+        backupUrl: request.backupUrl?.toString(),
+        refreshRelease: () async {
+          final next = await config.refreshRelease?.call(request);
+          if (next == null) return null;
+          next.validate(appId: config.appId);
+          // An update to another release belongs to a NEW task. Do not silently
+          // switch identity under a caller's existing verification receipt.
+          if (next.releaseId != request.releaseId ||
+              next.sha256.toLowerCase() != request.sha256.toLowerCase() ||
+              next.fileSize != request.fileSize ||
+              next.version != request.version ||
+              next.artifactVersionCode != request.artifactVersionCode) {
+            return null;
+          }
+          return _metadata(next);
+        },
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+      );
+    } on AppUpgradeV40IntegrityException {
+      throw const RingDownloadException(RingDownloadError.integrity);
+    }
   }
 
   void _diagnostic(RingDownloadDiagnostic event) {
@@ -340,19 +347,27 @@ class DefaultRingTransferEngine
 
   @override
   void setSharingEnabled(bool enabled) {
+    if (!RingPlatformSupport.current.cacheSharing) {
+      _p2p.setSharingEnabled(false);
+      return;
+    }
     _p2p.setSharingEnabled(enabled);
     _sharingResources?.setEnabled(enabled);
   }
 
   @override
-  bool get sharingResourcesAllowed => _sharingResources?.allowed ?? true;
+  bool get sharingResourcesAllowed =>
+      !Platform.isWindows && (_sharingResources?.allowed ?? true);
   @override
   Stream<bool> get sharingResourceAvailability =>
       _sharingResources?.changes ?? const Stream.empty();
 
   @override
   Future<bool> restoreSharing(RingDownloadRequest request, File file) async {
-    if (_disposed || !config.enableP2P || !request.usesHostedService) {
+    if (_disposed ||
+        !config.enableP2P ||
+        !request.usesHostedService ||
+        !RingPlatformSupport.current.cacheSharing) {
       return false;
     }
     final resources = _sharingResources;
@@ -365,7 +380,7 @@ class DefaultRingTransferEngine
       expectedVersion: request.version,
       expectedFileSize: request.fileSize,
       expectedSha256: request.sha256.toLowerCase(),
-      expectedVersionCode: request.androidVersionCode,
+      expectedVersionCode: request.artifactVersionCode,
     );
   }
 

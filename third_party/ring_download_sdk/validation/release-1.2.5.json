@@ -1,0 +1,57 @@
+{
+  "version": "1.2.5",
+  "channel": "stable",
+  "released_at": "2026-11-20",
+  "candidate_version": "1.2.5-dev.2",
+  "implementation_identical_to_accepted_candidate_except_version_constant": true,
+  "regression": {
+    "formal_full_tests": 739,
+    "verify_log_sha256": "4cb4dc6fb90115b6c013a1e6767b990adc5fb3a0af3b8e75c79ea1c319b8a6fb",
+    "static_analysis": "passed",
+    "music_host_tests": 38,
+    "music_host_skipped": 3
+  },
+  "android": {
+    "signed": true,
+    "alignment_16KiB_verified": true,
+    "test_APK_sha256": "863a37bd1ffb71456f11b8ee92576fab8a49e6335b2bb6b2e4be3b5c1dbd5405",
+    "native_hash_ab": {
+      "all_sha_verified": true,
+      "release_sha256": "1729ffbe5007b95ada5d0253b48ba5f825175bf38744906a751d5cfe1c0a2730",
+      "pairs": 6,
+      "baseline": {
+        "rounds": 6,
+        "median_sdk_full_sha_ms": 2599.469,
+        "median_host_finalize_sha_ms": 2395.809,
+        "slowest_finalization_ms": 6171.614,
+        "median_host_ready_ms": 21241.33,
+        "slowest_host_ready_ms": 25723.579,
+        "max_repeat_reserved_bytes": 1048576
+      },
+      "native_hash": {
+        "rounds": 6,
+        "median_sdk_full_sha_ms": 150.253,
+        "median_host_finalize_sha_ms": 124.009,
+        "slowest_finalization_ms": 795.308,
+        "median_host_ready_ms": 15194.5785,
+        "slowest_host_ready_ms": 18200.317,
+        "max_repeat_reserved_bytes": 0
+      }
+    },
+    "cancellation": {
+      "reservations_after": 0,
+      "native_releases": 3,
+      "session_left": true
+    }
+  },
+  "node_upgrade_required": false,
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "limitations": [
+    "One tablet on a validated unmetered Wi-Fi connection.",
+    "The Music diagnostic APK uses the candidate SDK hash and a host-side hash optimization.",
+    "App developers publish their own signed host APKs."
+  ]
+}

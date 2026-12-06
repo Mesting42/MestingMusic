@@ -2,7 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../app/windows/desktop_page_frame.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import '../../features/themes/music_typography.dart';
 import '../../features/themes/theme_pack/theme_pack.dart';
 import 'beta_control_scope.dart';
@@ -15,8 +17,18 @@ import 'beta_secondary_music_layout.dart';
 /// using Qishui. This scope changes presentation only, never platform/account
 /// ownership or any music page outside the settings route.
 class AppleSettingsScope extends StatelessWidget {
-  const AppleSettingsScope({required this.child, super.key});
+  const AppleSettingsScope({
+    required this.child,
+    this.paintBackdrop = true,
+    super.key,
+  });
   final Widget child;
+
+  /// Embedded settings share their profile's continuous page backdrop.
+  final bool paintBackdrop;
+
+  static const lightProfileCard = Color(0xfff5f5f7);
+
   static bool contains(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_AppleSettingsMarker>() !=
       null;
@@ -26,8 +38,20 @@ class AppleSettingsScope extends StatelessWidget {
     final theme = Theme.of(context);
     // Grouped settings use the platform's neutral backing. A selected theme
     // pack keeps its own page/card palette and remains a presentation choice.
-    final scheme = hasBikiniTheme(context)
-        ? theme.colorScheme
+    final original = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final themed = hasBikiniTheme(context);
+    final scheme = !paintBackdrop
+        ? original.copyWith(
+            surfaceContainerLow: dark || themed
+                ? Color.alphaBlend(
+                    original.onSurface.withValues(alpha: .075),
+                    original.surface,
+                  )
+                : lightProfileCard,
+          )
+        : themed
+        ? original
         : theme.colorScheme.copyWith(
             surface: theme.brightness == Brightness.dark
                 ? Colors.black
@@ -85,9 +109,10 @@ class AppleSettingsScope extends StatelessWidget {
             ),
           ),
         ),
-        child: ColoredBox(
-          color: scheme.surface,
-          child: _AppleSettingsMarker(child: child),
+        child: _AppleSettingsMarker(
+          child: paintBackdrop
+              ? ColoredBox(color: scheme.surface, child: child)
+              : child,
         ),
       ),
     );
@@ -123,7 +148,19 @@ class AppleSettingsPage extends StatelessWidget {
   final bool wrapMusicLayout;
   final Key? pageKey;
   @override
-  Widget build(BuildContext context) => !DistributionChannel.isBeta
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? AppleSettingsScope(
+          paintBackdrop: false,
+          child: DesktopPageFrame(
+            title: title,
+            subtitle: subtitle,
+            actions: actions,
+            pageKey: pageKey,
+            maxWidth: 1080,
+            child: child,
+          ),
+        )
+      : !DistributionChannel.isBeta
       ? Scaffold(
           appBar: AppBar(title: Text(title), actions: actions),
           body: child,

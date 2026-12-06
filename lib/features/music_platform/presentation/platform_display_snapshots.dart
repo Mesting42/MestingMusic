@@ -9,8 +9,12 @@ import '../music_platform_providers.dart';
 /// become a disk key, diagnostic label, image request header or exported value.
 typedef PlatformDisplayOwner = (String?, String?);
 
-PlatformDisplayOwner platformDisplayOwner(PlatformSession? session) =>
-    (session?.ownerId, session?.token);
+PlatformDisplayOwner platformDisplayOwner(
+  PlatformSession? session, {
+  MusicPlatform? guest,
+}) => session == null && guest != null
+    ? ('guest:${guest.name}', null)
+    : (session?.ownerId, session?.token);
 
 class _DisplaySnapshot {
   _DisplaySnapshot(this.value, this.covers);

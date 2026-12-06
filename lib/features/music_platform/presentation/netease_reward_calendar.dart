@@ -15,6 +15,7 @@ import '../../themes/beta_appearance.dart';
 import '../domain/platform_rewards.dart' show rewardDateKey;
 import '../netease/netease_rewards.dart';
 import '../netease/netease_rewards_provider.dart';
+import '../netease/netease_official_free_listen.dart';
 import '../netease/ad_probe/netease_ad_probe_page.dart';
 import '../retained_kugou_scope.dart';
 import 'platform_reward_day.dart';
@@ -32,6 +33,7 @@ class NeteaseRewardCalendar extends ConsumerWidget {
     if (state.ownerId == null ||
         state.loading ||
         state.action != null ||
+        state.officialFreeListenBusy ||
         ref.read(diagnosticActivityProvider)) {
       return;
     }
@@ -69,6 +71,23 @@ class NeteaseRewardCalendar extends ConsumerWidget {
     );
   }
 
+  void _openOfficialFreeListen(BuildContext context, WidgetRef ref) {
+    final route = ModalRoute.of(context);
+    final tab = embedded ? DefaultTabController.maybeOf(context) : null;
+    unawaited(
+      ref
+          .read(neteaseRewardsProvider.notifier)
+          .openOfficialFreeListen(
+            stillOnPage: () =>
+                context.mounted &&
+                route?.isCurrent == true &&
+                (tab?.index ?? 0) == 0 &&
+                WidgetsBinding.instance.lifecycleState ==
+                    AppLifecycleState.resumed,
+          ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(neteaseRewardsProvider);
@@ -78,6 +97,7 @@ class NeteaseRewardCalendar extends ConsumerWidget {
     final enabled =
         state.ownerId != null &&
         state.action == null &&
+        !state.officialFreeListenBusy &&
         !state.loading &&
         !diagnostic;
     final day = state.snapshot?.now ?? ref.read(neteaseRewardClockProvider)();
@@ -109,7 +129,7 @@ class NeteaseRewardCalendar extends ConsumerWidget {
       );
     } else {
       body = QuietPullToRefresh(
-        enabled: !state.loading && state.action == null,
+        enabled: enabled,
         onRefresh: controller.refresh,
         child: ListView(
           key: const PageStorageKey('netease-reward-scroll'),
@@ -144,9 +164,7 @@ class NeteaseRewardCalendar extends ConsumerWidget {
                         ),
                         IconButton(
                           tooltip: '刷新网易云签到与免费听',
-                          onPressed: state.loading || state.action != null
-                              ? null
-                              : controller.refresh,
+                          onPressed: enabled ? controller.refresh : null,
                           icon: state.loading
                               ? const CupertinoActivityIndicator()
                               : const Icon(CupertinoIcons.arrow_clockwise),
@@ -328,9 +346,8 @@ class NeteaseRewardCalendar extends ConsumerWidget {
                     _FreeListenCard(
                       state: state,
                       enabled: enabled,
-                      onClaim: () =>
-                          unawaited(_act(context, ref, controller.ads)),
-                      onStop: controller.stopAds,
+                      onOpenOfficial: () =>
+                          _openOfficialFreeListen(context, ref),
                     ),
                     const SizedBox(height: 16),
                     BetaGlassButton(
@@ -351,30 +368,33 @@ class NeteaseRewardCalendar extends ConsumerWidget {
     return Scaffold(
       key: const ValueKey('netease-reward-calendar'),
       backgroundColor: scheme.surface,
-      appBar: embedded ? null : AppBar(title: const Text('网易云签到与免费听')),
+      appBar: embedded
+          ? null
+          : AppBar(
+              leading: const Center(child: BetaGlassBackButton()),
+              title: const Text('网易云签到与免费听'),
+            ),
       body: body,
     );
   }
 }
 
-/// The quota and daily milestone are platform facts. Batch-confirmed claims
-/// are displayed separately and never substituted for the server's ad count.
+/// Show the platform's balance and task progress beside the official task entry.
 class _FreeListenCard extends StatelessWidget {
   const _FreeListenCard({
     required this.state,
     required this.enabled,
-    required this.onClaim,
-    required this.onStop,
+    required this.onOpenOfficial,
   });
   final NeteaseRewardState state;
   final bool enabled;
-  final VoidCallback onClaim, onStop;
+  final VoidCallback onOpenOfficial;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final free = state.snapshot?.freeListen;
-    final running = state.action == NeteaseRewardAction.ad;
+    final officialStatus = state.officialFreeListenStatus;
     final count = free?.adCount, target = free?.adTarget;
     final progress = count != null && target != null && target > 0
         ? (count / target).clamp(0.0, 1.0)
@@ -410,40 +430,43 @@ class _FreeListenCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              BetaGlassButton(
-                key: const ValueKey('netease-reward-claim-time'),
-                onPressed: onClaim,
-                interactionEnabled: enabled,
-                height: 48,
-                horizontalPadding: 15,
-                child: const Text('领时长'),
-              ),
-              BetaGlassButton(
-                key: const ValueKey('netease-reward-claim-ad'),
-                onPressed: running ? onStop : onClaim,
-                interactionEnabled: running || enabled,
-                height: 48,
-                horizontalPadding: 15,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      running
-                          ? CupertinoIcons.stop_circle
-                          : CupertinoIcons.play_rectangle,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(running ? '停止领取' : '广告领取'),
-                  ],
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: BetaGlassButton(
+              key: const ValueKey('netease-reward-claim-ad'),
+              onPressed: onOpenOfficial,
+              interactionEnabled: enabled,
+              height: 48,
+              horizontalPadding: 15,
+              child: Text(switch (officialStatus) {
+                NeteaseOfficialFreeListenStatus.opening => '读取任务中',
+                NeteaseOfficialFreeListenStatus.refreshing => '刷新时长中',
+                _ => '去网易云领时长',
+              }),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '请在官版网易云使用同一账号，返回后会自动刷新时长。',
+            style: TextStyle(
+              fontSize: MusicTypography.captionSize,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          if (officialStatus != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                officialStatus.message,
+                key: const ValueKey('netease-official-free-listen-status'),
+                style: TextStyle(
+                  fontSize: MusicTypography.footnoteSize,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
           const SizedBox(height: 18),
           Text(
             free?.todayFree == true
@@ -524,23 +547,6 @@ class _FreeListenCard extends StatelessWidget {
               ),
             ),
           ],
-          if (running || state.confirmedAds > 0) ...[
-            const SizedBox(height: 12),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                '本次已确认 ${state.confirmedAds} 次${state.adWaiting
-                    ? '，等待下一次领取'
-                    : running
-                    ? '，正在领取'
-                    : ''}',
-                style: TextStyle(
-                  color: scheme.onSurfaceVariant,
-                  fontSize: MusicTypography.footnoteSize,
-                ),
-              ),
-            ),
-          ],
           if (state.freeListenStale || free == null) ...[
             const SizedBox(height: 10),
             Text(
@@ -558,16 +564,6 @@ class _FreeListenCard extends StatelessWidget {
               style: TextStyle(
                 color: scheme.onSurfaceVariant,
                 fontSize: MusicTypography.captionSize,
-              ),
-            ),
-          ],
-          if (!running && state.message != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              state.message!,
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: MusicTypography.footnoteSize,
               ),
             ),
           ],

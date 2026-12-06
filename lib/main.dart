@@ -18,6 +18,8 @@ import 'app/startup_visibility_gate.dart';
 import 'core/audio/mesting_audio_handler.dart';
 import 'core/audio/playback_providers.dart';
 import 'core/platform/distribution_channel.dart';
+import 'core/platform/windows_desktop.dart';
+import 'core/platform/windows_webview.dart';
 import 'features/music_platform/platform_credits.dart';
 import 'features/music_platform/discovery_startup_cache.dart';
 import 'core/database/app_database.dart';
@@ -41,6 +43,7 @@ Future<void> notificationBackgroundMain() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (isWindowsDesktop) WindowsWebViewPlatform.register();
   StartupTimingProbe.start();
   if (DistributionChannel.isBeta) PlatformCredits.register();
   final preferences = await SharedPreferences.getInstance();

@@ -8,10 +8,12 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/audio/playback_providers.dart';
+import '../../core/audio/playback_mode.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../shared/models/track.dart';
 import '../library/library_providers.dart';
 import 'data/platform_recommendations.dart';
+import 'guest_platform.dart';
 import 'music_platform_providers.dart';
 
 final platformRecommendationsProvider = Provider<PlatformRecommendations>((
@@ -159,9 +161,11 @@ class PlatformRecommendationSession {
   Future<void> start(
     PlatformRecommendationKind source,
     List<Track> tracks,
-    int index,
-  ) async {
-    if (tracks.isEmpty || _disposed) return;
+    int index, {
+    PlaybackOrder? order,
+    bool Function()? ownerCurrent,
+  }) async {
+    if (tracks.isEmpty || _disposed || ownerCurrent?.call() == false) return;
     _flush();
     final generation = ++_generation;
     kind = source;
@@ -179,6 +183,11 @@ class PlatformRecommendationSession {
       tracks,
       initialIndex: index,
       recommendationContext: true,
+      playbackOrder: order,
+      ownerCurrent: () =>
+          !_disposed &&
+          generation == _generation &&
+          ownerCurrent?.call() != false,
     );
     if (!_disposed && generation == _generation) {
       unawaited(handler.prefetchRadioTracks(force: true));
@@ -316,6 +325,14 @@ final platformRecommendationSessionProvider =
 /// Listen once at application scope, independent of which player is visible.
 /// Completion/favorite reports apply only to the active FM queue's provenance.
 final platformRecommendationBindingProvider = Provider<void>((ref) {
+  if (ref.watch(activeGuestPlatformProvider) != null) {
+    // A guest queue has no personal FM session. Do not append a different
+    // service's tracks after the visitor's explicit selection.
+    ref.read(audioHandlerProvider)
+      ..invalidateRadioRecommendations()
+      ..configureRadioTrackLoader((_) async => const []);
+    return;
+  }
   if (ref.watch(usesQishuiProvider)) {
     final feed = ref.watch(qishuiFeedScopeProvider);
     ref

@@ -173,6 +173,15 @@ class LiquidGlassSwitch extends StatefulWidget {
   /// less for cheaper captures, `0.0` for the device pixel ratio.
   final double pixelRatio;
 
+  /// Opt the small track capture into full refraction on Skia, independently
+  /// of the default glass quality of the rest of the app.
+  final bool enableSkiaRefraction;
+
+  /// Preview the track color during a drag and publish only the released
+  /// value. Hosts with persisted settings can use this to avoid intermediate
+  /// writes or toggles from cancelled gestures.
+  final bool commitOnRelease;
+
   const LiquidGlassSwitch({
     super.key,
     required this.value,
@@ -186,6 +195,8 @@ class LiquidGlassSwitch extends StatefulWidget {
     this.style,
     this.reserveSwellRoom = false,
     this.pixelRatio = 1.0,
+    this.enableSkiaRefraction = false,
+    this.commitOnRelease = false,
   });
 
   /// The tuned default thumb glass: a clear pill — refraction and rim
@@ -395,7 +406,8 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
     _tickerLast = elapsed;
     if (dt <= 0) return;
 
-    bool busy = _pointerDown;
+    // Once a desktop press settles, pointer moves provide their own frames.
+    bool busy = _pointerDown && !widget.commitOnRelease;
 
     // The thumb morph — expand and contract carry the two different
     // springs, chosen by which way the target points.
@@ -509,7 +521,8 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
     if (!_isDragging && elapsed >= _tapTimeThreshold) _isDragging = true;
 
     final double fingerTravel = _localX(globalPosition) - _startFingerX;
-    if (fingerTravel.abs() > kTouchSlop) _didMoveFar = true;
+    final double dragSlop = widget.commitOnRelease ? 4.0 : kTouchSlop;
+    if (fingerTravel.abs() > dragSlop) _didMoveFar = true;
     final newCenterX = _startThumbCX + fingerTravel;
 
     // The sqrt rubber band: past a resting position the thumb advances by the
@@ -529,7 +542,7 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
     }
     _thumbCX = clamped;
 
-    _checkEdgeToggle(clamped);
+    if (!widget.commitOnRelease) _checkEdgeToggle(clamped);
     setState(() {});
   }
 
@@ -554,6 +567,19 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
   void _handleUp() {
     if (!_pointerDown) return;
     _pointerDown = false;
+    if (widget.commitOnRelease) {
+      // The host's value drives the resting state, including rejected updates
+      // and changes that arrived while the thumb was held.
+      _isOn = widget.value;
+      final bool next =
+          _didMoveFar ? _thumbCX >= (_minThumbCX + _maxThumbCX) / 2 : !_isOn;
+      if (_isOn != next) {
+        LiquidGlassHaptics.lightImpact();
+        widget.onChanged(next);
+      }
+      _settleAfterRelease();
+      return;
+    }
     final elapsed = DateTime.now().difference(_downTime).inMicroseconds / 1e6;
 
     // Distance decides first, time second. A gesture that carried the thumb
@@ -594,11 +620,17 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
   void _handleCancel() {
     if (!_pointerDown) return;
     final elapsed = DateTime.now().difference(_downTime).inMicroseconds / 1e6;
-    if (_didMoveFar || elapsed >= _tapTimeThreshold) {
+    if (!widget.commitOnRelease &&
+        (_didMoveFar || elapsed >= _tapTimeThreshold)) {
       _handleUp();
       return;
     }
     _pointerDown = false;
+    if (widget.commitOnRelease) _isOn = widget.value;
+    _settleAfterRelease();
+  }
+
+  void _settleAfterRelease() {
     _morphTarget = 0;
     _thumbSpringTarget = _targetThumbCX;
     _ensureTicking();
@@ -647,12 +679,29 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
     // faint enough past the outline that the pill sits on it.
     final double restOutset = _impellerGlass ? 0.0 : 0.5;
 
+    LiquidGlassSwitchTrack track(double fraction) => LiquidGlassSwitchTrack(
+          key: _trackKey,
+          value: _isOn,
+          layout: l,
+          tint: widget.activeColor,
+          offColor: widget.inactiveColor,
+          // The rest thumb is painted above the captured track. Cut the
+          // glass's outline into the track only as the thumb lifts.
+          showRestThumb: false,
+          pinchFraction: _morph,
+          travelFraction: travelFraction,
+          pillWidth: pillW,
+          pillHeight: pillH,
+          cornerStyle: _surfaceCorner,
+          holeCornerStyle: pillCorner,
+          fraction: fraction,
+        );
+
     final Widget view = SizedBox(
       width: viewWidth,
       height: viewHeight,
-      child: LiquidGlassView.withPositionedLenses(
+      child: LiquidGlassView(
         controller: _viewController,
-        honorBackdropAlpha: true,
         // One lens: a batch would only force the padded rect clip on it.
         batch: false,
         pixelRatio: widget.pixelRatio,
@@ -660,46 +709,27 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
         // rest, started the frame the pill lifts off it, stopped once the
         // pill is solid again. The view still snapshots once on mount.
         realTimeCapture: false,
+        captureOnScheduledFrames: widget.enableSkiaRefraction,
+        enableSkiaRefraction: widget.enableSkiaRefraction,
         useSync: true,
         backgroundWidget: Stack(
           children: [
-            // The track: a static capsule whose colour cross-fades over
-            // 0.25 s on every toggle, carrying the pinch under the glass.
             Positioned(
               left: padX,
               top: trackTop,
-              child: TweenAnimationBuilder<double>(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-                tween: Tween<double>(end: _isOn ? 1.0 : 0.0),
-                builder: (context, t, _) => LiquidGlassSwitchTrack(
-                  key: _trackKey,
-                  value: _isOn,
-                  layout: l,
-                  tint: widget.activeColor,
-                  offColor: widget.inactiveColor,
-                  // The rest pill rides INSIDE the lens instead, so it
-                  // sits on top of the glass rather than under it.
-                  showRestThumb: false,
-                  // No hole at rest: the track is one plain capsule until
-                  // the thumb starts to lift.
-                  pinchFraction: _morph,
-                  travelFraction: travelFraction,
-                  pillWidth: pillW,
-                  pillHeight: pillH,
-                  // Two families, not one: the capsule and its shrunken copy
-                  // are surfaces; the hole belongs to the pill it is cut for.
-                  cornerStyle: _surfaceCorner,
-                  holeCornerStyle: pillCorner,
-                  // Time-driven, not travel-driven: the colour belongs to
-                  // the state flip, and crosses under a held thumb.
-                  fraction: t,
-                ),
-              ),
+              // Match the desktop thumb's travel without a second animation
+              // ticking under it. The original track fades after state flips.
+              child: widget.commitOnRelease
+                  ? track(travelFraction)
+                  : TweenAnimationBuilder<double>(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                      tween: Tween<double>(end: _isOn ? 1.0 : 0.0),
+                      builder: (_, fraction, __) => track(fraction),
+                    ),
             ),
           ],
         ),
-        children: const [],
         // The thumb is a layout-driven [LiquidGlassLens] in the view's
         // child slot: on Skia it refracts this view's captured track, on
         // Impeller the live backdrop — same material resolution the
@@ -807,24 +837,31 @@ class _LiquidGlassSwitchState extends State<LiquidGlassSwitch>
     // The footprint is the track alone; the capture paints around it
     // through the OverflowBox, clipped by nobody — the Flutter reading
     // of unclipped. The gesture surface is the track either way.
+    final Widget gestureSurface = RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: widget.commitOnRelease,
+      gestures: liquidGlassEagerPanGestures(
+        debugOwner: this,
+        onDown: _handleDown,
+        onMove: _handleMove,
+        onUp: _handleUp,
+        onCancel: _handleCancel,
+      ),
+      child: OverflowBox(
+        maxWidth: viewWidth,
+        maxHeight: viewHeight,
+        child: view,
+      ),
+    );
     final Widget control = SizedBox(
       width: l.width,
       height: l.height,
-      child: RawGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        gestures: liquidGlassEagerPanGestures(
-          debugOwner: this,
-          onDown: _handleDown,
-          onMove: _handleMove,
-          onUp: _handleUp,
-          onCancel: _handleCancel,
-        ),
-        child: OverflowBox(
-          maxWidth: viewWidth,
-          maxHeight: viewHeight,
-          child: view,
-        ),
-      ),
+      // A PanGestureRecognizer also reports onEnd for an accepted pointer's
+      // cancellation. Clear the preview before that callback can commit it.
+      child: widget.commitOnRelease
+          ? Listener(
+              onPointerCancel: (_) => _handleCancel(), child: gestureSurface)
+          : gestureSurface,
     );
 
     if (!widget.reserveSwellRoom) return control;

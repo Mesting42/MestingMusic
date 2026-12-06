@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../core/platform/windows_desktop.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,10 +40,12 @@ class NeteaseTogetherPlayerHeader extends ConsumerStatefulWidget {
   const NeteaseTogetherPlayerHeader({
     required this.onManage,
     this.foreground = Colors.white,
+    this.compactDesktop = false,
     super.key,
   });
   final VoidCallback onManage;
   final Color foreground;
+  final bool compactDesktop;
   @override
   ConsumerState<NeteaseTogetherPlayerHeader> createState() =>
       _TogetherHeaderState();
@@ -52,10 +55,155 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
   @override
   void initState() {
     super.initState();
+    // Windows restores as soon as the account's controller is created.
+    if (isWindowsDesktop) return;
     ref.listenManual(neteaseTogetherControllerProvider, (previous, next) {
       if (next != null) Future.microtask(next.restore);
     }, fireImmediately: true);
   }
+
+  Widget _status(NeteaseTogetherController controller, bool hasPeer) {
+    final compact = widget.compactDesktop;
+    final message = !hasPeer
+        ? '等待朋友加入'
+        : controller.error != null
+        ? '连接暂时中断，正在重连'
+        : null;
+    return message == null
+        ? _TogetherElapsed(
+            controller: controller,
+            foreground: widget.foreground,
+            compact: compact,
+          )
+        : Text(
+            message,
+            textAlign: compact ? TextAlign.start : TextAlign.center,
+            maxLines: compact ? 1 : null,
+            overflow: compact ? TextOverflow.ellipsis : null,
+            style: TextStyle(
+              color: widget.foreground,
+              fontSize: compact || hasPeer
+                  ? MusicTypography.footnoteSize
+                  : MusicTypography.subheadlineSize,
+            ),
+          );
+  }
+
+  Widget _distanceAction(
+    NeteaseTogetherController controller, {
+    bool iconOnly = false,
+  }) {
+    final label = controller.locating
+        ? '正在获取位置…'
+        : controller.locationEnabled
+        ? controller.distance.label
+        : '开启位置查看距离';
+    final compact = widget.compactDesktop;
+    final button = TextButton(
+      key: const ValueKey('together-distance-action'),
+      onPressed: controller.locating
+          ? null
+          : controller.locationEnabled
+          ? widget.onManage
+          : () => requestTogetherLocation(context, controller),
+      style: TextButton.styleFrom(
+        foregroundColor: widget.foreground.withValues(alpha: .85),
+        disabledForegroundColor: widget.foreground.withValues(alpha: .7),
+        minimumSize: Size(iconOnly ? 36 : 48, compact ? 34 : 48),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+        tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
+      ),
+      child: iconOnly
+          ? const Icon(CupertinoIcons.location, size: 17)
+          : Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: compact ? 1 : null,
+              overflow: compact ? TextOverflow.ellipsis : null,
+              style: const TextStyle(fontSize: MusicTypography.footnoteSize),
+            ),
+    );
+    return iconOnly ? Tooltip(message: label, child: button) : button;
+  }
+
+  /// Place the existing room and location actions in a single compact row
+  /// above the desktop cover, without adding height to the whole column.
+  Widget _desktopRoom(
+    NeteaseTogetherController controller,
+    NeteasePerson self,
+    NeteasePerson? peer,
+    String manageLabel,
+  ) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: LayoutBuilder(
+      builder: (context, area) => Row(
+        key: const ValueKey('player-together-header'),
+        spacing: 4,
+        children: [
+          Expanded(
+            child: TextButton(
+              onPressed: widget.onManage,
+              style: TextButton.styleFrom(
+                foregroundColor: widget.foreground,
+                minimumSize: const Size(0, 42),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Semantics(
+                label: manageLabel,
+                child: Row(
+                  spacing: 9,
+                  children: [
+                    SizedBox(
+                      width: 58,
+                      height: 34,
+                      child: Stack(
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: _Portrait(person: self, size: 28),
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: _Portrait(person: peer, size: 28),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _status(controller, peer != null),
+                          if (controller.presenceNotice case final notice?)
+                            Text(
+                              notice,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: widget.foreground.withValues(alpha: .75),
+                                fontSize: MusicTypography.captionSize,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Keep the room status legible on a snapped window. The location
+          // action retains its full tooltip and target when shown as an icon.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 130),
+            child: _distanceAction(controller, iconOnly: area.maxWidth < 342),
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +219,12 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
                 .firstOrNull ??
             controller.self;
         final peer = controller.peers.firstOrNull;
+        final manageLabel = peer == null
+            ? '一起听，等待朋友加入，管理房间'
+            : '与${peer.name}一起听，管理房间';
+        if (widget.compactDesktop) {
+          return _desktopRoom(controller, self, peer, manageLabel);
+        }
         return Padding(
           key: const ValueKey('player-together-header'),
           padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
@@ -79,9 +233,7 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
             children: [
               Semantics(
                 button: true,
-                label: peer == null
-                    ? '一起听，等待朋友加入，管理房间'
-                    : '与${peer.name}一起听，管理房间',
+                label: manageLabel,
                 child: InkResponse(
                   onTap: widget.onManage,
                   radius: 60,
@@ -111,55 +263,8 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
                   ),
                 ),
               ),
-              if (peer == null)
-                Text(
-                  '等待朋友加入',
-                  style: TextStyle(
-                    color: widget.foreground,
-                    fontSize: MusicTypography.subheadlineSize,
-                  ),
-                )
-              else if (controller.error != null)
-                Text(
-                  '连接暂时中断，正在重连',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: widget.foreground,
-                    fontSize: MusicTypography.footnoteSize,
-                  ),
-                )
-              else
-                _TogetherElapsed(
-                  controller: controller,
-                  foreground: widget.foreground,
-                ),
-              TextButton(
-                key: const ValueKey('together-distance-action'),
-                onPressed: controller.locating
-                    ? null
-                    : controller.locationEnabled
-                    ? widget.onManage
-                    : () => requestTogetherLocation(context, controller),
-                style: TextButton.styleFrom(
-                  foregroundColor: widget.foreground.withValues(alpha: .85),
-                  disabledForegroundColor: widget.foreground.withValues(
-                    alpha: .7,
-                  ),
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                child: Text(
-                  controller.locating
-                      ? '正在获取位置…'
-                      : controller.locationEnabled
-                      ? controller.distance.label
-                      : '开启位置查看距离',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: MusicTypography.footnoteSize,
-                  ),
-                ),
-              ),
+              _status(controller, peer != null),
+              _distanceAction(controller),
               if (controller.presenceNotice != null)
                 Text(
                   controller.presenceNotice!,
@@ -178,8 +283,9 @@ class _TogetherHeaderState extends ConsumerState<NeteaseTogetherPlayerHeader> {
 }
 
 class _Portrait extends StatelessWidget {
-  const _Portrait({this.person});
+  const _Portrait({this.person, this.size = 52});
   final NeteasePerson? person;
+  final double size;
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(2),
@@ -188,22 +294,27 @@ class _Portrait extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
     ),
     child: person == null
-        ? const SizedBox.square(
-            dimension: 52,
+        ? SizedBox.square(
+            dimension: size,
             child: Icon(
               CupertinoIcons.person_add,
               color: Colors.white70,
-              size: 25,
+              size: size * .48,
             ),
           )
-        : NeteasePersonAvatar(person!, size: 52),
+        : NeteasePersonAvatar(person!, size: size),
   );
 }
 
 class _TogetherElapsed extends StatefulWidget {
-  const _TogetherElapsed({required this.controller, required this.foreground});
+  const _TogetherElapsed({
+    required this.controller,
+    required this.foreground,
+    required this.compact,
+  });
   final NeteaseTogetherController controller;
   final Color foreground;
+  final bool compact;
   @override
   State<_TogetherElapsed> createState() => _TogetherElapsedState();
 }
@@ -228,9 +339,13 @@ class _TogetherElapsedState extends State<_TogetherElapsed> {
   Widget build(BuildContext context) {
     return Text(
       widget.controller.togetherDurationLabel,
-      textAlign: TextAlign.center,
+      textAlign: widget.compact ? TextAlign.start : TextAlign.center,
+      maxLines: widget.compact ? 1 : null,
+      overflow: widget.compact ? TextOverflow.ellipsis : null,
       style: TextStyle(
-        fontSize: MusicTypography.subheadlineSize,
+        fontSize: widget.compact
+            ? MusicTypography.footnoteSize
+            : MusicTypography.subheadlineSize,
         color: widget.foreground,
       ),
     );

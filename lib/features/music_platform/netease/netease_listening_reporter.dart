@@ -21,6 +21,8 @@ import '../domain/membership_badge.dart';
 import 'netease_footprint.dart';
 import 'netease_listening_source.dart';
 import 'netease_native_journal.dart';
+import 'netease_recent_readback.dart';
+import 'footprint/official_footprint.dart';
 
 final neteaseFootprintProvider = FutureProvider.autoDispose<NeteaseFootprint?>((
   ref,
@@ -92,7 +94,7 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
     }
     _track(feed.currentTrack);
     _observePlayback(feed.currentState);
-    _schedule(_recover);
+    _scheduleRecovery(verify: observeLifecycle);
   }
   final Future<bool> Function(Track)? verifyLocalRecording;
   final ListeningAudioFeed feed;
@@ -107,7 +109,10 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
   ActualListeningCounter? _counter;
   String? _event;
   DateTime? _startedAt;
-  Future<void> _tail = Future.value();
+  Future<void> _writes = Future.value();
+  Future<void>? _network;
+  bool _uploadRequested = false, _readbackRequested = false;
+  String? _readbackDay;
   bool _disposed = false;
   bool _awaitingState = false;
   int _serial = 0;
@@ -119,8 +124,70 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
   DateTime? _lastEligibilityCheck;
   bool _grantCheckInFlight = false;
   final String owner;
-  void _schedule(Future<void> Function() action) {
-    _tail = _tail.then((_) => action()).catchError((Object _) {});
+  late final _recentReadback = NeteaseRecentReadback(
+    music: music,
+    store: store,
+    owner: owner,
+    clock: clock,
+    current: () => !_disposed && current(),
+  );
+
+  Map<String, Object?> _transportFields(Track song, DateTime capturedAt) => {
+    'protocolVersion': music.desktopLogEnabled
+        ? neteaseDesktopLogVersion
+        : music.nativeLogEnabled
+        ? 3
+        : 2,
+    if (music.desktopLogEnabled || music.nativeLogEnabled)
+      'eventlogtime': capturedAt.millisecondsSinceEpoch ~/ 1000,
+    if (music.desktopLogEnabled) ...{
+      'resourceTimeSeconds': song.duration.inSeconds,
+      'downloaded': song.hasLocalAudio,
+    },
+  };
+
+  /// Playback writes must survive a slow server response. Only local journal
+  /// operations run in this lane. A committed row can then wake the sender.
+  void _schedule(
+    Future<void> Function() action, {
+    bool upload = false,
+    bool verify = false,
+  }) {
+    _writes = store
+        .serializeNeteaseWrite(owner, () async {
+          await action();
+          _requestNetwork(upload: upload, verify: verify);
+        })
+        .catchError((Object _) {});
+  }
+
+  void _requestNetwork({bool upload = false, bool verify = false}) {
+    if (!upload && !verify || !current()) return;
+    _uploadRequested |= upload;
+    _readbackRequested |= verify && !_disposed;
+    if (_network != null) return;
+    if (!_uploadRequested && !_readbackRequested) return;
+    _network = store.serializeNeteaseNetwork(owner, _drainNetwork).whenComplete(
+      () {
+        _network = null;
+        // A commit can arrive while the previous drain is completing.
+        _requestNetwork(upload: _uploadRequested, verify: _readbackRequested);
+      },
+    );
+  }
+
+  Future<void> _drainNetwork() async {
+    while (current() && (_uploadRequested || _readbackRequested)) {
+      final upload = _uploadRequested, verify = _readbackRequested;
+      _uploadRequested = _readbackRequested = false;
+      try {
+        if (upload) await _sendQueued();
+        if (verify && !_disposed && current()) await _recentReadback.observe();
+      } on Object {
+        // The journal retains the last durable state. A later playback edge
+        // can wake the sender without reissuing any uncertain write.
+      }
+    }
   }
 
   void _track(Track? track, {bool repeat = false}) {
@@ -305,28 +372,34 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
       await store.put(
         owner: owner,
         id: '$event:start',
-        kind: 'netease-startplay',
+        kind: music.desktopLogEnabled
+            ? neteaseDesktopStartKind
+            : neteaseStartKind,
         payload: {
           'id': songId,
           'audioOrigin': origin.toJson(),
           'reportingEligibility': ?grant,
           'title': song.title,
           'startlogtime': startedAt.millisecondsSinceEpoch ~/ 1000,
-          'protocolVersion': music.nativeLogEnabled ? 3 : 2,
-          if (music.nativeLogEnabled)
-            'eventlogtime': startedAt.millisecondsSinceEpoch ~/ 1000,
+          'startedAtMs': startedAt.millisecondsSinceEpoch,
+          ..._transportFields(song, startedAt),
         },
-        now: clock.now,
+        now: startedAt,
         state: ListeningSyncState.queued,
       );
-      await _sendQueued();
-    });
+    }, upload: true);
   }
 
   void checkpoint() {
     if (_grantExpired || _song == null) _observePlayback(feed.currentState);
     final song = _song, event = _event, counter = _counter;
-    if (song == null || event == null || counter == null) return;
+    final day = footprintDay(clock.now);
+    final changedDay = _readbackDay != day;
+    _readbackDay = day;
+    if (song == null || event == null || counter == null) {
+      if (changedDay && observeLifecycle) _requestNetwork(verify: true);
+      return;
+    }
     final heard = counter.sample();
     final mediaMs = counter.sampleMediaMilliseconds();
     final startedAt = _startedAt;
@@ -343,8 +416,7 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
         measuredAt: measuredAt,
         close: false,
       );
-      if (current()) await _verifyRecent();
-    });
+    }, verify: true);
   }
 
   void _finish({String endReason = 'interrupt'}) {
@@ -370,8 +442,7 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
         endReason: endReason,
         close: true,
       );
-      if (current()) await _sendQueued();
-    });
+    }, upload: true);
   }
 
   Future<void> _save(
@@ -407,44 +478,57 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
       'time': mediaMs ~/ 1000,
       'realtime': heard ~/ 1000,
       'startlogtime': startedAt.millisecondsSinceEpoch ~/ 1000,
+      'startedAtMs': startedAt.millisecondsSinceEpoch,
+      'measuredAtMs': measuredAt.millisecondsSinceEpoch,
+      if (close) 'closedAtMs': measuredAt.millisecondsSinceEpoch,
       'mediaHeardMs': mediaMs,
-      'protocolVersion': music.nativeLogEnabled ? 3 : 2,
+      ..._transportFields(song, measuredAt),
       // New checkpoints retain an interruption fallback if the process ends.
       // A measured close replaces it with the actual completion reason. Old
       // rows are never rewritten merely to introduce this field.
       'endReason': endReason,
-      if (music.nativeLogEnabled) ...{
-        'eventlogtime': measuredAt.millisecondsSinceEpoch ~/ 1000,
-      },
       'heardMs': heard,
       'sourceid': 0,
       'title': song.title,
     };
-    await store.put(
-      owner: owner,
-      id: event,
-      kind: 'netease-scrobble',
-      payload: payload,
-      now: clock.now,
-      state: ListeningSyncState.open,
-    );
-    final row = await store.entry(owner, event);
-    if (row != null) {
-      await store.change(
-        row,
-        close ? ListeningSyncState.queued : ListeningSyncState.open,
-        clock.now,
-        expected: ListeningSyncState.open,
-        payload: payload,
-      );
-    }
+    final state = close ? ListeningSyncState.queued : ListeningSyncState.open;
+    // A close must reach disk with its final duration and queue state together.
+    // Never change an already closed or dispatched row with a late checkpoint.
+    await store.database.transaction(() async {
+      final row = await store.entry(owner, event);
+      if (row == null) {
+        await store.put(
+          owner: owner,
+          id: event,
+          kind: music.desktopLogEnabled
+              ? neteaseDesktopDurationKind
+              : neteaseDurationKind,
+          payload: payload,
+          now: measuredAt,
+          state: state,
+        );
+      } else if (row.state == ListeningSyncState.open) {
+        await store.change(
+          row,
+          state,
+          measuredAt,
+          expected: ListeningSyncState.open,
+          payload: payload,
+        );
+      }
+    });
   }
 
-  Future<void> _recover() async {
+  void _scheduleRecovery({bool verify = false}) {
+    final active = _event;
+    _schedule(() => _recover(active), upload: true, verify: verify);
+  }
+
+  Future<void> _recover(String? active) async {
     if (!current()) return;
     final rows = await store.entries(
       owner,
-      kinds: {'netease-scrobble', 'netease-startplay'},
+      kinds: neteaseListeningKinds,
       states: {ListeningSyncState.open},
     );
     for (final row in rows) {
@@ -452,10 +536,11 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
       if (!canSendNeteaseListeningRecord(
         row.payload,
         nativeLogEnabled: music.nativeLogEnabled,
+        desktopLogEnabled: music.desktopLogEnabled,
       )) {
         continue;
       }
-      if (row.id != _event) {
+      if (row.id != active) {
         await store.change(
           row,
           ListeningSyncState.queued,
@@ -464,45 +549,116 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
         );
       }
     }
-    await _sendQueued();
   }
 
   Future<void> _sendQueued() async {
     final rows = await store.entries(
       owner,
-      kinds: {'netease-scrobble', 'netease-startplay'},
+      kinds: neteaseListeningKinds,
       states: {ListeningSyncState.queued},
     );
+    int queuedAt(ListeningSyncEntry row) {
+      final captured = row.number(
+        neteaseStartKinds.contains(row.kind) ? 'startedAtMs' : 'measuredAtMs',
+      );
+      return captured > 0 ? captured : row.createdAt.millisecondsSinceEpoch;
+    }
+
+    // The database date column has second resolution. Keep starts before
+    // duration events on a tie, including old rows with no capture timestamp.
+    rows.sort((a, b) {
+      final byTime = queuedAt(a).compareTo(queuedAt(b));
+      if (byTime != 0) return byTime;
+      final byKind = (neteaseStartKinds.contains(b.kind) ? 1 : 0).compareTo(
+        neteaseStartKinds.contains(a.kind) ? 1 : 0,
+      );
+      return byKind != 0 ? byKind : a.id.compareTo(b.id);
+    });
     for (final pending in rows) {
       if (!current()) return;
       var row = pending;
       if (!canSendNeteaseListeningRecord(
         row.payload,
         nativeLogEnabled: music.nativeLogEnabled,
+        desktopLogEnabled: music.desktopLogEnabled,
       )) {
         continue;
       }
+      final started = neteaseStartKinds.contains(row.kind);
+      final desktop = isNeteaseDesktopListeningKind(row.kind);
+      if (desktop && !started) {
+        // PLD can follow only a confirmed PLV from the same play. A failed
+        // or uncertain start cannot be replayed just to unlock the duration.
+        final start = await store.entry(owner, '${row.id}:start');
+        if (start?.kind != neteaseDesktopStartKind ||
+            start?.state != ListeningSyncState.accepted) {
+          if (start?.state != ListeningSyncState.queued) {
+            await store.change(
+              row,
+              ListeningSyncState.interrupted,
+              clock.now,
+              expected: ListeningSyncState.queued,
+              payload: {
+                ...row.payload,
+                'reportTransport': neteaseDesktopLogTransport,
+                'blockedByStartReceipt': true,
+              },
+            );
+          }
+          continue;
+        }
+      }
       final native = row.number('protocolVersion') == 3;
-      if (native) {
-        final claimed = await claimNeteaseNativeLog(store, row, clock.now);
+      final useLogFile = desktop || native;
+      final transport = desktop
+          ? neteaseDesktopLogTransport
+          : native
+          ? 'android-bi-v3'
+          : 'weblog';
+      final dispatchedAt = clock.now;
+      final dispatchMetadata = {
+        'dispatchedAtMs': dispatchedAt.millisecondsSinceEpoch,
+        'reportTransport': transport,
+      };
+      final sentPayload = {...row.payload, ...dispatchMetadata};
+      if (useLogFile) {
+        final claimed = await claimNeteaseNativeLog(
+          store,
+          row,
+          dispatchedAt,
+          dispatchMetadata: dispatchMetadata,
+        );
         if (claimed == null) continue;
         row = claimed;
       } else if (!await store.change(
         row,
         ListeningSyncState.dispatched,
-        clock.now,
+        dispatchedAt,
         expected: ListeningSyncState.queued,
+        payload: sentPayload,
       )) {
         continue;
       }
-      if (!current()) return;
-      final started = row.kind == 'netease-startplay';
+      if (!current()) {
+        // No transport was invoked after this claim, so a later session may
+        // safely send the row under the original owner.
+        await store.change(
+          row,
+          ListeningSyncState.queued,
+          clock.now,
+          expected: ListeningSyncState.dispatched,
+          payload: pending.payload,
+        );
+        return;
+      }
       final mediaSeconds = row.number('time');
       final realSeconds = row.payload.containsKey('realtime')
           ? row.number('realtime')
           : row.number('heardMs') > 0
           ? row.number('heardMs') ~/ 1000
           : mediaSeconds;
+      var outcome = ListeningSyncState.accepted;
+      int? businessCode;
       try {
         final epoch = RegExp(r'^netease-play:(\d+):').firstMatch(row.id);
         final originalStart = row.number('startlogtime') > 0
@@ -519,8 +675,8 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
           sourceId: '${row.payload['sourceid'] ?? 0}',
           realSeconds: realSeconds,
           startedAt: originalStart,
-          nativeSequence: native ? row.number('nativeSequence') : null,
-          eventTime: native
+          nativeSequence: useLogFile ? row.number('nativeSequence') : null,
+          eventTime: useLogFile
               ? DateTime.fromMillisecondsSinceEpoch(
                   row.number('eventlogtime') * 1000,
                 )
@@ -529,45 +685,42 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
           // contract rather than inventing a previously unrecorded reason.
           endReason: row.text('endReason').isNotEmpty
               ? row.text('endReason')
-              : native
+              : useLogFile
               ? 'interrupt'
               : 'playend',
+          desktop: desktop,
+          durationSeconds: row.number('resourceTimeSeconds'),
+          downloaded: row.payload['downloaded'] == true,
         );
-        await store.change(
-          row,
-          ListeningSyncState.accepted,
-          clock.now,
-          expected: ListeningSyncState.dispatched,
-        );
-        _traceSubmit(
-          started: started,
-          mediaSeconds: mediaSeconds,
-          realSeconds: realSeconds,
-          outcome: ListeningSyncState.accepted,
-          businessCode: int.tryParse('${response['code']}'),
-          native: native,
-        );
+        businessCode = int.tryParse('${response['code']}');
       } catch (e) {
-        final outcome = e is MusicPlatformException && e.code.isNotEmpty
+        outcome = e is MusicPlatformException && e.code.isNotEmpty
             ? ListeningSyncState.rejected
             : ListeningSyncState.unknown;
-        _traceSubmit(
-          started: started,
-          mediaSeconds: mediaSeconds,
-          realSeconds: realSeconds,
-          outcome: outcome,
-          native: native,
-          businessCode: e is MusicPlatformException
-              ? int.tryParse(e.code)
-              : null,
-        );
-        await store.change(
-          row,
-          outcome,
-          clock.now,
-          expected: ListeningSyncState.dispatched,
-        );
+        businessCode = e is MusicPlatformException
+            ? int.tryParse(e.code)
+            : null;
       }
+      final outcomeAt = clock.now;
+      await store.change(
+        row,
+        outcome,
+        outcomeAt,
+        expected: ListeningSyncState.dispatched,
+        payload: {
+          ...(useLogFile ? row.payload : sentPayload),
+          'outcomeAtMs': outcomeAt.millisecondsSinceEpoch,
+          'reportBusinessCode': ?businessCode,
+        },
+      );
+      _traceSubmit(
+        started: started,
+        mediaSeconds: mediaSeconds,
+        realSeconds: realSeconds,
+        outcome: outcome,
+        businessCode: businessCode,
+        transport: transport,
+      );
     }
   }
 
@@ -579,7 +732,7 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
     required int realSeconds,
     required ListeningSyncState outcome,
     int? businessCode,
-    bool native = false,
+    required String transport,
   }) {
     if (!LocalMusicDiagnostics.enabled) return;
     try {
@@ -587,7 +740,7 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
         'started': started,
         'mediaSeconds': mediaSeconds,
         'realtimeSeconds': realSeconds,
-        'transport': native ? 'android-bi-v3' : 'weblog',
+        'transport': transport,
         'outcome': outcome.name,
         'businessCode': ?businessCode,
       });
@@ -596,77 +749,30 @@ class NeteaseListeningReporter with WidgetsBindingObserver {
     }
   }
 
-  /// Log receipt is insufficient evidence of cloud indexing. Verify with the
-  /// account's read API, allowing a few checkpoints for eventual consistency.
-  /// These are read retries only; neither start nor duration writes are resent.
-  Future<void> _verifyRecent() async {
-    if (!current()) return;
-    final entries = await store.entries(
-      owner,
-      kinds: {'netease-startplay'},
-      states: {ListeningSyncState.accepted},
-    );
-    final pending = entries
-        .where(
-          (row) =>
-              canSendNeteaseListeningRecord(
-                row.payload,
-                nativeLogEnabled: music.nativeLogEnabled,
-              ) &&
-              row.payload['cloudConfirmed'] != true &&
-              row.number('verificationAttempts') < 3,
-        )
-        .take(10)
-        .toList();
-    if (pending.isEmpty || !current()) return;
-    try {
-      final result = await music.call('/record/recent/song', {'limit': 100});
-      if (!current()) return;
-      final recent = NeteaseMusicRepository.rows(
-        NeteaseMusicRepository.object(result['data'])['list'],
-      );
-      for (final row in pending) {
-        final found = recent.any((item) {
-          final data = NeteaseMusicRepository.object(item['data']);
-          final song = NeteaseMusicRepository.object(data['song']);
-          final id = '${song['id'] ?? data['id'] ?? item['id'] ?? ''}';
-          final played = int.tryParse('${item['playTime']}') ?? 0;
-          return id == '${row.payload['id']}' &&
-              played >= row.createdAt.millisecondsSinceEpoch - 2000;
-        });
-        await store.change(
-          row,
-          row.state,
-          clock.now,
-          expected: row.state,
-          payload: {
-            ...row.payload,
-            'cloudConfirmed': found,
-            'verificationAttempts': row.number('verificationAttempts') + 1,
-          },
-        );
-      }
-    } catch (_) {
-      /* Keep receipt and cloud confirmation distinct on read errors. */
-    }
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _song == null) {
-      _lastEligibilityCheck = null;
+    if (state == AppLifecycleState.resumed) {
+      if (_song == null) _lastEligibilityCheck = null;
+      _requestNetwork(verify: true);
     }
     checkpoint();
   }
 
-  Future<void> settle() => _tail;
+  Future<void> settle() async {
+    while (true) {
+      final writes = _writes;
+      await writes;
+      await _network;
+      if (identical(_writes, writes) && _network == null) return;
+    }
+  }
 
   /// Only journal rows known never to have been dispatched are eligible.
   /// Accepted/rejected/unknown rows and date-only daily aggregates are not
   /// converted into new events. The active track stays open until it ends.
   Future<void> recoverPending() {
-    _schedule(_recover);
-    return _tail;
+    _scheduleRecovery();
+    return settle();
   }
 
   void dispose() {
@@ -742,6 +848,7 @@ final neteaseListeningReporterProvider = Provider<NeteaseListeningReporter?>((
     },
     current: () =>
         ref.mounted &&
+        ref.read(usesNeteaseProvider) &&
         ref.read(neteaseListeningEnabledProvider) &&
         ref.read(platformAccountProvider).value?.ownerId == account.ownerId &&
         ref.read(platformAccountProvider).value?.token == account.token,
@@ -764,9 +871,7 @@ final neteaseListeningSummaryProvider =
       if (!ref.watch(usesNeteaseProvider) || account == null) {
         return const Stream.empty();
       }
-      final nativeEnabled = ref
-          .watch(neteaseMusicRepositoryProvider)
-          .nativeLogEnabled;
+      final music = ref.watch(neteaseMusicRepositoryProvider);
       return ref
           .watch(platformListeningSyncStoreProvider)
           .watchNeteaseTotals(account.ownerId)
@@ -777,7 +882,8 @@ final neteaseListeningSummaryProvider =
               if (row.state == ListeningSyncState.accepted.name) {
                 accepted += row.count;
               }
-              if (row.kind == 'netease-startplay' && row.confirmed) {
+              final started = neteaseStartKinds.contains(row.kind);
+              if (started && row.confirmed) {
                 confirmed += row.count;
               }
               if (row.state == ListeningSyncState.dispatched.name ||
@@ -789,9 +895,11 @@ final neteaseListeningSummaryProvider =
                 continue;
               }
               if ((!row.officialOrigin && !row.memberLocalOrigin) ||
-                  (!nativeEnabled && row.native)) {
+                  (!music.nativeLogEnabled && row.native) ||
+                  (!music.desktopLogEnabled &&
+                      isNeteaseDesktopListeningKind(row.kind))) {
                 held += row.count;
-              } else if (row.kind == 'netease-scrobble') {
+              } else if (!started) {
                 pendingSeconds += row.seconds;
               }
             }

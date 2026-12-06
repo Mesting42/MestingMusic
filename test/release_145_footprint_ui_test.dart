@@ -3,6 +3,7 @@ import 'package:mesting_music/features/music_platform/netease/footprint/listenin
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -11,7 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
+import 'package:mesting_music/core/database/app_database.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
+import 'package:mesting_music/features/library/library_providers.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/platform_backend_providers.dart';
@@ -114,9 +117,12 @@ void main() {
     bool compact = false,
   }) async {
     final preferences = await SharedPreferences.getInstance();
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
     final container = ProviderContainer(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
+        appDatabaseProvider.overrideWithValue(database),
         usesNeteaseProvider.overrideWithValue(true),
         platformAccountProvider.overrideWith(_Account145.new),
         officialFootprintSourceProvider.overrideWithValue(summary),

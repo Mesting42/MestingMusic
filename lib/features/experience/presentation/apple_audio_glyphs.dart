@@ -1,15 +1,30 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+
+import '../../../core/audio/audio_output_controller.dart';
 import 'airpods_pro_glyph.dart';
 
 enum AppleAudioGlyphKind {
   route,
   earphones,
+  headphones,
+  computer,
+  speaker,
   phone,
   speakerQuiet,
   speakerLoud,
   check,
 }
+
+AppleAudioGlyphKind appleGlyphForOutput(AudioOutputKind kind) => switch (kind) {
+  AudioOutputKind.phone => AppleAudioGlyphKind.phone,
+  AudioOutputKind.earphones => AppleAudioGlyphKind.earphones,
+  AudioOutputKind.headphones => AppleAudioGlyphKind.headphones,
+  AudioOutputKind.display ||
+  AudioOutputKind.system => AppleAudioGlyphKind.computer,
+  AudioOutputKind.remote => AppleAudioGlyphKind.route,
+  AudioOutputKind.speaker => AppleAudioGlyphKind.speaker,
+};
 
 /// Playback-destination vectors. The AirPods Pro symbol now uses its pinned
 /// original paths (see third_party/audio_glyphs/NOTICE.md). Native metadata
@@ -25,12 +40,22 @@ class AppleAudioGlyph extends StatelessWidget {
   final double size;
   final Color color;
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: CustomPaint(
-      size: Size.square(size),
-      painter: _GlyphPainter(kind, color),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final symbol = switch (kind) {
+      AppleAudioGlyphKind.headphones => CupertinoIcons.headphones,
+      AppleAudioGlyphKind.computer => CupertinoIcons.desktopcomputer,
+      AppleAudioGlyphKind.speaker => CupertinoIcons.hifispeaker_fill,
+      _ => null,
+    };
+    return ExcludeSemantics(
+      child: symbol != null
+          ? Icon(symbol, size: size, color: color)
+          : CustomPaint(
+              size: Size.square(size),
+              painter: _GlyphPainter(kind, color),
+            ),
+    );
+  }
 }
 
 class _GlyphPainter extends CustomPainter {
@@ -58,6 +83,11 @@ void paintAppleAudioGlyph(
     ..isAntiAlias = true
     ..color = color;
   switch (kind) {
+    case AppleAudioGlyphKind.headphones:
+    case AppleAudioGlyphKind.computer:
+    case AppleAudioGlyphKind.speaker:
+      // These device symbols are drawn by the Cupertino icon font.
+      break;
     case AppleAudioGlyphKind.route:
       pen
         ..style = PaintingStyle.stroke

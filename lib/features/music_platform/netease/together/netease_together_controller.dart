@@ -1,23 +1,33 @@
 import 'dart:async';
+import 'package:audio_service/audio_service.dart' show AudioProcessingState;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/audio/mesting_audio_handler.dart';
 import '../../../../core/audio/playback_providers.dart';
+import '../../../../core/platform/windows_desktop.dart';
+import '../../membership_badge_provider.dart';
+import 'netease_together_rights.dart';
 import '../../../../shared/models/track.dart';
 import '../../data/music_platform_api.dart';
 import '../../platform_backend_providers.dart';
 import '../netease_music_repository.dart';
 import '../netease_fallback.dart';
+import '../netease_track_sources.dart';
 import '../messages/netease_messages_repository.dart';
 import '../full/netease_manual_routes.dart';
 import 'together_presence.dart';
 import 'together_cumulative.dart';
 import 'together_playback_command.dart';
+import 'together_playback_stall.dart';
 import 'together_background_binding.dart';
 import 'together_sync_diagnostics.dart';
 import 'together_shared_playlist.dart';
+import 'together_source_sync.dart';
+import 'together_invitation.dart';
+
+export 'together_invitation.dart' show NeteaseTogetherInvitation;
 
 /// Kept outside pages so dismissing a sheet/chat cannot stop a room. Watching
 /// the account recreates and disposes the controller on logout/platform switch.
@@ -27,13 +37,35 @@ final neteaseTogetherControllerProvider = Provider<NeteaseTogetherController?>((
   if (!ref.watch(usesNeteaseProvider)) return null;
   ref.watch(neteaseMusicRepositoryProvider.select((m) => m.credential));
   final music = ref.read(neteaseMusicRepositoryProvider);
+  final player = _HandlerTogetherPlayer(
+    ref.watch(audioHandlerProvider),
+    () => ref.read(neteasePlaybackRequestsProvider).cancel(),
+  );
   final controller = NeteaseTogetherController(
     music: music,
-    player: _HandlerTogetherPlayer(
-      ref.watch(audioHandlerProvider),
-      () => ref.read(neteasePlaybackRequestsProvider).cancel(),
-    ),
+    player: player,
+    ownMembership: isWindowsDesktop
+        ? () async {
+            final membership = await ref
+                .read(neteaseOfficialMembershipProvider.future)
+                .timeout(const Duration(seconds: 4));
+            return membership?.tier != null &&
+                !(membership?.expiresAt?.isBefore(DateTime.now()) ?? false);
+          }
+        : null,
+    applyRights: isWindowsDesktop
+        ? (limited, reload, current) async {
+            final changed = ref
+                .read(neteaseTogetherLimitedProvider.notifier)
+                .update(limited);
+            if (changed && reload) {
+              await player.reopenForRoomRights(current);
+            }
+          }
+        : null,
     messages: ref.read(neteaseMessagesRepositoryProvider),
+    reloadPreferredSource: (current) =>
+        player.handler.reloadSynchronizedSource(current: current),
     isCurrent: () => music.api.session?.credentialId == music.credential,
   );
   // Returning from the background refreshes the official room snapshot even
@@ -77,8 +109,18 @@ abstract interface class NeteaseTogetherCancelablePlayer {
   void cancelPendingApplication();
 }
 
+/// The real audio handler exposes committed selections separately from the
+/// loading media item and its transient play/pause status.
+abstract interface class NeteaseTogetherSelectionPlayer {
+  Stream<SynchronizedTrackSelection> get selections;
+  bool hasBoundSong(String songId);
+}
+
 class _HandlerTogetherPlayer
-    implements NeteaseTogetherPlayer, NeteaseTogetherCancelablePlayer {
+    implements
+        NeteaseTogetherPlayer,
+        NeteaseTogetherCancelablePlayer,
+        NeteaseTogetherSelectionPlayer {
   _HandlerTogetherPlayer(this.handler, this.cancelSourceRequest);
   final MestingAudioHandler handler;
   final VoidCallback cancelSourceRequest;
@@ -93,6 +135,32 @@ class _HandlerTogetherPlayer
     if (owned != null && handler.cancelPendingTogetherPlayback(owned)) {
       cancelSourceRequest();
     }
+  }
+
+  /// Retire the previously open URL before opening the same song under the
+  /// new policy. A simultaneous user command supersedes this internal reload.
+  Future<void> reopenForRoomRights(bool Function() current) async {
+    final song = track;
+    if (song?.source != TrackSource.netease || !current()) return;
+    final queue = tracks;
+    final index = queue.indexWhere((candidate) => candidate.id == song!.id);
+    if (index < 0) return;
+    final wasPlaying = playing;
+    final resumeAt = position;
+    final paused = handler.pause(togetherGuard: current);
+    final revision = handler.transportRevision;
+    await paused;
+    bool own() => current() && handler.transportRevision == revision;
+    if (!own()) return;
+    // replaceQueue increments the transport revision itself. The guard owns
+    // room lifetime, and the handler uses its own revision for later commands.
+    await handler.replaceQueue(
+      queue,
+      initialIndex: index,
+      initialPosition: resumeAt,
+      autoplay: wasPlaying,
+      togetherGuard: current,
+    );
   }
 
   @override
@@ -112,12 +180,26 @@ class _HandlerTogetherPlayer
   Stream<String> get trackChanges =>
       handler.mediaItem.map((m) => m?.id ?? '').distinct();
   @override
+  Stream<SynchronizedTrackSelection> get selections =>
+      handler.togetherTrackSelections;
+  @override
+  bool hasBoundSong(String songId) {
+    final loaded = handler.loadedPlayback;
+    return loaded.track?.platformSongId == songId &&
+        switch (loaded.state.processingState) {
+          AudioProcessingState.ready || AudioProcessingState.buffering => true,
+          _ => false,
+        };
+  }
+
+  @override
   Future<void> apply(
     List<Track> queue,
     String songId,
     Duration position,
-    bool playing,
-  ) async {
+    bool playing, {
+    bool reopen = false,
+  }) async {
     final application = ++_application;
     _ownedTransportRevision = handler.transportRevision;
     bool current() =>
@@ -131,7 +213,7 @@ class _HandlerTogetherPlayer
       return operation;
     }
 
-    if (track?.platformSongId != songId) {
+    if (reopen || !hasBoundSong(songId)) {
       final index = queue.indexWhere((t) => t.platformSongId == songId);
       if (index < 0) return;
       await own(
@@ -143,6 +225,9 @@ class _HandlerTogetherPlayer
           togetherGuard: current,
         ),
       );
+      if (current() && !hasBoundSong(songId)) {
+        throw const PlaybackContinuationException('一起听音频尚未打开，可重试');
+      }
     } else {
       if ((handler.currentPosition - position).inMilliseconds.abs() > 1500) {
         await own(() => handler.seek(position, togetherGuard: current));
@@ -159,33 +244,45 @@ class _HandlerTogetherPlayer
   }
 }
 
-class NeteaseTogetherInvitation {
-  const NeteaseTogetherInvitation(this.room, this.inviter, [this.songId = '']);
-  final String room, inviter, songId;
-  static NeteaseTogetherInvitation? parse(String text) {
-    final match = RegExp(
-      r'https://st\.music\.163\.com/listen-together/share/\?[^\s]+',
-    ).firstMatch(text);
-    final uri = Uri.tryParse(match?.group(0) ?? text.trim());
-    if (uri?.scheme != 'https' ||
-        uri?.userInfo.isNotEmpty == true ||
-        uri?.host != 'st.music.163.com' ||
-        uri?.path != '/listen-together/share/') {
+/// A short-lived playback clock for returning to the same room and credential.
+/// The server's command version and play state still take precedence.
+class NeteaseTogetherActivationCheckpoint {
+  NeteaseTogetherActivationCheckpoint._({
+    required this.credential,
+    required this.room,
+    required this.peer,
+    required this.sequence,
+    required this.songId,
+    required this.playing,
+    required this.position,
+    required this.duration,
+  });
+
+  final String credential, room, peer, songId;
+  final int sequence;
+  final bool playing;
+  final Duration position, duration;
+  final _elapsed = Stopwatch()..start();
+
+  Duration? positionFor(TogetherPlaybackCommand command) {
+    if (command.sequence != sequence ||
+        command.songId != songId ||
+        command.playing != playing ||
+        _elapsed.elapsed > const Duration(minutes: 2)) {
       return null;
     }
-    final room = uri!.queryParameters['roomId'] ?? '',
-        inviter = uri.queryParameters['inviterId'] ?? '';
-    if (!RegExp(r'^[\w-]+$').hasMatch(room) ||
-        !RegExp(r'^\d+$').hasMatch(inviter)) {
-      return null;
-    }
-    return NeteaseTogetherInvitation(
-      room,
-      inviter,
-      uri.queryParameters['songId'] ?? '',
-    );
+    final projected = playing ? position + _elapsed.elapsed : position;
+    if (duration > Duration.zero && projected >= duration) return null;
+    final reported = command.position;
+    return reported == null || projected > reported ? projected : reported;
   }
 }
+
+typedef _RoomPlaybackIntent = ({
+  String songId,
+  Duration position,
+  bool playing,
+});
 
 /// Mutation requests are serialized and never replayed. Polling is read-only
 /// plus the protocol heartbeat; it is independent of navigation and supports
@@ -197,8 +294,11 @@ class NeteaseTogetherController extends ChangeNotifier {
     required this.messages,
     required this.isCurrent,
     this.automaticTimer = true,
+    this.ownMembership,
+    this.applyRights,
+    this.reloadPreferredSource,
     this.locationGateway = const TogetherLocationGateway(),
-    this.remoteApplicationTimeout = const Duration(seconds: 30),
+    this.remoteApplicationTimeout = const Duration(seconds: 145),
     TogetherCumulativeClock? cumulativeClock,
     TogetherSyncDiagnostics? diagnostics,
   }) : _cumulativeClock = cumulativeClock ?? TogetherCumulativeClock(),
@@ -208,6 +308,17 @@ class NeteaseTogetherController extends ChangeNotifier {
   final NeteaseMessagesRepository messages;
   final bool Function() isCurrent;
   final bool automaticTimer;
+  final Future<void> Function(bool Function() current)? reloadPreferredSource;
+  final _sources = TogetherSourceSync();
+  final Future<bool> Function()? ownMembership;
+  final Future<void> Function(
+    bool limited,
+    bool reload,
+    bool Function() current,
+  )?
+  applyRights;
+  final _peerMembership = <String, ({bool? subscribed, DateTime checkedAt})>{};
+  bool _awaitingJoinedPeer = false;
   final Duration remoteApplicationTimeout;
   final TogetherSyncDiagnostics diagnostics;
   final TogetherLocationGateway locationGateway;
@@ -247,9 +358,14 @@ class NeteaseTogetherController extends ChangeNotifier {
   int _playlistReadRevision = 0;
   int _sequence = 1;
   String _formerSong = '-1', _lastRemote = '';
+  _RoomPlaybackIntent? _intendedPlayback;
+  bool? get playingIntent => _intendedPlayback?.playing;
+  SynchronizedTrackSelection? _unsentSelection;
   String? _remoteRoom;
   int? _highestRemoteSequence;
   final _pendingRemote = <String>{};
+  final _playbackStall = TogetherPlaybackStall();
+  final _playbackClock = Stopwatch()..start();
   Future<void> _remoteTail = Future.value();
   int _applicationRevision = 0;
   Completer<void>? _applicationAbort;
@@ -272,6 +388,84 @@ class NeteaseTogetherController extends ChangeNotifier {
   Future<void> _tail = Future.value();
   bool get current => !_disposed && isCurrent();
   bool get active => roomId != null;
+  bool get playingTogether => active && peers.isNotEmpty;
+
+  Future<void>? _activationRestore;
+  // An acknowledged command still owns playback after a platform switch.
+  // Keep it eligible until the decoder opens or the user makes a new choice.
+  bool _activationPlaybackPending = false;
+  NeteaseTogetherActivationCheckpoint? _activationCheckpoint;
+
+  /// A waiting host keeps the ordinary player policy. Source preferences are
+  /// scoped to the room plus its currently confirmed partner.
+  String? get sourceRoom =>
+      current && !ending && active && peers.length == 1 ? roomId : null;
+
+  NeteaseTrackSource roomSourceFor(String songId) {
+    if (sourceRoom == null) return NeteaseTrackSource.automatic;
+    _sources.bind(sourceRoom, peers.single.id);
+    return _sources.forSong(songId);
+  }
+
+  Future<void> chooseRoomSource(
+    String songId,
+    NeteaseTrackSource source,
+  ) async {
+    final room = sourceRoom;
+    if (room == null ||
+        !TogetherSourcePreference.validSongId(songId) ||
+        player.track?.platformSongId != songId) {
+      throw const MusicPlatformException('房间或当前歌曲已变化，请重新选择音源');
+    }
+    final peer = peers.single.id;
+    _sources.bind(room, peer);
+    final preference = TogetherSourcePreference(songId, source);
+    if (!await _sources.send(preference, messages)) {
+      throw const MusicPlatformException('音源选择未同步，请重新选择');
+    }
+    if (sourceRoom == room && peers.single.id == peer) {
+      _notify();
+      await _reloadRoomPreference(room, songId);
+    }
+  }
+
+  Future<void> _pollRoomSources() async {
+    if (reloadPreferredSource == null) return;
+    final room = sourceRoom;
+    final peer = room == null ? null : peers.single.id;
+    _sources.bind(room, peer);
+    if (room == null || peer == null) return;
+    final changed = await _sources.poll(
+      messages,
+      () => sourceRoom == room && peers.single.id == peer,
+    );
+    if (changed.isEmpty || sourceRoom != room || peers.single.id != peer) {
+      return;
+    }
+    _notify();
+    final currentSong = player.track?.platformSongId;
+    if (changed.contains(currentSong)) {
+      await _reloadRoomPreference(room, currentSong!);
+    }
+  }
+
+  Future<void> _reloadRoomPreference(String room, String songId) async {
+    final source = roomSourceFor(songId);
+    bool valid() =>
+        sourceRoom == room &&
+        player.track?.platformSongId == songId &&
+        roomSourceFor(songId) == source;
+    // A room command can be loading the same track. Finish that application
+    // before a preference refresh touches the decoder and playback checkpoint.
+    if (_applying) await _remoteTail;
+    if (!valid()) return;
+    try {
+      await reloadPreferredSource?.call(valid);
+    } on Exception {
+      // Playback already publishes its typed failure. The room stays active.
+    }
+  }
+
   bool _syncCurrent(int epoch) => current && !ending && epoch == _syncEpoch;
   void _resetPresence() {
     _locationEpoch++;
@@ -513,6 +707,76 @@ class NeteaseTogetherController extends ChangeNotifier {
     }
   });
 
+  /// Capture the last authoritative command and local clock before suspending
+  /// this device. Pending local selections are left to the server.
+  NeteaseTogetherActivationCheckpoint? checkpointForPlatformSwitch() {
+    final room = sourceRoom;
+    final sequence = _highestRemoteSequence;
+    final credential = music.credential;
+    final song = player.track;
+    final intended = _intendedPlayback;
+    if (room == null ||
+        credential == null ||
+        sequence == null ||
+        song == null ||
+        _unsentSelection != null ||
+        _activeRemoteCommand != null ||
+        intended?.songId != song.platformSongId ||
+        intended?.playing != player.playing) {
+      return null;
+    }
+    return NeteaseTogetherActivationCheckpoint._(
+      credential: credential,
+      room: room,
+      peer: peers.single.id,
+      sequence: sequence,
+      songId: song.platformSongId,
+      playing: player.playing,
+      position: player.position,
+      duration: song.duration,
+    );
+  }
+
+  /// Restore the room before waiting for its audio or optional statistics.
+  Future<void> restoreOnActivation({
+    NeteaseTogetherActivationCheckpoint? checkpoint,
+  }) => _activationRestore ??= _action(() async {
+    _activationPlaybackPending = true;
+    _activationCheckpoint = checkpoint;
+    await _refresh(waitForPlayback: false, restoring: true);
+  }).whenComplete(() => _activationRestore = null);
+
+  /// Accept an invite from an explicit user action after activation settles.
+  Future<bool> acceptInvitation(String input) async {
+    final invitation = NeteaseTogetherInvitation.parse(input);
+    if (invitation == null || !current) return false;
+    await _activationRestore;
+    if (!current || busy) return false;
+    if (roomId == invitation.room && playingTogether) return true;
+
+    final confirmed = Completer<bool>();
+    void onRoomChanged() {
+      if (!confirmed.isCompleted &&
+          current &&
+          roomId == invitation.room &&
+          playingTogether) {
+        confirmed.complete(true);
+      }
+    }
+
+    // Room confirmation is independent of song loading. The window can open
+    // once participants are acknowledged while the player prepares the track.
+    addListener(onRoomChanged);
+    try {
+      final joined = join(
+        input,
+      ).then((_) => current && roomId == invitation.room && error == null);
+      return await Future.any([confirmed.future, joined]);
+    } finally {
+      if (!_disposed) removeListener(onRoomChanged);
+    }
+  }
+
   /// OS resume invalidates the polling throttle. If a room action is already
   /// running, the next normal tick still has to fetch fresh official totals.
   Future<void> resume() {
@@ -581,19 +845,30 @@ class NeteaseTogetherController extends ChangeNotifier {
   Future<void> join(String input) => _action(() async {
     final invitation = NeteaseTogetherInvitation.parse(input);
     if (invitation == null) throw const MusicPlatformException('请粘贴网易云一起听邀请链接');
+    if (roomId == invitation.room && playingTogether) return;
+    final receivedBeforeJoin = _remoteReceived;
     await _call('/listentogether/accept', {
       'roomId': invitation.room,
       'inviterId': invitation.inviter,
     });
     if (!current) return;
     roomId = invitation.room;
+    _awaitingJoinedPeer = true;
+    final epoch = _syncEpoch;
+    await applyRights?.call(
+      true,
+      true,
+      () => _syncCurrent(epoch) && roomId == invitation.room,
+    );
     await _refresh();
     await _loadQueue();
     final songId =
         sharedTracks.any((t) => t.platformSongId == invitation.songId)
         ? invitation.songId
         : sharedTracks.firstOrNull?.platformSongId;
-    if (current && songId != null) {
+    // A shared-list or room snapshot can already have applied the host's
+    // newest selection. The song in an old invitation is only a fallback.
+    if (current && _remoteReceived == receivedBeforeJoin && songId != null) {
       _applying = true;
       try {
         await player.apply(sharedTracks, songId, Duration.zero, true);
@@ -628,6 +903,14 @@ class NeteaseTogetherController extends ChangeNotifier {
       _resetPresence();
       members = [];
       sharedTracks = [];
+      _awaitingJoinedPeer = false;
+      _peerMembership.clear();
+      final epoch = _syncEpoch;
+      await applyRights?.call(
+        false,
+        true,
+        () => current && epoch == _syncEpoch && roomId == null,
+      );
       notice = '已退出一起听，保留本机播放';
     } finally {
       // Rejected/unknown exits retain the room and allow explicit refresh.
@@ -635,10 +918,10 @@ class NeteaseTogetherController extends ChangeNotifier {
     }
   });
   Future<void> shareCurrentQueue() => _action(_publishQueue);
-  Future<void> _publishQueue() async {
+  Future<void> _publishQueue([List<Track>? selectedQueue]) async {
     final epoch = _syncEpoch, room = roomId;
     if (!_syncCurrent(epoch)) return;
-    final queue = player.tracks
+    final queue = (selectedQueue ?? player.tracks)
         .where((t) => t.source == TrackSource.netease)
         .toList();
     if (roomId == null || queue.isEmpty) return;
@@ -658,9 +941,69 @@ class NeteaseTogetherController extends ChangeNotifier {
     if (_syncCurrent(epoch) && roomId == room) sharedTracks = queue;
   }
 
+  Future<bool?> _peerSubscription(
+    String peer,
+    List<Map<String, dynamic>> users,
+  ) async {
+    for (final user in users) {
+      final profile = NeteaseMusicRepository.object(user['user'] ?? user);
+      final official = togetherProfileMembership(profile, peer);
+      if (official != null) return official;
+    }
+    final cached = _peerMembership[peer];
+    final now = DateTime.now();
+    if (cached != null &&
+        now.difference(cached.checkedAt) < const Duration(minutes: 2)) {
+      return cached.subscribed;
+    }
+    bool? subscription;
+    try {
+      final payload = await music
+          .call('/user/detail', {'uid': peer})
+          .timeout(const Duration(seconds: 4));
+      subscription = togetherProfileMembership(
+        NeteaseMusicRepository.object(payload['profile']),
+        peer,
+      );
+    } on Object {
+      // Missing or private peer data is treated as unconfirmed.
+    }
+    _peerMembership[peer] = (subscribed: subscription, checkedAt: now);
+    return subscription;
+  }
+
+  Future<void> _refreshRights(
+    List<Map<String, dynamic>> users,
+    int epoch, {
+    bool reload = true,
+  }) async {
+    final apply = applyRights;
+    final room = roomId;
+    if (apply == null || room == null) return;
+    bool valid() => _syncCurrent(epoch) && roomId == room;
+    final peerIds = peers.map((peer) => peer.id).toSet();
+    _peerMembership.removeWhere((id, _) => !peerIds.contains(id));
+    if (peerIds.isNotEmpty) _awaitingJoinedPeer = false;
+    var limited = _awaitingJoinedPeer || peerIds.isNotEmpty;
+    if (peerIds.isNotEmpty) {
+      try {
+        if ((await ownMembership?.call()) == true) {
+          final memberships = await Future.wait(
+            peerIds.map((peer) => _peerSubscription(peer, users)),
+          );
+          limited = memberships.any((subscribed) => subscribed != true);
+        }
+      } on Object {
+        // A failed official lookup cannot grant the room premium playback.
+      }
+    }
+    if (valid()) await apply(limited, reload, valid);
+  }
+
   Future<void> _refresh({
     bool forcePresence = false,
     bool waitForPlayback = true,
+    bool restoring = false,
   }) async {
     final epoch = _syncEpoch;
     final data = NeteaseMusicRepository.object(
@@ -673,6 +1016,13 @@ class NeteaseTogetherController extends ChangeNotifier {
       _resetPresence();
       members = [];
       sharedTracks = [];
+      _awaitingJoinedPeer = false;
+      _peerMembership.clear();
+      await applyRights?.call(
+        false,
+        true,
+        () => _syncCurrent(epoch) && roomId == null,
+      );
       return;
     }
     final room = NeteaseMusicRepository.object(data['roomInfo']);
@@ -682,22 +1032,53 @@ class NeteaseTogetherController extends ChangeNotifier {
       roomId = id;
     }
     final previousPeers = peers.map((p) => p.id).toSet();
-    final users = NeteaseMusicRepository.rows(
-      room['roomUsers'] ?? data['roomUsers'],
-    );
-    members = users.map((u) => NeteasePerson.parse(u['user'] ?? u)).toList();
+    final rawUsers = room['roomUsers'] ?? data['roomUsers'];
+    final users = NeteaseMusicRepository.rows(rawUsers);
+    if (rawUsers is List) {
+      members = users.map((u) => NeteasePerson.parse(u['user'] ?? u)).toList();
+    }
     final nextPeers = peers.map((p) => p.id).toSet();
+    if (previousPeers.difference(nextPeers).isNotEmpty || nextPeers.isEmpty) {
+      _sources.bind(null, null);
+    }
     if (!setEquals(previousPeers, nextPeers)) {
       distance = const TogetherDistance();
       _cumulativeClock.clear();
       _presenceFetchedAt = null;
     }
     if (roomId != null) {
-      final check = NeteaseMusicRepository.object(
-        (await _call('/listentogether/room/check', {'roomId': roomId}))['data'],
+      if (!setEquals(previousPeers, nextPeers)) _notify();
+      final confirmedRoom = roomId!;
+      final check = _call('/listentogether/room/check', {
+        'roomId': confirmedRoom,
+      });
+      if (restoring) _start();
+      // The shared playlist carries playback even when status and room check
+      // carry only members. Read it while confirming the room and permissions.
+      final (checked, _, restoredPlaylist) = await (
+        restoring ? check.onError((Object _, _) => <String, dynamic>{}) : check,
+        _refreshRights(users, epoch, reload: !restoring),
+        restoring
+            ? _readRoomPlaylist(confirmedRoom).then<Map<String, dynamic>?>(
+                (snapshot) => snapshot,
+                onError: (Object _, StackTrace _) => null,
+              )
+            : Future<Map<String, dynamic>?>.value(),
+      ).wait;
+      if (!_syncCurrent(epoch) || roomId != confirmedRoom) return;
+      unawaited(_pollRoomSources());
+      if (restoredPlaylist != null) {
+        await _loadQueue(
+          snapshot: restoredPlaylist,
+          waitForPlayback: false,
+          reuseKnownTracks: true,
+          useOwnerTracks: true,
+        );
+      }
+      await _remote(
+        NeteaseMusicRepository.object(checked['data']),
+        waitForPlayback: waitForPlayback,
       );
-      if (!_syncCurrent(epoch)) return;
-      await _remote(check, waitForPlayback: waitForPlayback);
       if (!_syncCurrent(epoch)) return;
     }
     await _remote({...data, ...room}, waitForPlayback: waitForPlayback);
@@ -714,54 +1095,126 @@ class NeteaseTogetherController extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>> _readRoomPlaylist(String room) async =>
+      NeteaseMusicRepository.object(
+        (await _call('/listentogether/sync/playlist/get', {
+          'roomId': room,
+        }))['data'],
+      );
+
   Future<void> _loadQueue({
+    Map<String, dynamic>? snapshot,
     bool applyRemote = true,
     bool waitForPlayback = true,
     bool reuseKnownTracks = false,
+    bool useOwnerTracks = false,
   }) async {
-    if (roomId == null) return;
-    final epoch = _syncEpoch, room = roomId;
+    final room = roomId;
+    if (room == null) return;
+    final epoch = _syncEpoch;
     final revision = ++_playlistReadRevision;
     bool valid() =>
         _syncCurrent(epoch) &&
         roomId == room &&
         revision == _playlistReadRevision;
-    final data = NeteaseMusicRepository.object(
-      (await _call('/listentogether/sync/playlist/get', {
-        'roomId': roomId,
-      }))['data'],
-    );
+    final data = snapshot ?? await _readRoomPlaylist(room);
     if (!valid()) return;
     final playlist = TogetherSharedPlaylist(data);
-    final cached = reuseKnownTracks ? playlist.reuse(sharedTracks) : null;
-    if (cached != null) {
-      sharedTracks = cached;
-    } else if (playlist.ids.isNotEmpty) {
-      final r = await _observeRequest(
-        TogetherSyncOperation.songDetail,
-        () => music.call('/song/detail', {'ids': playlist.ids}),
-      );
-      if (!valid()) return;
-      sharedTracks = NeteaseMusicRepository.tracks(r['songs']);
+    if (playlist.ids.isNotEmpty) {
+      final tracksById = <String, Track>{
+        if (useOwnerTracks)
+          for (final track in player.tracks)
+            if (track.source == TrackSource.netease)
+              track.platformSongId: track,
+        if (reuseKnownTracks)
+          for (final track in sharedTracks) track.platformSongId: track,
+      };
+      final missing = playlist.ids
+          .where((id) => !tracksById.containsKey(id))
+          .toSet()
+          .toList(growable: false);
+      if (missing.isNotEmpty) {
+        final response = await _observeRequest(
+          TogetherSyncOperation.songDetail,
+          () => music.call('/song/detail', {'ids': missing}),
+        );
+        if (!valid()) return;
+        for (final track in NeteaseMusicRepository.tracks(response['songs'])) {
+          tracksById[track.platformSongId] = track;
+        }
+      }
+      sharedTracks = [for (final id in playlist.ids) ?tracksById[id]];
     }
     // A command applying itself may need this queue. Do not recursively await
     // another command on that same serialized remote-application queue.
     if (applyRemote && valid()) {
-      await _remote(data, waitForPlayback: waitForPlayback);
+      await _remote(
+        data,
+        waitForPlayback: waitForPlayback,
+        confirmedPlaylist: true,
+      );
     }
   }
 
   void _start() {
     if (_subscriptions.isNotEmpty || !current || roomId == null) return;
     _formerSong = player.track?.platformSongId ?? '-1';
+    final selectionPlayer = player is NeteaseTogetherSelectionPlayer
+        ? player as NeteaseTogetherSelectionPlayer
+        : null;
+    if (selectionPlayer != null) {
+      _subscriptions.add(selectionPlayer.selections.listen(_selectForRoom));
+    }
     _subscriptions.add(
       player.commands.listen((command) {
         if (!current || roomId == null) return;
+        if (command == 'pause' || command == 'play' || command == 'seek') {
+          _finishActivation();
+        }
         if (_applying) {
           if (player is _HandlerTogetherPlayer) {
             _cancelRemoteApplication(reason: TogetherSyncReason.userControl);
           } else {
             return;
+          }
+        }
+        if (selectionPlayer != null && playingTogether) {
+          switch (command) {
+            case 'skipNext':
+            case 'skipPrevious':
+            case 'skipToQueueItem':
+            case 'playSingleTrack':
+            case 'replaceQueue':
+              // These controls publish once the target is known.
+              return;
+            case 'play':
+            case 'pause':
+              final playing = command == 'play';
+              // Selection is announced before swapping the handler's media
+              // metadata. A quick Pause still targets the selected recording.
+              final song =
+                  _intendedPlayback?.songId ?? player.track?.platformSongId;
+              if (song == null || song.isEmpty) return;
+              final intent = (
+                songId: song,
+                position: selectionPlayer.hasBoundSong(song)
+                    ? player.position
+                    : _intendedPlayback?.position ?? Duration.zero,
+                playing: playing,
+              );
+              _intendedPlayback = intent;
+              _enqueue(playing ? 'PLAY' : 'PAUSE', intent: intent);
+              return;
+            case 'seek':
+              _enqueue('seek');
+              return;
+            case 'appendUpcoming':
+            case 'removeUpcoming':
+            case 'reorderQueue':
+              _enqueue('GOTO', queue: true);
+              return;
+            default:
+              return;
           }
         }
         final action = command == 'seek'
@@ -776,6 +1229,7 @@ class NeteaseTogetherController extends ChangeNotifier {
     );
     _subscriptions.add(
       player.trackChanges.listen((id) {
+        if (selectionPlayer != null && playingTogether) return;
         if (!_applying && player.track?.platformSongId != _formerSong) {
           // A direct song/search/album selection need not emit replaceQueue.
           // Make the selected recording available to the peer before GOTO;
@@ -795,14 +1249,51 @@ class NeteaseTogetherController extends ChangeNotifier {
     }
   }
 
-  void _enqueue(String action, {bool queue = false}) {
+  void _selectForRoom(SynchronizedTrackSelection selection) {
+    if (!current || !playingTogether || ending) return;
+    final song = selection.track.platformSongId;
+    if (song.isEmpty) return;
+    _finishActivation();
+    final intent = (
+      songId: song,
+      position: selection.position,
+      playing: selection.playing,
+    );
+    _intendedPlayback = intent;
+    _unsentSelection = selection;
+    _enqueue(
+      'GOTO',
+      queue:
+          selection.shareQueue ||
+          !sharedTracks.any((track) => track.platformSongId == song),
+      selection: selection,
+      intent: intent,
+    );
+  }
+
+  void _enqueue(
+    String action, {
+    bool queue = false,
+    SynchronizedTrackSelection? selection,
+    _RoomPlaybackIntent? intent,
+  }) {
     final epoch = _syncEpoch;
     _tail = _tail
         .then((_) async {
-          if (!_syncCurrent(epoch) || roomId == null) return;
-          if (queue) await _publishQueue();
-          if (!_syncCurrent(epoch) || roomId == null) return;
-          await _report(action);
+          bool currentSelection() =>
+              _syncCurrent(epoch) &&
+              roomId != null &&
+              (selection == null || identical(_unsentSelection, selection));
+          try {
+            if (!currentSelection()) return;
+            if (queue) await _publishQueue(selection?.queue);
+            if (!currentSelection()) return;
+            await _report(action, intent: intent);
+          } finally {
+            if (selection != null && identical(_unsentSelection, selection)) {
+              _unsentSelection = null;
+            }
+          }
         })
         .catchError((Object e) {
           if (_syncCurrent(epoch) && roomId != null) {
@@ -816,12 +1307,14 @@ class NeteaseTogetherController extends ChangeNotifier {
     String action, {
     bool heartbeat = false,
     bool waitForPlayback = true,
+    _RoomPlaybackIntent? intent,
   }) async {
     final epoch = _syncEpoch;
     final track = player.track;
+    final desired = intent ?? _intendedPlayback;
     if (!_syncCurrent(epoch) ||
         roomId == null ||
-        track?.source != TrackSource.netease) {
+        (track?.source != TrackSource.netease && desired == null)) {
       return;
     }
     // Command reception is independent of decoder completion. Until the
@@ -829,9 +1322,18 @@ class NeteaseTogetherController extends ChangeNotifier {
     // publishing the superseded local song/state here could undo that command.
     // Listening-history accounting continues to use actual audio exclusively.
     final pending = heartbeat ? _activeRemoteCommand : null;
-    final reportedSong = pending?.songId ?? track!.platformSongId;
-    final reportedPosition = pending?.position ?? player.position;
-    final reportedPlaying = pending?.playing ?? player.playing;
+    final reportedSong =
+        pending?.songId ?? desired?.songId ?? track!.platformSongId;
+    final adapter = player;
+    final bound =
+        adapter is! NeteaseTogetherSelectionPlayer ||
+        (adapter as NeteaseTogetherSelectionPlayer).hasBoundSong(reportedSong);
+    final reportedPosition =
+        (pending != null ? desired?.position ?? pending.position : null) ??
+        (intent != null || !bound ? desired?.position : null) ??
+        player.position;
+    final reportedPlaying =
+        pending?.playing ?? desired?.playing ?? player.playing;
     final r = await _call(
       heartbeat ? '/listentogether/heatbeat' : '/listentogether/play/command',
       {
@@ -851,13 +1353,13 @@ class NeteaseTogetherController extends ChangeNotifier {
         if (!heartbeat) ...{
           'commandType': action,
           'formerSongId': _formerSong,
-          'targetSongId': track!.platformSongId,
+          'targetSongId': reportedSong,
           'clientSeq': _sequence++,
         },
       },
     );
     if (!_syncCurrent(epoch)) return;
-    _formerSong = reportedSong;
+    if (!heartbeat || _intendedPlayback == null) _formerSong = reportedSong;
     await _remote(
       NeteaseMusicRepository.object(r['data']),
       waitForPlayback: waitForPlayback,
@@ -901,16 +1403,27 @@ class NeteaseTogetherController extends ChangeNotifier {
     final clock = Stopwatch()..start();
     diagnostics.record(TogetherSyncPhase.tickStarted);
     try {
-      await _refresh(waitForPlayback: waitForPlayback);
+      // A stalled roster check should not prevent a fresh playlist read.
+      Object? unavailable;
+      try {
+        await _refresh(waitForPlayback: waitForPlayback);
+      } on TimeoutException catch (failure) {
+        if (!_syncCurrent(epoch) || roomId == null) rethrow;
+        unavailable = failure;
+      }
       if (roomId != null && _syncCurrent(epoch)) {
         // Device trace: status/check/heartbeat kept returning successfully in
         // the background without commands; only the resume-only playlist read
         // returned the newer playback snapshot. Poll that same authoritative
         // source in every tick, before reporting our (possibly stale) player.
-        await _loadQueue(
-          reuseKnownTracks: true,
-          waitForPlayback: waitForPlayback,
-        );
+        try {
+          await _loadQueue(
+            reuseKnownTracks: true,
+            waitForPlayback: waitForPlayback,
+          );
+        } on TimeoutException catch (failure) {
+          unavailable ??= failure;
+        }
       }
       if (roomId != null && _syncCurrent(epoch)) {
         await _report(
@@ -919,6 +1432,7 @@ class NeteaseTogetherController extends ChangeNotifier {
           waitForPlayback: waitForPlayback,
         );
       }
+      if (unavailable != null) throw unavailable;
       if (_syncCurrent(epoch) && !_remoteApplicationFailed) error = null;
       diagnostics.record(
         TogetherSyncPhase.tickCompleted,
@@ -947,6 +1461,7 @@ class NeteaseTogetherController extends ChangeNotifier {
   Future<void> _remote(
     Map<String, dynamic> data, {
     bool waitForPlayback = true,
+    bool confirmedPlaylist = false,
   }) async {
     final epoch = _syncEpoch, room = roomId;
     if (!_syncCurrent(epoch) || room == null) return;
@@ -956,6 +1471,12 @@ class NeteaseTogetherController extends ChangeNotifier {
         TogetherSyncPhase.commandSkipped,
         reason: TogetherSyncReason.noCommand,
       );
+      return;
+    }
+    // A local selection is waiting for its server order. Older polled snapshots
+    // cannot replace it during the window between selection and acknowledgement.
+    if (_unsentSelection != null &&
+        command.userId != music.api.session?.userId) {
       return;
     }
     if (_remoteRoom != room) {
@@ -997,12 +1518,36 @@ class NeteaseTogetherController extends ChangeNotifier {
         _cancelRemoteApplication(reason: TogetherSyncReason.newerCommand);
       }
     }
-    if (command.token == _lastRemote ||
-        _pendingRemote.contains(command.token) ||
-        command.userId == music.api.session?.userId) {
+    final ownCommand =
+        !_activationPlaybackPending &&
+        command.userId == music.api.session?.userId;
+    final alreadyApplied = command.token == _lastRemote || ownCommand;
+    final adapter = player;
+    final desired = _intendedPlayback;
+    final local = adapter.track;
+    final sameSong = local?.platformSongId == command.songId;
+    final restoreLocal =
+        confirmedPlaylist &&
+        alreadyApplied &&
+        _activeRemoteToken == null &&
+        _unsentSelection == null &&
+        (desired == null ||
+            desired.playing && desired.songId == command.songId) &&
+        adapter is _HandlerTogetherPlayer &&
+        _playbackStall.shouldRecover(
+          command,
+          now: _playbackClock.elapsed,
+          localPosition: sameSong ? adapter.position : null,
+          length: sameSong ? local!.duration : Duration.zero,
+        );
+    if (restoreLocal && TogetherSyncDiagnostics.diagnosticLoggingEnabled) {
+      debugPrintSynchronously('[TogetherQA] reopening stalled local recording');
+    }
+    if (_pendingRemote.contains(command.token) ||
+        alreadyApplied && !restoreLocal) {
       diagnostics.record(
         TogetherSyncPhase.commandSkipped,
-        reason: command.userId == music.api.session?.userId
+        reason: ownCommand
             ? TogetherSyncReason.ownCommand
             : TogetherSyncReason.duplicate,
       );
@@ -1027,6 +1572,28 @@ class NeteaseTogetherController extends ChangeNotifier {
     _activeRemoteToken = command.token;
     _activeRemoteSequence = sequence;
     _activeRemoteCommand = command;
+    final checkpoint = _activationCheckpoint;
+    final activationPosition =
+        checkpoint != null &&
+            _activationPlaybackPending &&
+            checkpoint.credential == music.credential &&
+            checkpoint.room == room &&
+            peers.singleOrNull?.id == checkpoint.peer
+        ? checkpoint.positionFor(command)
+        : null;
+    final position =
+        activationPosition ??
+        command.position ??
+        (player.track?.platformSongId == command.songId
+            ? player.position
+            : Duration.zero);
+    if (player is NeteaseTogetherSelectionPlayer) {
+      _intendedPlayback = (
+        songId: command.songId,
+        position: position,
+        playing: command.playing,
+      );
+    }
     bool valid() =>
         _syncCurrent(epoch) &&
         roomId == room &&
@@ -1066,20 +1633,28 @@ class NeteaseTogetherController extends ChangeNotifier {
           );
           return;
         }
-        await player.apply(
-          sharedTracks,
-          command.songId,
-          command.position ??
-              (player.track?.platformSongId == command.songId
-                  ? player.position
-                  : Duration.zero),
-          command.playing,
-        );
+        if (restoreLocal && adapter is _HandlerTogetherPlayer) {
+          await adapter.apply(
+            sharedTracks,
+            command.songId,
+            command.position!,
+            command.playing,
+            reopen: true,
+          );
+        } else {
+          await player.apply(
+            sharedTracks,
+            command.songId,
+            position,
+            command.playing,
+          );
+        }
         if (valid()) {
           _formerSong = command.songId;
           // Consume only successfully applied state. A failed source lookup
           // can retry the same server command on the next read.
           _lastRemote = command.token;
+          _finishActivation();
           _remoteApplied++;
           _remoteApplicationFailed = false;
           diagnostics.record(
@@ -1133,6 +1708,11 @@ class NeteaseTogetherController extends ChangeNotifier {
     }
   }
 
+  void _finishActivation() {
+    _activationPlaybackPending = false;
+    _activationCheckpoint = null;
+  }
+
   void _cancelRemoteApplication({
     TogetherSyncReason reason = TogetherSyncReason.stopped,
   }) {
@@ -1158,7 +1738,12 @@ class NeteaseTogetherController extends ChangeNotifier {
 
   Future<void> settle() => _tail;
   void _stop() {
+    _sources.bind(null, null);
+    _playbackStall.reset();
+    _intendedPlayback = null;
+    _unsentSelection = null;
     diagnostics.record(TogetherSyncPhase.controllerStopped);
+    _finishActivation();
     if (_activeRemoteToken != null) _cancelRemoteApplication();
     _lastPoll = null;
     _timer?.cancel();

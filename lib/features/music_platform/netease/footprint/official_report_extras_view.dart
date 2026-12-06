@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/platform/avatar_media_bridge.dart';
+import '../../../../core/platform/windows_desktop.dart';
 import '../../../../shared/media/artwork_network_image.dart';
 import '../../../../shared/models/track.dart';
 import '../../../../shared/widgets/artwork_image.dart';
@@ -208,39 +209,51 @@ class OfficialReportExtrasView extends ConsumerWidget {
         if (data.covers.isNotEmpty)
           section(
             '$prefix唱片墙',
-            Column(
-              children: [
-                OfficialRecordWall(data: data, period: period),
-                const SizedBox(height: 14),
-                Row(
+            Align(
+              alignment: Alignment.center,
+              // Limit the in-page wall independently of poster export dimensions.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isWindowsDesktop ? 760 : double.infinity,
+                ),
+                child: Column(
                   children: [
-                    for (final wallpaper in [false, true])
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(right: wallpaper ? 0 : 10),
-                          child: BetaGlassButton(
-                            height: 44,
-                            horizontalPadding: 8,
-                            onPressed: () => showLiquidGlassBottomSheet<void>(
-                              context: context,
-                              useRootNavigator: true,
-                              isScrollControlled: true,
-                              builder: (_) => _RecordWallExport(
-                                data: data,
-                                period: period,
-                                wallpaper: wallpaper,
+                    OfficialRecordWall(data: data, period: period),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        for (final wallpaper in [false, true])
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right: wallpaper ? 0 : 10,
+                              ),
+                              child: BetaGlassButton(
+                                height: 44,
+                                horizontalPadding: 8,
+                                onPressed: () =>
+                                    showLiquidGlassBottomSheet<void>(
+                                      context: context,
+                                      useRootNavigator: true,
+                                      isScrollControlled: true,
+                                      builder: (_) => _RecordWallExport(
+                                        data: data,
+                                        period: period,
+                                        wallpaper: wallpaper,
+                                      ),
+                                    ),
+                                child: Text(
+                                  wallpaper ? '生成壁纸' : '生成海报',
+                                  style: const TextStyle(fontSize: 14),
+                                ),
                               ),
                             ),
-                            child: Text(
-                              wallpaper ? '生成壁纸' : '生成海报',
-                              style: const TextStyle(fontSize: 14),
-                            ),
                           ),
-                        ),
-                      ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         if (data.songs.isNotEmpty)

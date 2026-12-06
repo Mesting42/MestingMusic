@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +22,8 @@ import 'package:mesting_music/features/lyrics/lyrics_providers.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/platform_rewards_provider.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_api.dart';
+import 'package:mesting_music/features/music_platform/qishui/qishui_feed_mode_menu.dart';
+import 'package:mesting_music/features/music_platform/qishui/qishui_models.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_lyrics_back_scope.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_lyrics_page.dart';
 import 'package:mesting_music/features/music_platform/qishui/qishui_now_playing.dart';
@@ -32,6 +33,7 @@ import 'package:mesting_music/features/music_platform/qishui/qishui_player_navig
 import 'package:mesting_music/features/music_platform/qishui/qishui_providers.dart';
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/widgets/beta_content_insets.dart';
+import 'package:mesting_music/shared/widgets/collection_track_search.dart';
 
 import 'qishui_appearance172_ui_test.dart' show AuditLibrary172, AuditMusic172;
 import 'qishui_protocol_test.dart' show fixtureJson, sodaSession;
@@ -72,6 +74,13 @@ class _Seeker173 extends Fake implements MestingAudioHandler {
   int toggles = 0;
 
   @override
+  Stream<String> get userCommandStream => const Stream.empty();
+  @override
+  Duration get currentPosition => Duration.zero;
+  @override
+  PlaybackOrder get playbackOrder => const PlaybackOrder();
+
+  @override
   Future<void> seek(Duration position, {bool Function()? togetherGuard}) async {
     await seekGate?.future;
     if (togetherGuard?.call() != false) seeks.add(position);
@@ -91,6 +100,55 @@ Future<void> _settle173(WidgetTester tester) async {
 
 void main() {
   setUpAll(LiquidGlassWidgets.initialize);
+
+  testWidgets('feed mode waits for its final size before opening the morph', (
+    tester,
+  ) async {
+    final modes = Completer<List<QishuiFeedMode>>();
+    QishuiFeedMode? selected;
+    await tester.pumpWidget(
+      LiquidGlassWidgets.wrap(
+        adaptiveQuality: false,
+        child: MaterialApp(
+          theme: theme152(true),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topCenter,
+              child: QishuiFeedModeMenu(
+                load: () => modes.future,
+                onSelected: (value) => selected = value,
+                isCurrent: () => true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final trigger = find.byKey(const ValueKey('qishui-feed-mode-dropdown'));
+    final field = find.byKey(const ValueKey('beta-menu-morph-field'));
+    await tester.tap(trigger);
+    await _settle173(tester);
+    expect(field, findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    const relaxed = QishuiFeedMode('relaxed', '轻松听', {});
+    modes.complete([relaxed, const QishuiFeedMode('sport', '动感健身', {})]);
+    for (var frame = 0; frame < 15; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (field.evaluate().isNotEmpty) {
+        expect(tester.getSize(field).height, lessThan(240));
+      }
+    }
+    await _settle173(tester);
+    expect(tester.getSize(field).height, lessThan(240));
+    await tester.tap(find.text('轻松听'));
+    await _settle173(tester);
+    // Route completion follows the drain and its bounded recovery timeout.
+    await tester.pump(const Duration(milliseconds: 300));
+    await _settle173(tester);
+    expect(selected, relaxed);
+    expect(field, findsNothing);
+    expect(trigger.hitTestable(), findsOneWidget);
+  });
 
   Future<(ProviderContainer, _Seeker173)> fixture(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -209,7 +267,7 @@ void main() {
   });
 
   testWidgets(
-    'unknown media duration disables seeking despite catalog length',
+    'unknown media duration shows catalog length but disables seeking',
     (tester) async {
       final (c, seeker) = await fixture(tester);
       c
@@ -218,7 +276,7 @@ void main() {
       await mountProgress(tester, c);
       expect(slider(tester).onChanged, isNull);
       expect(slider(tester).value, 0);
-      expect(find.text('--:--'), findsOneWidget);
+      expect(find.text('3:00'), findsOneWidget);
       expect(seeker.seeks, isEmpty);
     },
   );
@@ -258,7 +316,7 @@ void main() {
     expect(find.text('0:45'), findsNothing);
   });
 
-  testWidgets('loading cannot seek and position is clamped to actual media', (
+  testWidgets('loading cannot seek and displays the current catalog length', (
     tester,
   ) async {
     final (c, _) = await fixture(tester);
@@ -272,8 +330,9 @@ void main() {
           ),
         );
     await mountProgress(tester, c);
-    expect(slider(tester).value, 60000);
+    expect(slider(tester).value, 0);
     expect(slider(tester).onChanged, isNull);
+    expect(find.text('3:00'), findsOneWidget);
   });
 
   for (final surface in ['cover', 'lyrics']) {
@@ -290,17 +349,22 @@ void main() {
             ? const SingleChildScrollView(child: QishuiNowPlaying())
             : const QishuiLyricsPage(),
       );
-      expect(find.byType(QishuiPlaybackProgress), findsOneWidget);
+      expect(
+        find.byType(QishuiPlaybackProgress),
+        surface == 'cover' ? findsOneWidget : findsNothing,
+      );
       expect(tester.takeException(), isNull);
-      if (surface == 'lyrics') {
-        final share = tester.getCenter(find.byIcon(Icons.ios_share_rounded));
-        final queue = tester.getCenter(find.byIcon(Icons.queue_music_rounded));
-        final favorite = tester.getCenter(
-          find.byKey(ValueKey('favorite-button-${song168.id}')),
-        );
-        expect(share.dy, closeTo(queue.dy, 1));
-        expect(favorite.dy, closeTo(queue.dy, 1));
-        expect(favorite.dx - share.dx, closeTo(queue.dx - favorite.dx, 1));
+      if (surface == 'cover') {
+        final row = find.byKey(const ValueKey('qishui-transport-row'));
+        final controls = tester.widget<Row>(row).children;
+        expect(controls, hasLength(4));
+        final center = tester.getCenter(find.byWidget(controls.first));
+        for (final control in controls.skip(1)) {
+          expect(
+            tester.getCenter(find.byWidget(control)).dy,
+            closeTo(center.dy, 1),
+          );
+        }
       }
     });
   }
@@ -373,12 +437,13 @@ void main() {
         await _settle173(tester);
         expect(handlesBack, isTrue);
         expect(production.appRouter.canPop(), isTrue);
+        expect(find.byIcon(musicSearchIcon).hitTestable(), findsNothing);
         await back();
         expect(c.read(qishuiMusicLyricsProvider), isFalse);
         expect(handlesBack, isFalse);
 
         // Bottom search is owned by the outer shell, not the branch above.
-        await tester.tap(find.byIcon(CupertinoIcons.search).hitTestable().last);
+        await tester.tap(find.byIcon(musicSearchIcon).hitTestable().last);
         await _settle173(tester);
         expect(find.byType(QishuiSearchPage), findsOneWidget);
         expect(handlesBack, isTrue);

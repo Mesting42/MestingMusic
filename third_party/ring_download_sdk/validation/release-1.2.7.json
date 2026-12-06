@@ -1,0 +1,139 @@
+{
+  "version": "1.2.7",
+  "channel": "stable",
+  "released_at": "2026-11-26",
+  "based_on_formal_sdk": {
+    "version": "1.2.6",
+    "sha256": "2635d0cf47e61b635d02a943d99d55d419030c312e1cbc6edca1acb6155fed0e"
+  },
+  "regression": {
+    "formal_full_tests": 795,
+    "static_analysis": "passed",
+    "test_inputs_unchanged": true,
+    "formal_test_files_unchanged": 34,
+    "full_log_sha256": "5046e45869290837df073708a6da5be8ef34b3b88a1f44c96db9fa8c2eb8d5a6"
+  },
+  "windows": {
+    "version": "1.2.7",
+    "platform": "Windows x64",
+    "native_build": true,
+    "native_rtc": true,
+    "mock_rtc": false,
+    "observe_lifecycle": false,
+    "apks_modified": false,
+    "sdk_inputs_match_build": true,
+    "bundle_sha256": {
+      "dartjni.dll": "d3bd16134bb61b3dead50ece9909e75c12869b211ad79980f2fd71919cf1acee",
+      "flutter_webrtc_plugin.dll": "b4e0b375fdad768e0da616e1889be1b36649c042a817b13e7ece1b76dfdafa32",
+      "flutter_windows.dll": "7b03815958c49d72385be497fbd0eb1bb2ae27d24989d6c9aee83eafbd93e9d3",
+      "libwebrtc.dll": "dfdbcc9670618ac4c3696d7e232aac2fe8034ef202f46d732a6828ccfcb017dd",
+      "ring_sdk_windows_probe.exe": "1546b6f18e94d908a4be306693de874f15fe80836aa20113348160a9cf054f65",
+      "data\\app.so": "518e3755fe95b32f11af7859ab4ae8bf9d8d4a4037fcf57d8650f5eaaa29afc0",
+      "data\\icudtl.dat": "325a86063d26334c2eabe1743cea073b612540fbf3d8fc2ef0b5708e3763a8c7",
+      "data\\flutter_assets\\AssetManifest.bin": "f566cc6fccc657365c0197accf3a7d6f80f85209ff666ff774f4dcbc524aa842",
+      "data\\flutter_assets\\FontManifest.json": "28b1eb2b3d2e1ad60b8c8b0f9100b1ccbf492f7fa97f5bebb51ea97e73926e7d",
+      "data\\flutter_assets\\NativeAssetsManifest.json": "9548a31e4a048135c1d94f919328bfb62ae2c7bb3cab96557c7941daa97776cb",
+      "data\\flutter_assets\\NOTICES.Z": "e610bb20bb6125c6605eacbfe05c3c7327ad1011f53a955790c231505969d950",
+      "data\\flutter_assets\\fonts\\MaterialIcons-Regular.otf": "0de7897702d3b619d6e281713411b3c977be06f1e99809df46f37701f83e1220",
+      "data\\flutter_assets\\shaders\\ink_sparkle.frag": "1fe8436a743884cb65078fe8c7b38e18f5365f2a2961270916f426fd13c604af",
+      "data\\flutter_assets\\shaders\\stretch_effect.frag": "bc7599dbbbaab310efe41520574138d21fb18a88c8fe4495ed79315309336f6f"
+    },
+    "trials": [
+      {
+        "round": 1,
+        "cancel": false,
+        "passed": true,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "full_sha256_verified": true,
+        "file_bytes": 79298117,
+        "elapsed_ms": 22748,
+        "peer_verified_bytes": 2097152,
+        "seed_verified_bytes": 30408704,
+        "https_received_bytes": 47840837,
+        "cancelled": false,
+        "dispose_ms": 0
+      },
+      {
+        "round": 2,
+        "cancel": false,
+        "passed": true,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "full_sha256_verified": true,
+        "file_bytes": 79298117,
+        "elapsed_ms": 22321,
+        "peer_verified_bytes": 5897797,
+        "seed_verified_bytes": 33554432,
+        "https_received_bytes": 40894464,
+        "cancelled": false,
+        "dispose_ms": 0
+      },
+      {
+        "round": 3,
+        "cancel": false,
+        "passed": true,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "full_sha256_verified": true,
+        "file_bytes": 79298117,
+        "elapsed_ms": 25795,
+        "peer_verified_bytes": 3145728,
+        "seed_verified_bytes": 27262976,
+        "https_received_bytes": 49940484,
+        "cancelled": false,
+        "dispose_ms": 0
+      },
+      {
+        "round": 4,
+        "cancel": true,
+        "passed": true,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "full_sha256_verified": false,
+        "file_bytes": null,
+        "elapsed_ms": 3991,
+        "peer_verified_bytes": 0,
+        "seed_verified_bytes": 2097152,
+        "https_received_bytes": 3005311,
+        "cancelled": true,
+        "dispose_ms": 246
+      }
+    ],
+    "limitations": [
+      "Single Windows PC on its current network; this does not prove all networks or full node bandwidth.",
+      "Host lifecycle observation was explicitly disabled for unattended qualification.",
+      "No signed business host or new Android APK was built or replaced."
+    ],
+    "full_download_median_ms": 22748
+  },
+  "android": {
+    "native_files_and_dependency_lock_unchanged": true,
+    "p8p_scheduler_unchanged": true,
+    "APK_built": false,
+    "APK_replaced": false,
+    "host_embedded_sdk_updated": false,
+    "prior_native_qualification_version": "1.2.6"
+  },
+  "cancel_fix": {
+    "reproduced_before_fix": 2,
+    "passed_after_fix": 2,
+    "repeated_cancel_notification_is_idempotent": true,
+    "completion_still_waits_for_cleanup": true
+  },
+  "earlier_attempts": {
+    "release_full_run_passed": 788,
+    "release_full_run_failed": 5,
+    "unchanged_timing_comparison_passed_on_both_candidates": 5,
+    "native_cancel_loop_discovered_and_fixed": true
+  },
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "shared_piece_limit": 4,
+  "shared_reserved_byte_limit": 4194304,
+  "limitations": [
+    "Single Windows PC on its current network; this does not prove all networks or full node bandwidth.",
+    "Host lifecycle observation was explicitly disabled for unattended qualification.",
+    "No signed business host or new Android APK was built or replaced."
+  ]
+}

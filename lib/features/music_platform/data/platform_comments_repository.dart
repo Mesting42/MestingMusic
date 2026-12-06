@@ -30,15 +30,16 @@ class PlatformCommentResource {
   });
   final PlatformCommentKind kind;
 
-  /// A song mixsongid or playlist global_collection_id, never a local UUID.
+  /// A platform recording, collection or album ID, never a local UUID.
   final String id;
   final String name;
   final String hash;
-  String get code => kind == PlatformCommentKind.mv
-      ? 'db3664c219a6e350b00ab08d7f723a79'
-      : kind == PlatformCommentKind.song
-      ? 'fc4be23b4e972707f36b8a828a93ba8a'
-      : 'ca53b96fe5a1d9c22d71c8f522ef7c4f';
+  String get code => switch (kind) {
+    PlatformCommentKind.mv => 'db3664c219a6e350b00ab08d7f723a79',
+    PlatformCommentKind.song => 'fc4be23b4e972707f36b8a828a93ba8a',
+    PlatformCommentKind.album => '94f1792ced1df89aa68a7939eaf2efca',
+    _ => 'ca53b96fe5a1d9c22d71c8f522ef7c4f',
+  };
 }
 
 class PlatformComment {
@@ -202,11 +203,12 @@ class PlatformCommentsRepository {
         ? '/comment/music/topliked'
         : reply
         ? '/comment/floor'
-        : resource.kind == PlatformCommentKind.mv
-        ? '/video/barrage'
-        : resource.kind == PlatformCommentKind.song
-        ? '/comment/music'
-        : '/comment/playlist';
+        : switch (resource.kind) {
+            PlatformCommentKind.mv => '/video/barrage',
+            PlatformCommentKind.song => '/comment/music',
+            PlatformCommentKind.album => '/comment/album',
+            _ => '/comment/playlist',
+          };
     final query = <String, String>{
       'page': '$page',
       'pagesize': '$platformCommentPageSize',
@@ -362,9 +364,11 @@ class PlatformCommentsRepository {
     await _write(
       root != null
           ? '/comment/floor/send'
-          : resource.kind == PlatformCommentKind.song
-          ? '/comment/music/send'
-          : '/comment/playlist/send',
+          : switch (resource.kind) {
+              PlatformCommentKind.song => '/comment/music/send',
+              PlatformCommentKind.album => '/comment/album/send',
+              _ => '/comment/playlist/send',
+            },
       {
         'content': text,
         'name': resource.name,

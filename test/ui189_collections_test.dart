@@ -296,14 +296,15 @@ void main() {
                   .fontSize,
               32,
             );
-            expect(find.byType(CollectionPlayGlyph), findsOneWidget);
-            expect(
-              tester.getSize(find.byType(CollectionPlayGlyph)),
-              const Size(26, 26),
+            final toolbar = tester.widget<PlaylistSongToolbar>(
+              find.byType(PlaylistSongToolbar),
             );
             if (mode == 'fm' || mode == 'discover') {
-              expect(find.text('已加载 20 首歌曲'), findsOneWidget);
+              expect(toolbar.total, isNull);
+              expect(toolbar.loadedCount, 20);
               expect(find.text('播放推荐'), findsOneWidget);
+            } else {
+              expect(find.text('播放全部'), findsOneWidget);
             }
             expect(tester.takeException(), isNull);
             await _capturePage(
@@ -322,16 +323,20 @@ void main() {
           final button = find.byWidgetPredicate(
             (w) => w is BetaGlassButton && w.label == '账号选项',
           );
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is BetaGlassButton && w.label == '设置',
+            ),
+            findsNothing,
+          );
           final anchor = tester.getRect(button);
           await tester.tap(button);
           await _frames(tester);
           expect(find.byType(BetaLiquidMenu), findsOneWidget);
-          final menu = tester.getRect(
-            find.byKey(const ValueKey('beta13-glass-menu-surface')),
-          );
-          expect(menu.top, greaterThanOrEqualTo(anchor.bottom));
-          expect(menu.right, lessThanOrEqualTo(large ? 320 : 390));
-          for (final label in ['编辑个人资料', '切换音乐平台', '切换酷狗账号', '管理当前账号']) {
+          final settings = tester.getRect(find.text('设置'));
+          expect(settings.top, greaterThan(anchor.top));
+          expect(settings.right, lessThanOrEqualTo(large ? 320 : 390));
+          for (final label in ['编辑个人资料', '切换音乐平台', '切换酷狗账号', '管理当前账号', '设置']) {
             expect(find.text(label), findsOneWidget);
           }
           if (platform == MusicPlatform.kugou) {
@@ -369,8 +374,8 @@ void main() {
           large,
         );
         expect(find.byType(PlatformCollectionMasthead), findsOneWidget);
-        expect(find.byType(CollectionPlayGlyph), findsOneWidget);
-        expect(find.byKey(const ValueKey('platform-play-all')), findsOneWidget);
+        expect(find.byType(PlaylistSongToolbar), findsOneWidget);
+        expect(find.text('播放全部'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await _capturePage(
           tester,

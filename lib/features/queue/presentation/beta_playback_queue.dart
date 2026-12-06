@@ -7,12 +7,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/playback_providers.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../music_platform/presentation/platform_feedback.dart';
 import 'queue_track_duration.dart';
 import 'playback_mode_button.dart';
+import '../../themes/desktop_music_typography.dart';
 import '../../themes/music_typography.dart';
+import 'kugou_queue_history_view.dart';
+import '../../player/presentation/beta_playback_actions.dart';
+import '../../music_platform/domain/platform_session.dart';
+import '../../music_platform/music_platform_providers.dart';
 
 /// Shared sheet/player presentation. Never regroup rows into an order different
 /// from the handler's authoritative queue, including automatic recommendations.
@@ -35,9 +41,16 @@ class BetaPlaybackQueue extends ConsumerStatefulWidget {
 
 class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
   List<String>? _dragIds;
+  int _tab = 0;
+  bool _editing = false;
   @override
   Widget build(BuildContext context) {
     final immersive = widget.immersive;
+    final isKugou =
+        ref.exists(platformAccountProvider) &&
+        ref.watch(platformAccountProvider).value?.platform ==
+            MusicPlatform.kugou;
+    final tab = isKugou ? _tab : 0;
     final onClose = widget.onClose;
     final handler = ref.watch(audioHandlerProvider);
     final items =
@@ -46,11 +59,35 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
         .map((item) => handler.trackForId(item.id))
         .whereType<Track>()
         .toList(growable: false);
+    final currentItem =
+        ref.watch(currentMediaItemProvider).value ?? handler.mediaItem.value;
+    final currentTrack = currentItem == null
+        ? null
+        : handler.trackForId(currentItem.id);
     final order =
         ref.watch(playbackOrderProvider).value ?? handler.playbackOrder;
     final colors = Theme.of(context).colorScheme;
     final ink = immersive ? Colors.white : colors.onSurface;
     final muted = immersive ? Colors.white70 : colors.onSurfaceVariant;
+    final desktop = isWindowsDesktop;
+    final trackTitle =
+        (desktop
+                ? DesktopMusicTypography.queueTitle
+                : const TextStyle(
+                    fontSize: MusicTypography.calloutSize,
+                    fontWeight: MusicTypography.bodyWeight,
+                  ))
+            .copyWith(color: ink);
+    final trackArtist =
+        (desktop
+                ? DesktopMusicTypography.detail
+                : const TextStyle(fontSize: MusicTypography.captionSize))
+            .copyWith(color: muted);
+    final trackDuration =
+        (desktop
+                ? DesktopMusicTypography.duration
+                : const TextStyle(fontSize: MusicTypography.smallCaptionSize))
+            .copyWith(color: muted);
     Future<void> act(
       Future<void> Function() operation, [
       String Function()? text,
@@ -69,6 +106,39 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
         if (context.mounted) showPlatformFailure(context, error);
       }
     }
+
+    final queueActions = [
+      Text(
+        '${items.length + (currentItem == null ? 0 : 1)} 首',
+        style: TextStyle(color: muted, fontSize: MusicTypography.footnoteSize),
+      ),
+      if (tab == 0)
+        CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: () => setState(() => _editing = !_editing),
+          child: Text(_editing ? '完成' : '编辑', style: TextStyle(color: ink)),
+        ),
+      if (isKugou)
+        CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: () => setState(() => _tab = tab == 3 ? 0 : 3),
+          child: Text(tab == 3 ? '返回待播' : '最近', style: TextStyle(color: ink)),
+        ),
+    ];
+    // History describes recorded state and cannot change the active queue.
+    final modeButton = tab == 0
+        ? PlaybackModeButton(
+            mode: order.legacy,
+            immersive: immersive,
+            compact: true,
+            onSelected: (mode) => unawaited(
+              act(
+                () => handler.setPlaybackMode(mode),
+                () => '已切换为${handler.playbackOrder.label}',
+              ),
+            ),
+          )
+        : null;
 
     return SongListTools(
       listId: 'playback-queue',
@@ -105,33 +175,101 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
                   ),
               ],
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${items.length} 首待播放',
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: MusicTypography.footnoteSize,
-                    ),
+            if (immersive && modeButton != null)
+              // Right-align the mode in the player. If the controls need an
+              // extra line at large text sizes, the mode stays on that edge.
+              OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: queueActions,
+                  ),
+                  modeButton,
+                ],
+              )
+            else
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [...queueActions, ?modeButton],
+              ),
+            if (isKugou && tab != 3)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 8),
+                child: KugouQueueHistoryTabs(
+                  selected: tab,
+                  onChanged: (value) => setState(() => _tab = value),
+                ),
+              ),
+            if (tab == 0 && currentItem != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                selected: true,
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: ArtworkImage(
+                    uri:
+                        currentTrack?.coverAsset ??
+                        currentItem.artUri?.toString() ??
+                        '',
+                    width: 48,
+                    height: 48,
                   ),
                 ),
-                PlaybackModeButton(
-                  mode: order.legacy,
-                  immersive: immersive,
-                  onSelected: (mode) => unawaited(
-                    act(
-                      () => handler.setPlaybackMode(mode),
-                      () => '已切换为${handler.playbackOrder.label}',
-                    ),
-                  ),
+                title: Text(
+                  currentItem.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: desktop ? trackTitle : TextStyle(color: ink),
                 ),
-              ],
-            ),
+                subtitle: Text(
+                  currentItem.artist ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: desktop ? trackArtist : TextStyle(color: muted),
+                ),
+                trailing: currentTrack == null
+                    ? Icon(CupertinoIcons.waveform, color: ink)
+                    : IconTheme.merge(
+                        data: IconThemeData(color: ink),
+                        child: SongActionsButton(
+                          track: currentTrack,
+                          inQueue: true,
+                        ),
+                      ),
+                onTap: () => unawaited(act(handler.play)),
+              ),
             Expanded(
-              child: items.isEmpty
+              child: tab != 0
+                  ? ListTileTheme.merge(
+                      textColor: ink,
+                      iconColor: muted,
+                      child: DefaultTextStyle.merge(
+                        style: TextStyle(color: ink),
+                        child: KugouQueueHistoryView(
+                          playlists: tab == 2,
+                          recent: tab == 3,
+                          onSong: (track, {playAll, collection}) =>
+                              playBetaSelection(
+                                context,
+                                ref,
+                                track,
+                                playAll: playAll,
+                                collection: collection,
+                              ),
+                        ),
+                      ),
+                    )
+                  : items.isEmpty
                   ? Center(
-                      child: Text('暂无待播歌曲', style: TextStyle(color: muted)),
+                      child: Text(
+                        currentItem == null ? '暂无待播歌曲' : '暂无其他待播歌曲',
+                        style: TextStyle(color: muted),
+                      ),
                     )
                   : ReorderableListView.builder(
                       key: const ValueKey('player-inline-queue'),
@@ -285,24 +423,14 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
                                           item.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: ink,
-                                            fontSize:
-                                                MusicTypography.calloutSize,
-                                            fontWeight:
-                                                MusicTypography.bodyWeight,
-                                          ),
+                                          style: trackTitle,
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
                                           '${item.artist ?? '未知歌手'}${handler.isAutomaticallyQueued(item.id) ? ' · 自动推荐' : ''}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: muted,
-                                            fontSize:
-                                                MusicTypography.captionSize,
-                                          ),
+                                          style: trackArtist,
                                         ),
                                       ],
                                     ),
@@ -311,15 +439,12 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
                                   QueueTrackDuration(
                                     track: track,
                                     mediaDuration: item.duration,
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontSize:
-                                          MusicTypography.smallCaptionSize,
-                                    ),
+                                    style: trackDuration,
                                   ),
                                   if (track != null)
                                     SongActionsButton(
                                       track: track,
+                                      inQueue: true,
                                       extras: [
                                         SongMenuExtraAction(
                                           '从待播列表移除',
@@ -333,6 +458,21 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
                                           destructive: true,
                                         ),
                                       ],
+                                    ),
+                                  if (_editing)
+                                    CupertinoButton(
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () => unawaited(
+                                        act(() async {
+                                          await handler.removeFromUpcomingQueue(
+                                            item.id,
+                                          );
+                                        }),
+                                      ),
+                                      child: Icon(
+                                        CupertinoIcons.minus_circle,
+                                        color: colors.error,
+                                      ),
                                     ),
                                   ReorderableDragStartListener(
                                     key: ValueKey('queue-drag-${item.id}'),

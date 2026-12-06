@@ -1,4 +1,5 @@
-import 'package:flutter/cupertino.dart';
+import '../../app/windows/desktop_glass.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../features/experience/presentation/beta_bottom_bar.dart';
@@ -31,6 +32,10 @@ class BetaGlassButton extends StatelessWidget {
     this.horizontalPadding = 18,
     this.embeddedInPill = false,
     this.borderRadius,
+    this.overArtwork = false,
+    this.brandColor,
+    this.castShadow = true,
+    this.navigationCircle = false,
     super.key,
   });
   final Widget child;
@@ -47,6 +52,10 @@ class BetaGlassButton extends StatelessWidget {
   /// A segmented action capsule provides one optical layer for its children.
   /// Standalone buttons retain their own layer and all existing press behavior.
   final bool embeddedInPill;
+  final bool overArtwork;
+  final Color? brandColor;
+  final bool castShadow;
+  final bool navigationCircle;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +68,26 @@ class BetaGlassButton extends StatelessWidget {
     // our white label used to stay white. Keep premium optics and render an
     // explicit neutral state instead; semantics, focus and hit testing below
     // remain genuinely disabled. A pending request keeps its original tint.
-    final emphasized = (blue || red) && (available || loading);
+    final emphasized =
+        (blue || red || brandColor != null) && (available || loading);
+    final glass = emphasized
+        ? brandColor != null
+              ? betaBlueActionGlass.copyWith(glassColor: brandColor)
+              : red
+              ? betaBlueActionGlass.copyWith(
+                  glassColor: BetaAppearance.playbackAction(
+                    Theme.of(context).brightness,
+                  ).withAlpha(242),
+                )
+              : betaBlueActionGlass
+        : overArtwork
+        ? betaNeutralActionGlass(context).copyWith(
+            glassColor: const Color(0x5220242C),
+            blur: 6,
+            lightIntensity: .32,
+            fresnelStrength: .24,
+          )
+        : betaNeutralActionGlass(context);
     final foreground = !available && !loading
         ? scheme.onSurfaceVariant
         : emphasized
@@ -69,6 +97,95 @@ class BetaGlassButton extends StatelessWidget {
               ? scheme.primary
               : BetaAppearance.accent(Theme.of(context).brightness)
         : scheme.onSurface;
+    if (isWindowsDesktop) {
+      final radius = borderRadius ?? height / 2;
+      final dark = scheme.brightness == Brightness.dark;
+      final fill = emphasized
+          ? brandColor ??
+                (red
+                    ? BetaAppearance.playbackAction(scheme.brightness)
+                    : desktopBlueActionColor)
+          : navigationCircle
+          ? (dark || overArtwork ? const Color(0xFF272B34) : Colors.white)
+          : null;
+      final tint =
+          fill ??
+          (overArtwork
+              ? (dark ? const Color(0xAB20242C) : const Color(0xE2F3F6FB))
+              : null);
+      final desktopForeground = navigationCircle && overArtwork && available
+          ? Colors.white
+          : foreground;
+      final button = SizedBox(
+        height: height,
+        width: width,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: desktopForeground,
+            disabledForegroundColor: desktopForeground,
+            padding: EdgeInsets.symmetric(
+              horizontal: width == height ? 0 : horizontalPadding,
+            ),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
+            ),
+            textStyle: TextStyle(
+              fontSize: fontSize,
+              fontWeight: MusicTypography.bodyWeight,
+            ),
+          ),
+          onPressed: interactive
+              ? () {
+                  if (hapticFeedback) {
+                    appHaptic(
+                      context,
+                      emphasized
+                          ? AppHapticEvent.impact
+                          : AppHapticEvent.selection,
+                    );
+                  }
+                  onPressed!();
+                }
+              : null,
+          child: loading
+              ? BetaActivityIndicator(
+                  color: desktopForeground,
+                  independent: true,
+                )
+              : IconTheme.merge(
+                  data: IconThemeData(color: desktopForeground),
+                  child: child,
+                ),
+        ),
+      );
+      return Semantics(
+        label: label,
+        child: BetaPopoverAnchor(
+          radius: radius,
+          surfaceTint: tint,
+          foreground: Center(child: child),
+          child: embeddedInPill
+              ? button
+              : fill != null
+              ? Material(
+                  color: fill,
+                  elevation: navigationCircle && castShadow ? 3 : 0,
+                  shadowColor: scheme.shadow.withValues(alpha: .38),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(radius),
+                    side: MediaQuery.highContrastOf(context) && navigationCircle
+                        ? BorderSide(color: scheme.outline)
+                        : BorderSide.none,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: button,
+                )
+              : DesktopGlass(radius: radius, tint: tint, child: button),
+        ),
+      );
+    }
     final surface = Semantics(
       button: true,
       label: label,
@@ -86,7 +203,7 @@ class BetaGlassButton extends StatelessWidget {
                 if (hapticFeedback) {
                   appHaptic(
                     context,
-                    blue || red
+                    blue || red || brandColor != null
                         ? AppHapticEvent.impact
                         : AppHapticEvent.selection,
                   );
@@ -107,7 +224,7 @@ class BetaGlassButton extends StatelessWidget {
                   : GlassButtonStyle.filled,
               // Uniform surfaces retain the library's rim/tint and press
               // spring, but need no live refraction or background capture.
-              quality: uniformBackdrop
+              quality: uniformBackdrop && !overArtwork
                   ? GlassQuality.minimal
                   : BetaGlassRendering.chromeOf(context),
               stretch: .12,
@@ -118,24 +235,17 @@ class BetaGlassButton extends StatelessWidget {
               persistPressOnDrag: false,
               ambientBaseLight: emphasized ? .06 : null,
               glowColor: emphasized
-                  ? red
-                        ? BetaAppearance.playbackAction(
-                            Theme.of(context).brightness,
-                          )
-                        : const Color(0xFF6CA7FF)
+                  ? brandColor ??
+                        (red
+                            ? BetaAppearance.playbackAction(
+                                Theme.of(context).brightness,
+                              )
+                            : const Color(0xFF6CA7FF))
                   : null,
               glowOpacity: emphasized ? .12 : null,
               settings: BetaGlassRendering.tune(
                 context,
-                emphasized
-                    ? red
-                          ? betaBlueActionGlass.copyWith(
-                              glassColor: BetaAppearance.playbackAction(
-                                Theme.of(context).brightness,
-                              ).withAlpha(242),
-                            )
-                          : betaBlueActionGlass
-                    : betaNeutralActionGlass(context),
+                castShadow ? glass : glass.copyWith(shadow: const []),
               ),
               shape: LiquidRoundedRectangle(
                 borderRadius: borderRadius ?? height / 2,
@@ -168,6 +278,7 @@ class BetaGlassButton extends StatelessWidget {
     );
     return BetaPopoverAnchor(
       radius: borderRadius ?? height / 2,
+      surfaceTint: BetaGlassRendering.tune(context, glass).glassColor,
       foreground: Center(
         child: Padding(
           padding: width == height
@@ -192,23 +303,71 @@ class BetaGlassButton extends StatelessWidget {
 }
 
 class BetaGlassBackButton extends StatelessWidget {
-  const BetaGlassBackButton({this.onPressed, super.key});
+  const BetaGlassBackButton({
+    this.onPressed,
+    this.label = '返回',
+    this.overArtwork = false,
+    this.compact = false,
+    super.key,
+  });
   final VoidCallback? onPressed;
+  final String label;
+  final bool overArtwork, compact;
+  @override
+  Widget build(BuildContext context) => BetaGlassCircleButton(
+    label: label,
+    icon: Icon(
+      Icons.arrow_back_ios_new_rounded,
+      size: isWindowsDesktop ? 15 : (compact ? 16 : 19),
+    ),
+    dimension: isWindowsDesktop ? 34 : (compact ? 40 : 48),
+    overArtwork: overArtwork,
+    onPressed: onPressed ?? () => Navigator.of(context).maybePop(),
+  );
+}
+
+/// Use the same lens for both ends of a navigation row. Artwork headers pair
+/// the graphite glass with white icons independently of the app color scheme.
+class BetaGlassCircleButton extends StatelessWidget {
+  const BetaGlassCircleButton({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.overArtwork = false,
+    this.dimension = 48,
+    super.key,
+  });
+
+  final String label;
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final bool overArtwork;
+  final double dimension;
+
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: '返回',
+    message: label,
     child: Center(
       widthFactor: 1,
       heightFactor: 1,
       child: SizedBox.square(
-        dimension: 48,
+        dimension: dimension,
         child: BetaGlassButton(
-          label: '返回',
-          width: 48,
-          height: 48,
-          borderRadius: 24,
-          onPressed: onPressed ?? () => Navigator.of(context).maybePop(),
-          child: const Icon(CupertinoIcons.chevron_back, size: 22),
+          label: label,
+          width: dimension,
+          height: dimension,
+          borderRadius: dimension / 2,
+          overArtwork: overArtwork,
+          navigationCircle: true,
+          onPressed: onPressed,
+          child: IconTheme.merge(
+            data: IconThemeData(
+              size: 22,
+              color: overArtwork ? Colors.white : null,
+              opacity: overArtwork && onPressed == null ? .55 : 1,
+            ),
+            child: icon,
+          ),
         ),
       ),
     ),
@@ -242,34 +401,37 @@ class BetaGlassField extends StatelessWidget {
   const BetaGlassField({required this.child, super.key});
   final Widget child;
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: GlassContainer(
-      useOwnLayer: true,
-      quality: BetaControlMaterial.isUniformOf(context)
-          ? GlassQuality.minimal
-          : BetaGlassRendering.chromeOf(context),
-      // Fields are not interactive glass buttons, so their fallback otherwise
-      // keeps a backdrop blur. A declared uniform backing needs no such pass.
-      settings: BetaControlMaterial.isUniformOf(context)
-          ? betaMusicPillGlass(context).copyWith(blur: 0)
-          : betaMusicPillGlass(context),
-      shape: const LiquidRoundedRectangle(borderRadius: 24),
-      child: Theme(
-        data: Theme.of(context).copyWith(
-          inputDecorationTheme: const InputDecorationTheme(
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            disabledBorder: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 17),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: child,
+  Widget build(BuildContext context) {
+    final field = Theme(
+      data: Theme.of(context).copyWith(
+        inputDecorationTheme: const InputDecorationTheme(
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 17),
         ),
       ),
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: child,
+      ),
+    );
+    if (isWindowsDesktop) return DesktopGlass(radius: 14, child: field);
+    final uniform = BetaControlMaterial.isUniformOf(context);
+    return RepaintBoundary(
+      child: GlassContainer(
+        useOwnLayer: true,
+        quality: uniform
+            ? GlassQuality.minimal
+            : BetaGlassRendering.chromeOf(context),
+        settings: uniform
+            ? betaMusicPillGlass(context).copyWith(blur: 0)
+            : betaMusicPillGlass(context),
+        shape: const LiquidRoundedRectangle(borderRadius: 24),
+        child: field,
+      ),
+    );
+  }
 }

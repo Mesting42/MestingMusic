@@ -107,6 +107,26 @@ class _UiRepository extends KugouListeningProfileRepository {
           'song_info': {'name': '今日歌曲', 'singer_name': '示例歌手'},
         },
       ],
+      if (period == KugouListenPeriod.week) ...{
+        'song_memory_infos': [
+          {
+            'song_info': {'name': '回忆里的歌曲'},
+            'first_listen': {'date': '20261112'},
+            'accumulate_play': {'total': 12, 'duration': 720},
+          },
+        ],
+        'longest_date': {
+          'date': '20261112',
+          'duration': 900,
+          'song_infos': [
+            {'name': '最长听歌日歌曲'},
+          ],
+        },
+        'latest_date': {
+          'ts': 1794416400,
+          'song_info': {'name': '深夜歌曲'},
+        },
+      },
       'rank_singer': [
         {
           'total': 33,
@@ -530,15 +550,16 @@ void main() {
             await tester.pumpAndSettle();
           }
           final singer = find.text('对比度测试歌手');
-          Future<void> checkRankColors() async {
+          Future<void> checkRankColors({bool weekly = false}) async {
             await tester.scrollUntilVisible(singer, 120);
             await tester.pumpAndSettle();
             final titleColor = DefaultTextStyle.of(
               tester.element(singer),
             ).style.color!;
-            final countColor = DefaultTextStyle.of(
-              tester.element(find.text('收听33次')),
-            ).style.color!;
+            final count = find.text(weekly ? '播放 33 次' : '收听33次');
+            final countColor =
+                tester.widget<Text>(count).style?.color ??
+                DefaultTextStyle.of(tester.element(count)).style.color!;
             double contrast(Color ink) {
               final bg = skin.moduleColor.computeLuminance();
               final fg = Color.alphaBlend(
@@ -566,7 +587,17 @@ void main() {
             await tester.pumpAndSettle();
           }
 
-          await checkRankColors();
+          await checkRankColors(weekly: true);
+          expect(find.text('本周歌曲收听榜'), findsOneWidget);
+          expect(find.text('本周歌手收听榜'), findsOneWidget);
+          await tester.scrollUntilVisible(find.text('特别记忆'), 150);
+          await tester.pumpAndSettle();
+          expect(find.text('歌曲回忆'), findsOneWidget);
+          expect(find.text('听歌最久'), findsOneWidget);
+          expect(find.text('最晚听歌'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.ensureVisible(singer);
+          await tester.pumpAndSettle();
           await shot151(
             tester,
             '263-singers-${skin.name}${large ? '-large' : ''}',

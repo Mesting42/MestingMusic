@@ -2,11 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/persistence/app_preferences.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'data/local_music_repository.dart';
+import 'data/windows_local_music_repository.dart';
 import 'domain/local_music.dart';
 
 final localMusicRepositoryProvider = Provider<LocalMusicRepository>(
-  (ref) => const AndroidLocalMusicRepository(),
+  (ref) => isWindowsDesktop
+      ? WindowsLocalMusicRepository(ref.watch(sharedPreferencesProvider))
+      : const AndroidLocalMusicRepository(),
 );
 
 class LocalMusicState {

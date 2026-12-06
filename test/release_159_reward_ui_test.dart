@@ -3,26 +3,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
+import 'package:mesting_music/features/music_platform/netease/netease_official_free_listen.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_rewards.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_rewards_provider.dart';
 import 'package:mesting_music/features/music_platform/presentation/netease_reward_calendar.dart';
 import 'support/release_152_qa.dart';
 
 class _Rewards implements NeteaseRewardService {
+  static final task = Uri.parse(
+    'orpheus://nm/motivationAd/show?adPosition=100&resourceId=fixture',
+  );
+
   @override
   String get ownerId => 'reward-fixture';
-  int ads = 0;
+  int ads = 0, entryReads = 0, remainingSeconds = 1834;
   @override
   Future<NeteaseRewardSnapshot> load() async => NeteaseRewardSnapshot(
     now: DateTime(2026, 11, 5, 12),
     signedToday: true,
     signedDates: {'2026-11-02', '2026-11-04'},
     recordsAvailable: true,
-    freeListen: const NeteaseFreeListenSnapshot(
-      remainingSeconds: 1834,
+    freeListen: NeteaseFreeListenSnapshot(
+      remainingSeconds: remainingSeconds,
       progressTitle: '再领一次，继续免费听',
       progressSubtitle: '奖励以平台返回为准',
-      milestones: [
+      milestones: const [
         NeteaseRewardMilestone(label: '30分钟免费听', done: true, count: 1),
         NeteaseRewardMilestone(label: '今日免费听', done: false, count: 0),
       ],
@@ -31,6 +36,12 @@ class _Rewards implements NeteaseRewardService {
   @override
   Future<NeteaseRewardResult> signIn() async =>
       const NeteaseRewardResult(success: true, signed: true, message: '已确认');
+  @override
+  Future<Uri?> readOfficialFreeListenEntry() async {
+    entryReads++;
+    return task;
+  }
+
   @override
   Future<NeteaseRewardResult> claimAd({bool Function()? stillCurrent}) async {
     ads++;
@@ -58,6 +69,7 @@ void main() {
           });
           final prefs = await SharedPreferences.getInstance();
           final service = _Rewards();
+          final opened = <Uri>[];
           final container = ProviderContainer(
             overrides: [
               sharedPreferencesProvider.overrideWithValue(prefs),
@@ -65,15 +77,21 @@ void main() {
               neteaseRewardClockProvider.overrideWithValue(
                 () => DateTime(2026, 11, 5, 12),
               ),
-              neteaseRewardDelayProvider.overrideWithValue(
-                (_, cancelled) => cancelled,
-              ),
+              neteaseOfficialFreeListenLauncherProvider.overrideWithValue((
+                entry,
+              ) async {
+                opened.add(entry);
+                return NeteaseOfficialFreeListenLaunch.opened;
+              }),
             ],
           );
           var disposed = false;
           addTearDown(() {
             if (!disposed) container.dispose();
           });
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
           await tester.pumpWidget(
             UncontrolledProviderScope(
               container: container,
@@ -131,14 +149,27 @@ void main() {
           for (var n = 0; n < 10; n++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
-          expect(service.ads, 1);
-          expect(find.text('停止领取'), findsOneWidget);
-          expect(container.read(neteaseRewardsProvider).confirmedAds, 1);
-          await tester.tap(button);
+          expect(service.entryReads, 1);
+          expect(opened, [_Rewards.task]);
+          expect(service.ads, 0);
+          expect(
+            container.read(neteaseRewardsProvider).officialFreeListenStatus,
+            NeteaseOfficialFreeListenStatus.waitingForReturn,
+          );
+          final binding = tester.binding;
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+          service.remainingSeconds = 3634;
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
           for (var n = 0; n < 8; n++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
-          expect(service.ads, 1);
+          expect(service.ads, 0);
+          expect(find.text('1时00分34秒'), findsOneWidget);
+          expect(find.text('已刷新网易云免费听时长。'), findsOneWidget);
           expect(container.read(neteaseRewardsProvider).action, isNull);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

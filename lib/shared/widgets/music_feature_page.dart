@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../app/windows/desktop_page_frame.dart';
 import '../../core/platform/distribution_channel.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'apple_settings.dart';
 import 'beta_glass_controls.dart';
 import 'beta_secondary_music_layout.dart';
@@ -20,8 +22,14 @@ class MusicFeaturePage extends StatelessWidget {
   final List<Widget>? actions;
   final bool settingsPage;
   @override
-  Widget build(BuildContext context) =>
-      settingsPage && DistributionChannel.isBeta
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? DesktopPageFrame(
+          title: title,
+          actions: actions ?? const [],
+          maxWidth: settingsPage ? 1000 : 1280,
+          child: child,
+        )
+      : settingsPage && DistributionChannel.isBeta
       ? AppleSettingsPage(
           title: title,
           actions: actions ?? const [],

@@ -6,9 +6,10 @@ import '../../../shared/widgets/beta_control_scope.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_glass_menu_item.dart';
 import '../../../shared/widgets/beta_glass_popover.dart';
+import '../../../shared/widgets/beta_popover_anchor.dart';
 
 IconData queueModeIcon(PlaybackMode mode) => switch (mode) {
-  PlaybackMode.sequential => CupertinoIcons.arrow_up_arrow_down,
+  PlaybackMode.sequential => Icons.playlist_play_rounded,
   PlaybackMode.list => CupertinoIcons.repeat,
   PlaybackMode.single => CupertinoIcons.repeat_1,
   PlaybackMode.random => CupertinoIcons.shuffle,
@@ -20,35 +21,67 @@ class PlaybackModeButton extends StatelessWidget {
     required this.mode,
     required this.onSelected,
     this.immersive = false,
+    this.compact = false,
+    this.choices = PlaybackMode.values,
     super.key,
   });
 
   final PlaybackMode mode;
   final ValueChanged<PlaybackMode> onSelected;
   final bool immersive;
+  final bool compact;
+  final List<PlaybackMode> choices;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final playerPill = compact && immersive;
     final ink = immersive ? Colors.white : colors.onSurface;
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(queueModeIcon(mode), color: ink, size: playerPill ? 16 : 20),
+        const SizedBox(width: 7),
+        Text(
+          mode.label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: ink,
+            fontSize: compact && !playerPill ? 17 : 13,
+          ),
+        ),
+        const SizedBox(width: 7),
+        Icon(CupertinoIcons.chevron_down, color: ink, size: 11),
+      ],
+    );
+    // Keep the pill visually compact while the enclosing button handles taps
+    // over the full 48 dp height.
+    final trigger = compact
+        ? Container(
+            key: const ValueKey('queue-player-mode-pill'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: .08),
+              border: Border.all(color: ink.withValues(alpha: .24)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: label,
+          )
+        : label;
     if (BetaControlScope.appleOf(context)) {
       return Builder(
-        builder: (anchorContext) => BetaGlassButton(
-          key: const ValueKey('queue-playback-mode'),
-          height: 44,
-          horizontalPadding: 12,
-          label: '当前${mode.label}，选择播放模式',
-          onPressed: () async {
+        builder: (anchorContext) {
+          Future<void> choose() async {
             final box = anchorContext.findRenderObject()! as RenderBox;
             final result = await showBetaGlassPopover<PlaybackMode>(
               context: anchorContext,
               anchor: box.localToGlobal(Offset.zero) & box.size,
               width: 250,
+              boundMotionToContent: true,
               builder: (menu) => SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final choice in PlaybackMode.values)
+                    for (final choice in choices)
                       Semantics(
                         selected: choice == mode,
                         child: BetaGlassMenuItem(
@@ -84,18 +117,33 @@ class PlaybackModeButton extends StatelessWidget {
             if (anchorContext.mounted && result != null && result != mode) {
               onSelected(result);
             }
-          },
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(queueModeIcon(mode), color: ink, size: 20),
-              const SizedBox(width: 7),
-              Text(mode.label, style: TextStyle(color: ink, fontSize: 13)),
-              const SizedBox(width: 7),
-              Icon(CupertinoIcons.chevron_down, color: ink, size: 11),
-            ],
-          ),
-        ),
+          }
+
+          if (compact) {
+            return Semantics(
+              label: '当前${mode.label}，选择播放模式',
+              child: BetaPopoverAnchor(
+                radius: 19,
+                foreground: Center(child: label),
+                child: CupertinoButton(
+                  key: const ValueKey('queue-playback-mode'),
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(44, 48),
+                  onPressed: choose,
+                  child: trigger,
+                ),
+              ),
+            );
+          }
+          return BetaGlassButton(
+            key: const ValueKey('queue-playback-mode'),
+            height: 44,
+            horizontalPadding: 12,
+            label: '当前${mode.label}，选择播放模式',
+            onPressed: choose,
+            child: label,
+          );
+        },
       );
     }
     return PopupMenuButton<PlaybackMode>(
@@ -107,7 +155,7 @@ class PlaybackModeButton extends StatelessWidget {
       position: PopupMenuPosition.under,
       onSelected: onSelected,
       itemBuilder: (_) => [
-        for (final choice in PlaybackMode.values)
+        for (final choice in choices)
           PopupMenuItem<PlaybackMode>(
             key: ValueKey('queue-mode-${choice.name}'),
             value: choice,
@@ -134,26 +182,17 @@ class PlaybackModeButton extends StatelessWidget {
         button: true,
         label: '当前${mode.label}，选择播放模式',
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: ink.withValues(alpha: .08),
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(queueModeIcon(mode), color: ink, size: 20),
-              const SizedBox(width: 7),
-              Text(mode.label, style: TextStyle(color: ink, fontSize: 13)),
-              const SizedBox(width: 5),
-              Icon(
-                CupertinoIcons.chevron_down,
-                color: ink.withValues(alpha: .7),
-                size: 11,
-              ),
-            ],
-          ),
+          constraints: BoxConstraints(minHeight: playerPill ? 48 : 44),
+          padding: playerPill
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: compact
+              ? null
+              : BoxDecoration(
+                  color: ink.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+          child: playerPill ? Center(widthFactor: 1, child: trigger) : trigger,
         ),
       ),
     );

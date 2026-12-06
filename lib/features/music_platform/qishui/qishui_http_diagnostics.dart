@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'qishui_diagnostics.dart';
+import 'qishui_official_routes.dart';
 
 /// Classify only the supported Soda operations. Paths, object IDs and request
 /// bodies are never retained by the diagnostic buffer or returned to the UI.
@@ -23,7 +24,8 @@ QishuiDiagnosticFeature? qishuiDiagnosticFeatureForRequest(
     '/luna/me/unfollow' => QishuiDiagnosticFeature.userUnfollow,
     '/luna/me/collection/artist' || '/luna/me/collection/artist/delete' =>
       QishuiDiagnosticFeature.artistCollection,
-    '/luna/me/music_wall' => QishuiDiagnosticFeature.officialListening,
+    '/luna/me/music_wall' || QishuiOfficialRoutes.listenStats =>
+      QishuiDiagnosticFeature.officialListening,
     '/luna/video/uploader' => QishuiDiagnosticFeature.coverUpload,
     '/luna/me/playlist/update' || '/luna/pc/me/playlist/update'
         when body.containsKey('cover_uri') =>

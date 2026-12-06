@@ -15,6 +15,8 @@ class GlassSlider extends StatefulWidget {
     super.key,
     this.onChangeStart,
     this.onChangeEnd,
+    this.absoluteScrub = false,
+    this.keepGlassWhenDisabled = false,
     this.min = 0.0,
     this.max = 1.0,
     this.divisions,
@@ -29,6 +31,7 @@ class GlassSlider extends StatefulWidget {
     this.settings,
     this.useOwnLayer = false,
     this.quality,
+    this.style,
     // ── iOS 26 interaction ──────────────────────────────────────────────────────
     this.interactionBehavior = GlassInteractionBehavior.full,
     this.glowColor,
@@ -54,6 +57,10 @@ class GlassSlider extends StatefulWidget {
 
   /// Called when the user finishes dragging the slider.
   final ValueChanged<double>? onChangeEnd;
+  final bool absoluteScrub;
+
+  /// Keeps the resting glass track and thumb when input is unavailable.
+  final bool keepGlassWhenDisabled;
 
   /// The minimum value of the slider.
   ///
@@ -145,6 +152,11 @@ class GlassSlider extends StatefulWidget {
   /// and chromatic aberration (Impeller only) in static layouts.
   /// Defaults to [GlassQuality.standard].
   final GlassQuality? quality;
+
+  /// Optional Easy style override for callers that need a stable slider thumb
+  /// without a strong lens distortion. The renderer still applies its normal
+  /// performance and accessibility switches to this base style.
+  final easy.LiquidGlassStyle? style;
 
   // ── iOS 26 interaction ────────────────────────────────────────────────────
 
@@ -245,7 +257,10 @@ class _GlassSliderState extends State<GlassSlider> {
           child:
               ExcludeSemantics(child: LayoutBuilder(builder: (context, bounds) {
             final width = bounds.hasBoundedWidth ? bounds.maxWidth : 300.0;
-            if (MediaQuery.disableAnimationsOf(context) || !enabled) {
+            final useCupertino = enabled
+                ? MediaQuery.disableAnimationsOf(context)
+                : !widget.keepGlassWhenDisabled;
+            if (useCupertino) {
               return CupertinoSlider(
                   value: bounded(widget.value),
                   min: widget.min,
@@ -265,7 +280,10 @@ class _GlassSliderState extends State<GlassSlider> {
               minimumValue: widget.min,
               maximumValue: widget.max,
               width: width,
-              height: 44,
+              height: widget.absoluteScrub && bounds.hasBoundedHeight
+                  ? bounds.maxHeight.clamp(1.0, 48.0)
+                  : 44,
+              absoluteScrub: widget.absoluteScrub,
               activeColor: widget.activeColor ?? CupertinoColors.activeBlue,
               inactiveColor: widget.inactiveColor ?? const Color(0x33787880),
               thumbColor: widget.thumbColor,
@@ -275,8 +293,10 @@ class _GlassSliderState extends State<GlassSlider> {
                   thumbHeight: widget.thumbRadius * 1.2,
                   liftedThumbWidth: widget.thumbRadius * 2.8,
                   liftedThumbHeight: widget.thumbRadius * 1.8),
-              style: const easy.LiquidGlassStyle()
-                  .copyWith(liteGlass: lite, blur: 0),
+              style: (widget.style ?? const easy.LiquidGlassStyle()).copyWith(
+                liteGlass: lite,
+                blur: 0,
+              ),
               pixelRatio: .7,
             );
           })),

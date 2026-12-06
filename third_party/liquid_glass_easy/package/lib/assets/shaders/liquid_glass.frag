@@ -158,7 +158,7 @@ vec3 applyDispersion(vec2 uv, float shift, vec2 texSizePx) {
     vec2 offset = dispersionOffsetUv(shift, luma, texSizePx, max(u_shapeAaPx, 1.0));
 
     float r = texture(u_texture_input, uv + offset).r;
-    float g = texture(u_texture_input, uv).g;
+    float g = color.g;
     float b = texture(u_texture_input, uv - offset).b;
 
     return vec3(r, g, b);
@@ -183,7 +183,9 @@ vec3 blurDispersed(vec2 uv, float shift, vec2 texSizePx) {
                     8.0, float(SHADER_BLUR_MAX_TAPS));
     vec2 p = FlutterFragCoord().xy;
     float spin = 6.2831853 * blurNoise(p);
+    highp vec2 direction = vec2(cos(spin), sin(spin));
     float jitter = blurNoise(p + vec2(23.0, 61.0));
+    float radialStep = 0.98889 / n;
     bool split = u_shaderBlurDispersion > 0.5 &&
                  shift >= DISPERSION_MIN_LOGICAL_PX;
     vec2 off = vec2(0.0);
@@ -196,16 +198,16 @@ vec3 blurDispersed(vec2 uv, float shift, vec2 texSizePx) {
     for (int k = 0; k < SHADER_BLUR_MAX_TAPS; k++) {
         if (float(k) >= n) break;
         // Radius by the 2D Gaussian's inverse CDF, cut at 3 sigma (98.9%).
-        float u = (float(k) + jitter) / n * 0.98889;
+        float u = (float(k) + jitter) * radialStep;
         float r = sigma * sqrt(-2.0 * log(1.0 - u));
-        float a = float(k) * 2.39996323 + spin;
-        vec2 t = clamp(uv + vec2(cos(a), sin(a)) * r * pxToUv,
+        vec2 t = clamp(uv + direction * r * pxToUv,
                        vec2(0.001), vec2(0.999));
         sum += split
             ? vec3(texture(u_texture_input, t + off).r,
                    texture(u_texture_input, t).g,
                    texture(u_texture_input, t - off).b)
             : texture(u_texture_input, t).rgb;
+        direction = glassBlurRotation * direction;
     }
     return sum / n;
 }
@@ -491,25 +493,13 @@ void main() {
     // light tint would otherwise lift to a grey darker than the body).
     vec4 rimTint = u_lensColor;
 
-#ifdef LIQUID_GLASS_DESKTOP
-    // Outside the band: the straight magnified sample, no dispersion. One sample and
-    // one border call serve both sides, so each is compiled once.
+    // The bounded refraction branch only chooses the sample position and
+    // dispersion. Both paths share their backdrop sample and specular rim.
     vec2 samplePx = magPx;
     float dispersionShift = 0.0;
-    bool drawBase = true;
     if (zoneMask >= 0.5) {
-        // ===============================
-        // Distortion zone logic
-        // ===============================
         float zoneT = 1.0 - clamp(distAbsPx / max(zoneLimit, EPS), 0.0, 1.0);
-
-        // ===============================
-        // Refracted position
-        // ===============================
-
-        vec2 refrPx = magPx;
-
-        refrPx = computeRefractedPosition(
+        samplePx = computeRefractedPosition(
             magPx,
             capsuleNormal(fragRestPx, lensCenterPx, restHalfPx, shapeScale,
                           shapeData.normal),
@@ -517,21 +507,11 @@ void main() {
             u_refractionWidthPx, u_refractionIndex,
             REFRACTION_DEPTH_LOGICAL_PX * max(u_shapeAaPx, 1.0), zoneT
         );
-        samplePx = refrPx;
-        // Confine dispersion to the distortion band and ramp it with
-        // zoneT so the colour fringing is strongest at the shape edge.
         dispersionShift = u_dispersion * zoneT;
     }
 
-    // ===============================
-    // Final sample & border
-    // ===============================
     vec3 preTintCol = vec3(0.0);
-    vec4 base = vec4(0.0);
-    if (drawBase) {
-        base = finalSample(samplePx, shapeMask, dispersionShift, xformed, preTintCol);
-    }
-
+    vec4 base = finalSample(samplePx, shapeMask, dispersionShift, xformed, preTintCol);
     vec4 borderPremul = getBorder(
         shapeData.orthoDist, shapeData.grad,
         rimTint, u_borderAlpha,
@@ -543,77 +523,5 @@ void main() {
         u_shapeAaPx, u_rimDarkFade
     );
 
-    // ===============================
-    // Output composite
-    // ===============================
     frag_color = overlayPremul(base, borderPremul) * u_glassOpacity;
-#else
-    if (zoneMask < 0.5) {
-        // Outside distortion zone
-        vec3 preTintCol = vec3(0.0);
-        // No dispersion outside the distortion band.
-        vec4 base = finalSample(magPx, shapeMask, 0.0, xformed, preTintCol);
-
-        vec3 backdropCol = preTintCol;
-        vec4 borderPremul = getBorder(
-            shapeData.orthoDist, shapeData.grad,
-            rimTint, u_borderAlpha,
-            backdropCol,
-            u_borderWidth, u_borderSharpness, u_specular, u_specularColor,
-            u_glowThickness, u_glow, u_glowColor,
-            u_specular2, u_specular2Intensity, u_specular2Color,
-            u_lightOpposite.xyz,
-            u_shapeAaPx, u_rimDarkFade
-        );
-
-        frag_color = overlayPremul(base, borderPremul) * u_glassOpacity;
-        return;
-    }
-
-    // ===============================
-    // Distortion zone logic
-    // ===============================
-    float zoneT = 1.0 - clamp(distAbsPx / max(zoneLimit, EPS), 0.0, 1.0);
-
-    // ===============================
-    // Refracted position
-    // ===============================
-
-    vec2 refrPx;
-
-    refrPx = computeRefractedPosition(
-        magPx,
-        capsuleNormal(fragRestPx, lensCenterPx, restHalfPx, shapeScale,
-                      shapeData.normal),
-        refrDistPx,
-        u_refractionWidthPx, u_refractionIndex,
-            REFRACTION_DEPTH_LOGICAL_PX * max(u_shapeAaPx, 1.0), zoneT
-    );
-    // ===============================
-    // Final sample & border
-    // ===============================
-    vec3 preTintCol2 = vec3(0.0);
-    // Confine dispersion to the distortion band and ramp it with
-    // zoneT so the colour fringing is strongest at the shape edge (zoneT→1)
-    // and fades to none at the band's inner boundary (zoneT→0).
-    float dispersionShift = u_dispersion * zoneT;
-    vec4 base = finalSample(refrPx, shapeMask, dispersionShift, xformed, preTintCol2);
-
-    vec3 backdropCol2 = preTintCol2;
-    vec4 borderPremul = getBorder(
-        shapeData.orthoDist, shapeData.grad,
-        rimTint, u_borderAlpha,
-        backdropCol2,
-        u_borderWidth, u_borderSharpness, u_specular, u_specularColor,
-        u_glowThickness, u_glow, u_glowColor,
-        u_specular2, u_specular2Intensity, u_specular2Color,
-        u_lightOpposite.xyz,
-        u_shapeAaPx, u_rimDarkFade
-    );
-
-    // ===============================
-    // Output composite
-    // ===============================
-    frag_color = overlayPremul(base, borderPremul) * u_glassOpacity;
-#endif
 }

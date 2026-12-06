@@ -128,7 +128,10 @@ class _AuditState extends ConsumerState<PlaylistAuditPage> {
     final owner = ref.watch(libraryRepositoryProvider).ownerId;
     if (_owner != null && owner != _owner) {
       return Scaffold(
-        appBar: AppBar(title: const Text('歌单体检')),
+        appBar: AppBar(
+          leading: const Center(child: BetaGlassBackButton()),
+          title: const Text('歌单体检'),
+        ),
         body: const Center(child: Text('账号已变化，请返回重新打开')),
       );
     }
@@ -152,6 +155,7 @@ class _AuditState extends ConsumerState<PlaylistAuditPage> {
     );
     return Scaffold(
       appBar: AppBar(
+        leading: const Center(child: BetaGlassBackButton()),
         title: const Text('歌单体检'),
         actions: [
           CupertinoButton(

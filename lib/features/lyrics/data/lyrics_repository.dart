@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/lrc_parser.dart';
 import '../domain/lyrics_document.dart';
+import 'downloaded_lyrics_store.dart';
 
 typedef LyricsJsonRequest =
     Future<Map<String, dynamic>> Function(
@@ -48,12 +49,36 @@ class LyricsRepository {
     final cached = _cache[assetPath];
     if (cached != null) return cached;
     final uri = Uri.tryParse(assetPath);
-    final source = uri?.scheme == 'mesting-lyrics'
-        ? await _loadRemoteLyrics(uri!)
-        : await rootBundle.loadString(assetPath);
-    final document = _parser.parse(source);
+    final netease = uri?.scheme == 'mesting-lyrics' && uri?.host == 'netease';
+    final payload = netease ? await _loadNeteasePayload(uri!) : null;
+    final source = payload == null
+        ? await loadText(assetPath)
+        : payload.original;
+    final original = _parser.parse(source);
+    final translation = payload?.translation;
+    final document = translation == null || translation.isEmpty
+        ? original
+        : _withTranslation(original, _parser.parse(translation));
     _cache[assetPath] = document;
     return document;
+  }
+
+  Future<String> loadText(String locator) async {
+    if (locator.trim().isEmpty) return '';
+    final uri = Uri.tryParse(locator);
+    if (uri?.scheme == DownloadedLyricsStore.scheme) {
+      final audio = uri!.queryParameters['audio'];
+      final saved = audio == null
+          ? null
+          : await const DownloadedLyricsStore().read(audio);
+      if (saved != null) return saved;
+      locator = uri.queryParameters['fallback'] ?? '';
+    }
+    if (locator.trim().isEmpty) return '';
+    final fallback = Uri.tryParse(locator);
+    return fallback?.scheme == 'mesting-lyrics'
+        ? _loadRemoteLyrics(fallback!)
+        : rootBundle.loadString(locator);
   }
 
   Future<String> _loadRemoteLyrics(Uri locator) {
@@ -184,6 +209,12 @@ class LyricsRepository {
   }
 
   Future<String> _loadNeteaseLyrics(Uri locator) async {
+    return (await _loadNeteasePayload(locator)).original;
+  }
+
+  Future<({String original, String? translation})> _loadNeteasePayload(
+    Uri locator,
+  ) async {
     if (_neteaseRequest == null && _neteaseApiBaseUrl.isEmpty) {
       throw const LyricsUnavailableException('网易云歌词服务尚未配置');
     }
@@ -217,10 +248,58 @@ class LyricsRepository {
       lrc = _asMap(payload['lrc']);
       source = lrc?['lyric']?.toString() ?? '';
     }
+    final wordTiming = _asMap(payload['yrc'])?['lyric']?.toString().trim();
+    if (wordTiming != null && wordTiming.isNotEmpty) {
+      source = '$source\n$wordTiming';
+    }
     if (source.trim().isEmpty) {
       throw const LyricsUnavailableException('网易云暂未提供这首歌的歌词');
     }
-    return source;
+    return (
+      original: source,
+      translation: _asMap(payload['tlyric'])?['lyric']?.toString().trim(),
+    );
+  }
+
+  LyricsDocument _withTranslation(
+    LyricsDocument original,
+    LyricsDocument translation,
+  ) {
+    // NetEase aligns translated rows by LRC start time. Some responses have
+    // a small YRC offset, so accept a nearby line without carrying old text
+    // forward across instrumental gaps.
+    if (!original.isSynced || !translation.isSynced) return original;
+    String? find(Duration time) {
+      final previous = translation.activeIndexAt(time);
+      final next = previous + 1;
+      const tolerance = Duration(milliseconds: 160);
+      final before = previous < 0 ? null : translation.lines[previous];
+      final after = next >= translation.lines.length
+          ? null
+          : translation.lines[next];
+      if (after != null &&
+          after.time - time <= tolerance &&
+          (before == null || after.time - time < time - before.time)) {
+        return after.text;
+      }
+      return before != null && time - before.time <= tolerance
+          ? before.text
+          : null;
+    }
+
+    return LyricsDocument(
+      isSynced: true,
+      lines: [
+        for (final line in original.lines)
+          LyricsLine(
+            time: line.time,
+            text: line.text,
+            endTime: line.endTime,
+            words: line.words,
+            translation: find(line.time),
+          ),
+      ],
+    );
   }
 
   Future<Map<String, Object?>> _getJson(Uri uri) async {

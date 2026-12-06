@@ -13,6 +13,11 @@ Mesting changes add strict box/table limits, complete-file checks, exact sample
 coverage, cancellation, unknown-scheme rejection and a private-cache bridge.
 This is attributed adaptation, not an original cryptographic implementation.
 
+The Windows Dart decoder in
+`lib/features/music_platform/qishui/qishui_windows_audio_decoder.dart`
+adapts this same implementation under the same license for the playback cache.
+It consumes the grant supplied for the current official playback request.
+
 Media request signing and rights are separate: this code consumes only the
 authorization supplied for the current official account/request. It does not
 create keys, grant rights, or implement a third-party signing server. Temporary

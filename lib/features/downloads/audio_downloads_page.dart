@@ -1,4 +1,6 @@
+import '../../shared/widgets/beta_anchored_menu.dart';
 import 'dart:async';
+import '../../core/platform/windows_desktop.dart';
 import '../../shared/widgets/apple_swipe_delete.dart';
 import '../../shared/widgets/music_glass_segments.dart';
 import '../music_platform/presentation/song_actions_sheet.dart';
@@ -22,6 +24,7 @@ import '../experience/presentation/editorial_widgets.dart';
 import '../player/presentation/beta_playback_actions.dart';
 import 'audio_downloads.dart';
 import 'download_failure.dart';
+import 'desktop_downloads_layout.dart';
 import '../../shared/widgets/liquid_glass_sheet.dart';
 import 'audio_download_quality.dart';
 import 'audio_download_storage.dart';
@@ -188,15 +191,37 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
                   : '“${task.track.title}”的下载记录将被移除。',
             ),
             const SizedBox(height: 20),
-            BetaGlassButton(
-              red: true,
-              onPressed: () => Navigator.pop(sheet, true),
-              child: const Text('删除'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(sheet, false),
-              child: const Text('取消'),
-            ),
+            if (isWindowsDesktop)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheet, false),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFD21312),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(76, 42),
+                    ),
+                    onPressed: () => Navigator.pop(sheet, true),
+                    child: const Text('删除'),
+                  ),
+                ],
+              )
+            else ...[
+              BetaGlassButton(
+                red: true,
+                onPressed: () => Navigator.pop(sheet, true),
+                child: const Text('删除'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(sheet, false),
+                child: const Text('取消'),
+              ),
+            ],
           ],
         ),
       ),
@@ -298,6 +323,12 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
         CupertinoIcons.folder,
         () => _act(() => _storage.openDirectory(uri: task.uri)),
       ),
+      if (isWindowsDesktop)
+        SongMenuExtraAction(
+          '删除下载文件',
+          CupertinoIcons.delete,
+          () => _delete(ref.read(audioDownloadManagerProvider), task),
+        ),
     ],
   );
 
@@ -365,7 +396,8 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
     final manager = ref.watch(audioDownloadManagerProvider);
     final owner = ref.watch(platformAccountProvider).value?.ownerId;
     return PlatformPageFrame(
-      settingsPage: true,
+      settingsPage: !isWindowsDesktop,
+      childOwnsSongList: isWindowsDesktop,
       title: '下载管理',
       child: ListenableBuilder(
         listenable: manager.collectionChanges,
@@ -383,23 +415,36 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
           final completed = _completed, pending = _pending;
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 12, 22, 12),
-                child: MusicGlassSegments<bool>(
-                  groupValue: _downloaded,
-                  children: const {
-                    true: Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Text('已下载'),
-                    ),
-                    false: Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Text('下载任务'),
-                    ),
-                  },
-                  onValueChanged: (value) {
-                    if (value != null) setState(() => _downloaded = value);
-                  },
+              Align(
+                alignment: isWindowsDesktop
+                    ? AlignmentDirectional.centerStart
+                    : Alignment.center,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 12),
+                  child: isWindowsDesktop
+                      ? DesktopDownloadSegments(
+                          downloaded: _downloaded,
+                          onChanged: (value) =>
+                              setState(() => _downloaded = value),
+                        )
+                      : MusicGlassSegments<bool>(
+                          groupValue: _downloaded,
+                          children: const {
+                            true: Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Text('已下载'),
+                            ),
+                            false: Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Text('下载任务'),
+                            ),
+                          },
+                          onValueChanged: (value) {
+                            if (value != null) {
+                              setState(() => _downloaded = value);
+                            }
+                          },
+                        ),
                 ),
               ),
               Expanded(
@@ -446,6 +491,232 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
     downloaded: downloaded,
   );
 
+  Widget _desktopDownloadHeader(
+    BuildContext context,
+    AudioDownloadManager manager,
+    List<AudioDownloadTask> completed, {
+    required bool downloaded,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final playable = completed
+        .where((task) => task.phase == AudioDownloadPhase.completed)
+        .toList();
+    final summary =
+        '已下载 ${playable.length} 首'
+        '${completed.length > playable.length ? ' · 含损坏文件' : ''}';
+    final directoryActions = [
+      TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
+        onPressed: _busy ? null : () => _act(() => _storage.openDirectory()),
+        icon: const Icon(Icons.folder_open_outlined, size: 18),
+        label: const Text('打开目录'),
+      ),
+      TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
+        onPressed: _busy
+            ? null
+            : () => _act(() async {
+                await _storage.directory(choose: true);
+              }),
+        icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+        label: const Text('选择目录'),
+      ),
+    ];
+    final commands = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (!downloaded) ...[
+          BetaAnchoredMenu<int>(
+            tooltip: '筛选下载任务',
+            value: (_failureFilter?.index ?? -1) + 1,
+            values: List.generate(
+              DownloadFailure.values.length + 1,
+              (index) => index,
+            ),
+            label: (index) =>
+                index == 0 ? '全部任务' : DownloadFailure.values[index - 1].label,
+            minimumWidth: 134,
+            matchTriggerWidth: true,
+            onSelected: (index) => setState(() {
+              _failureFilter = index == 0
+                  ? null
+                  : DownloadFailure.values[index - 1];
+            }),
+          ),
+          SizedBox(
+            height: 22,
+            child: VerticalDivider(width: 16, color: colors.outlineVariant),
+          ),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffe00000).withValues(alpha: .10),
+              foregroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xffff6464)
+                  : const Color(0xffc90000),
+            ),
+            onPressed: () => _batchMenu(context, manager),
+            icon: const Icon(Icons.checklist_rounded, size: 18),
+            label: const Text('批量管理'),
+          ),
+        ],
+        ...directoryActions,
+        if (downloaded)
+          FilledButton.icon(
+            key: const ValueKey('downloaded-play-all'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFD21312),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: _busy || playable.isEmpty
+                ? null
+                : () => _play(playable, all: true),
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text('播放全部'),
+          ),
+      ],
+    );
+    final headingStyle = Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (downloaded)
+            OverflowBar(
+              key: const ValueKey('download-actions-row'),
+              spacing: 14,
+              overflowSpacing: 8,
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.start,
+              children: [
+                Text(summary, style: Theme.of(context).textTheme.titleSmall),
+                commands,
+              ],
+            )
+          else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Padding(padding: const EdgeInsets.all(8), child: commands),
+            ),
+          const SizedBox(height: 8),
+          Text('更改目录只影响后续下载', style: headingStyle),
+          const SizedBox(height: 16),
+          DefaultTextStyle.merge(
+            style: headingStyle ?? const TextStyle(),
+            child: DesktopDownloadColumns(
+              downloaded: downloaded,
+              header: true,
+              song: const Text('歌曲'),
+              details: Text(downloaded ? '专辑' : '进度与状态'),
+              quality: const Text('音质'),
+              size: const Text('大小'),
+              actions: const Text('操作'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Divider(height: 1),
+        ],
+      ),
+    );
+  }
+
+  Widget? _downloadTaskActions(
+    AudioDownloadManager manager,
+    AudioDownloadTask task,
+  ) {
+    final id = task.id;
+    Widget cancel() => IconButton(
+      tooltip: '取消下载',
+      icon: const Icon(CupertinoIcons.xmark_circle, size: 18),
+      onPressed: () => manager.cancel(id),
+    );
+    Widget retry({bool requireIdle = false}) => IconButton(
+      tooltip: '重新下载',
+      icon: const Icon(CupertinoIcons.arrow_clockwise, size: 18),
+      onPressed: requireIdle && _busy
+          ? null
+          : () async {
+              final folder = await _storage.ensureDirectory();
+              if (folder != null && mounted) manager.retry(id);
+            },
+    );
+    Widget withCancel(Widget primary) => isWindowsDesktop
+        ? Row(mainAxisSize: MainAxisSize.min, children: [primary, cancel()])
+        : primary;
+    return switch (task.phase) {
+      AudioDownloadPhase.completed => IconButton(
+        tooltip: '下载文件操作',
+        icon: const Icon(Icons.more_horiz_rounded),
+        onPressed: _busy ? null : () => _menu(task),
+      ),
+      AudioDownloadPhase.corrupted => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          retry(requireIdle: true),
+          IconButton(
+            tooltip: '删除损坏记录',
+            icon: const Icon(CupertinoIcons.delete, size: 18),
+            onPressed: _busy ? null : () => _delete(manager, task),
+          ),
+        ],
+      ),
+      AudioDownloadPhase.awaitingSource => IconButton(
+        tooltip: '选择下载音源',
+        icon: const Icon(Icons.library_music_rounded, size: 18),
+        onPressed: () async {
+          final owner = ref.read(platformAccountProvider).value;
+          final choice = await chooseNeteaseDownloadSource(context, task);
+          if (!mounted || choice == null) return;
+          final current = ref.read(platformAccountProvider).value;
+          if (current?.ownerId != owner?.ownerId ||
+              current?.token != owner?.token) {
+            return;
+          }
+          manager.selectDownloadSource(id, choice);
+        },
+      ),
+      AudioDownloadPhase.paused => withCancel(
+        IconButton(
+          tooltip: '继续下载',
+          icon: const Icon(CupertinoIcons.play_fill, size: 18),
+          onPressed: () => manager.resume(id),
+        ),
+      ),
+      AudioDownloadPhase.downloading ||
+      AudioDownloadPhase.resolving => withCancel(
+        IconButton(
+          tooltip: '暂停下载',
+          icon: const Icon(CupertinoIcons.pause_fill, size: 18),
+          onPressed: () => manager.pause(id),
+        ),
+      ),
+      AudioDownloadPhase.queued => cancel(),
+      AudioDownloadPhase.failed || AudioDownloadPhase.cancelled =>
+        isWindowsDesktop
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  retry(),
+                  IconButton(
+                    tooltip: '删除下载记录',
+                    icon: const Icon(CupertinoIcons.delete, size: 18),
+                    onPressed: _busy ? null : () => _delete(manager, task),
+                  ),
+                ],
+              )
+            : retry(),
+      AudioDownloadPhase.saving => null,
+    };
+  }
+
   Widget _taskList(
     AudioDownloadManager manager,
     List<AudioDownloadTask> completed,
@@ -457,134 +728,159 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
       key: PageStorageKey('audio-downloads-$downloaded'),
       slivers: [
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!downloaded) ...[
-                  BetaGlassButton(
-                    label: '批量管理下载任务',
-                    onPressed: () => _batchMenu(context, manager),
-                    child: const Text('批量管理'),
-                  ),
-                  const SizedBox(height: 12),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        CupertinoButton(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          onPressed: () =>
-                              setState(() => _failureFilter = null),
-                          child: Text(
-                            _failureFilter == null ? '✓ 全部任务' : '全部任务',
-                          ),
+          child: isWindowsDesktop
+              ? _desktopDownloadHeader(
+                  context,
+                  manager,
+                  completed,
+                  downloaded: downloaded,
+                )
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!downloaded) ...[
+                        BetaGlassButton(
+                          label: '批量管理下载任务',
+                          onPressed: () => _batchMenu(context, manager),
+                          child: const Text('批量管理'),
                         ),
-                        for (final kind in DownloadFailure.values)
-                          CupertinoButton(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            onPressed: () =>
-                                setState(() => _failureFilter = kind),
-                            child: Text(
-                              '${_failureFilter == kind ? '✓ ' : ''}${kind.label}',
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-                Row(
-                  key: downloaded
-                      ? const ValueKey('download-actions-row')
-                      : null,
-                  children: [
-                    Expanded(
-                      child: BetaGlassButton(
-                        key: downloaded
-                            ? const ValueKey('downloaded-play-all')
-                            : null,
-                        red: true,
-                        height: 52,
-                        horizontalPadding: 5,
-                        loading: _busy,
-                        onPressed:
-                            completed.every(
-                                  (t) =>
-                                      t.phase != AudioDownloadPhase.completed,
-                                ) ||
-                                _busy
-                            ? null
-                            : () => _play(
-                                completed
-                                    .where(
-                                      (t) =>
-                                          t.phase ==
-                                          AudioDownloadPhase.completed,
-                                    )
-                                    .toList(),
-                                all: true,
+                        const SizedBox(height: 12),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              CupertinoButton(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _failureFilter = null),
+                                child: Text(
+                                  _failureFilter == null ? '✓ 全部任务' : '全部任务',
+                                ),
                               ),
-                        child: const Text(
-                          '播放全部',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: MusicTypography.footnoteSize,
-                            fontWeight: MusicTypography.bodyWeight,
+                              for (final kind in DownloadFailure.values)
+                                CupertinoButton(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _failureFilter = kind),
+                                  child: Text(
+                                    '${_failureFilter == kind ? '✓ ' : ''}${kind.label}',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isWindowsDesktop ? 510 : double.infinity,
+                          ),
+                          child: Row(
+                            key: downloaded
+                                ? const ValueKey('download-actions-row')
+                                : null,
+                            children: [
+                              Expanded(
+                                child: BetaGlassButton(
+                                  key: downloaded
+                                      ? const ValueKey('downloaded-play-all')
+                                      : null,
+                                  red: true,
+                                  height: isWindowsDesktop ? 38 : 52,
+                                  horizontalPadding: 5,
+                                  loading: _busy,
+                                  onPressed:
+                                      completed.every(
+                                            (t) =>
+                                                t.phase !=
+                                                AudioDownloadPhase.completed,
+                                          ) ||
+                                          _busy
+                                      ? null
+                                      : () => _play(
+                                          completed
+                                              .where(
+                                                (t) =>
+                                                    t.phase ==
+                                                    AudioDownloadPhase
+                                                        .completed,
+                                              )
+                                              .toList(),
+                                          all: true,
+                                        ),
+                                  child: const Text(
+                                    '播放全部',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: MusicTypography.footnoteSize,
+                                      fontWeight: MusicTypography.bodyWeight,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: BetaGlassButton(
+                                  label: '打开下载文件夹',
+                                  height: isWindowsDesktop ? 38 : 52,
+                                  horizontalPadding: 5,
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _act(
+                                          () => _storage.openDirectory(),
+                                        ),
+                                  child: const Text(
+                                    '打开目录',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: MusicTypography.footnoteSize,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: BetaGlassButton(
+                                  label: '选择下载目录',
+                                  height: isWindowsDesktop ? 38 : 52,
+                                  horizontalPadding: 5,
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _act(() async {
+                                          await _storage.directory(
+                                            choose: true,
+                                          );
+                                        }),
+                                  child: const Text(
+                                    '选择目录',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: MusicTypography.footnoteSize,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: BetaGlassButton(
-                        label: '打开下载文件夹',
-                        height: 52,
-                        horizontalPadding: 5,
-                        onPressed: _busy
-                            ? null
-                            : () => _act(() => _storage.openDirectory()),
-                        child: const Text(
-                          '打开目录',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: MusicTypography.footnoteSize,
-                          ),
-                        ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '已下载 ${completed.where((task) => task.phase == AudioDownloadPhase.completed).length} 首'
+                        '${completed.any((task) => task.phase == AudioDownloadPhase.corrupted) ? ' · 含损坏文件' : ''}'
+                        ' · 更改目录只影响后续下载',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: BetaGlassButton(
-                        label: '选择下载目录',
-                        height: 52,
-                        horizontalPadding: 5,
-                        onPressed: _busy
-                            ? null
-                            : () => _act(() async {
-                                await _storage.directory(choose: true);
-                              }),
-                        child: const Text(
-                          '选择目录',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: MusicTypography.footnoteSize,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  '已下载 ${completed.where((task) => task.phase == AudioDownloadPhase.completed).length} 首'
-                  '${completed.any((task) => task.phase == AudioDownloadPhase.corrupted) ? ' · 含损坏文件' : ''}'
-                  ' · 更改目录只影响后续下载',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
         ),
         if (filtered.isEmpty)
           SliverToBoxAdapter(
@@ -604,14 +900,8 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
               final task =
                   manager.taskById(filtered[index].id) ?? filtered[index];
               final done = task.phase == AudioDownloadPhase.completed;
-              final corrupted = task.phase == AudioDownloadPhase.corrupted;
               final resolving = task.phase == AudioDownloadPhase.resolving;
               final active = task.phase == AudioDownloadPhase.downloading;
-              final canCancel = {
-                AudioDownloadPhase.queued,
-                AudioDownloadPhase.resolving,
-                AudioDownloadPhase.downloading,
-              }.contains(task.phase);
               final label = switch (task.phase) {
                 AudioDownloadPhase.awaitingSource => '等待选择下载音源',
                 AudioDownloadPhase.queued => '等待下载',
@@ -626,154 +916,84 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
                 AudioDownloadPhase.paused =>
                   '已暂停 · ${formatDownloadBytes(task.received)}',
               };
-              final row = Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 4,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      onTap: done && !_busy
-                          ? () {
-                              SongListTools.remember(context, task.track);
-                              _play([task]);
-                            }
-                          : null,
-                      leading: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: TrackArtwork(
-                          track: task.track,
-                          width: 52,
-                          height: 52,
+              final onPlay = done && !_busy
+                  ? () {
+                      SongListTools.remember(context, task.track);
+                      _play([task]);
+                    }
+                  : null;
+              final actions = _downloadTaskActions(manager, task);
+              final Widget row;
+              if (isWindowsDesktop) {
+                row = Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  child: DesktopDownloadRow(
+                    task: task,
+                    downloaded: downloaded,
+                    stateLabel: task.phase == AudioDownloadPhase.paused
+                        ? '已暂停'
+                        : label,
+                    actions: actions,
+                    onPlay: onPlay,
+                  ),
+                );
+              } else {
+                final downloadStatus = [
+                  if (task.track.audioOrigin case final origin?) origin.adapter,
+                  if (task.requestedQuality case final quality?)
+                    task.track.source == TrackSource.netease
+                        ? quality.neteaseLabel
+                        : quality.label,
+                  label,
+                ].join(' · ');
+                row = Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 4,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        onTap: onPlay,
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: TrackArtwork(
+                            track: task.track,
+                            width: 52,
+                            height: 52,
+                          ),
                         ),
-                      ),
-                      title: Text(
-                        task.track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${task.track.artist}\n${task.track.audioOrigin == null ? '' : '${task.track.audioOrigin!.adapter} · '}${task.requestedQuality == null ? '' : '${task.track.source == TrackSource.netease ? task.requestedQuality!.neteaseLabel : task.requestedQuality!.label} · '}$label',
-                      ),
-                      isThreeLine: true,
-                      trailing: done
-                          ? IconButton(
-                              tooltip: '下载文件操作',
-                              icon: const Icon(Icons.more_vert_rounded),
-                              onPressed: _busy ? null : () => _menu(task),
-                            )
-                          : corrupted
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: '重新下载',
-                                  icon: const Icon(
-                                    CupertinoIcons.arrow_clockwise,
-                                  ),
-                                  onPressed: _busy
-                                      ? null
-                                      : () async {
-                                          final folder = await _storage
-                                              .ensureDirectory();
-                                          if (folder != null && mounted) {
-                                            manager.retry(task.id);
-                                          }
-                                        },
-                                ),
-                                IconButton(
-                                  tooltip: '删除损坏记录',
-                                  icon: const Icon(CupertinoIcons.delete),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _delete(manager, task),
-                                ),
-                              ],
-                            )
-                          : task.phase == AudioDownloadPhase.awaitingSource
-                          ? IconButton(
-                              tooltip: '选择下载音源',
-                              icon: const Icon(Icons.library_music_rounded),
-                              onPressed: () async {
-                                final owner = ref
-                                    .read(platformAccountProvider)
-                                    .value;
-                                final choice =
-                                    await chooseNeteaseDownloadSource(
-                                      context,
-                                      task,
-                                    );
-                                if (!mounted ||
-                                    choice == null ||
-                                    ref
-                                            .read(platformAccountProvider)
-                                            .value
-                                            ?.ownerId !=
-                                        owner?.ownerId ||
-                                    ref
-                                            .read(platformAccountProvider)
-                                            .value
-                                            ?.token !=
-                                        owner?.token) {
-                                  return;
-                                }
-                                manager.selectDownloadSource(task.id, choice);
-                              },
-                            )
-                          : task.phase == AudioDownloadPhase.paused
-                          ? IconButton(
-                              tooltip: '继续下载',
-                              icon: const Icon(CupertinoIcons.play_fill),
-                              onPressed: () => manager.resume(task.id),
-                            )
-                          : active || resolving
-                          ? IconButton(
-                              tooltip: '暂停下载',
-                              icon: const Icon(CupertinoIcons.pause_fill),
-                              onPressed: () => manager.pause(task.id),
-                            )
-                          : canCancel
-                          ? IconButton(
-                              tooltip: '取消下载',
-                              icon: const Icon(CupertinoIcons.xmark_circle),
-                              onPressed: () => manager.cancel(task.id),
-                            )
-                          : task.phase == AudioDownloadPhase.failed ||
-                                task.phase == AudioDownloadPhase.cancelled
-                          ? IconButton(
-                              tooltip: '重新下载',
-                              icon: const Icon(CupertinoIcons.arrow_clockwise),
-                              onPressed: () async {
-                                final folder = await _storage.ensureDirectory();
-                                if (folder != null && mounted) {
-                                  manager.retry(task.id);
-                                }
-                              },
-                            )
-                          : null,
-                    ),
-                    if (resolving)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 12),
-                        child: AudioResolvingWave(),
-                      ),
-                    if (active ||
-                        task.phase == AudioDownloadPhase.saving ||
-                        task.phase == AudioDownloadPhase.paused)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: AppleDownloadProgress(
-                          receivedBytes: task.received,
-                          totalBytes: task.total,
-                          semanticLabel: '音频下载进度',
+                        title: Text(
+                          task.track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                        subtitle: Text('${task.track.artist}\n$downloadStatus'),
+                        isThreeLine: true,
+                        trailing: actions,
                       ),
-                  ],
-                ),
-              );
+                      if (resolving)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: AudioResolvingWave(),
+                        ),
+                      if (active ||
+                          task.phase == AudioDownloadPhase.saving ||
+                          task.phase == AudioDownloadPhase.paused)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: AppleDownloadProgress(
+                            receivedBytes: task.received,
+                            totalBytes: task.total,
+                            semanticLabel: '音频下载进度',
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }
               final content = done
                   ? SongListEntry(
                       track: task.track,
@@ -784,7 +1004,10 @@ class _AudioDownloadsPageState extends ConsumerState<AudioDownloadsPage>
                       child: row,
                     )
                   : row;
-              if (task.phase == AudioDownloadPhase.saving) return content;
+              // Windows has visible row actions and a compact row height.
+              if (isWindowsDesktop || task.phase == AudioDownloadPhase.saving) {
+                return content;
+              }
               return AppleSwipeDelete(
                 key: ValueKey('download-dismiss-${task.id}'),
                 onDelete: () => _delete(manager, task),

@@ -12,6 +12,7 @@ import 'package:mesting_music/features/auth/beta_account_choice.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/shared/widgets/beta_entrance_readiness.dart';
 import 'package:mesting_music/shared/widgets/beta_page_motion.dart';
+import 'package:mesting_music/shared/widgets/beta_root_tab_viewport.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Accounts extends PlatformAccountController {
@@ -106,7 +107,7 @@ void main() {
   );
 
   testWidgets(
-    'covered catalog mounts once after owner and visit are prepared',
+    'a platform change prepares the selected root and defers retained roots',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         BetaAccountChoiceController.preferenceKey: 'netease',
@@ -118,21 +119,51 @@ void main() {
           platformAccountProvider.overrideWith(_Accounts.new),
         ],
       );
-      var mounts = 0;
+      final selectedTab = ValueNotifier(0);
+      addTearDown(selectedTab.dispose);
+      final mounts = [0, 0];
+      final roots = [
+        QishuiRootSwitch(
+          root: QishuiRoot.discover,
+          child: _Mount(() => mounts[0]++),
+        ),
+        QishuiRootSwitch(
+          root: QishuiRoot.mine,
+          child: _Mount(() => mounts[1]++),
+        ),
+      ];
       await container.read(platformAccountProvider.future);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-            home: QishuiRootSwitch(
-              root: QishuiRoot.discover,
-              child: _Mount(() => mounts++),
+            home: ValueListenableBuilder<int>(
+              valueListenable: selectedTab,
+              builder: (context, selected, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (var index = 0; index < roots.length; index++)
+                    Offstage(
+                      offstage: selected != index,
+                      child: BetaTabVisibility(
+                        visible: false,
+                        selected: selected == index,
+                        child: roots[index],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(mounts, 1);
+      expect(mounts, [1, 0]);
+      selectedTab.value = 1;
+      await tester.pumpAndSettle();
+      selectedTab.value = 0;
+      await tester.pumpAndSettle();
+      expect(mounts, [1, 1]);
       final gate = container.read(platformPresentationSwitchProvider.notifier);
       gate.hold();
       await tester.pump();
@@ -145,13 +176,16 @@ void main() {
       await tester.pump();
       expect(
         mounts,
-        1,
+        [1, 1],
         reason: 'Neither publication nor visit may build a hidden new catalog',
       );
       gate.release();
       await tester.pumpAndSettle();
-      expect(mounts, 2);
+      expect(mounts, [2, 1]);
       expect(find.text('prepared catalog'), findsOneWidget);
+      selectedTab.value = 1;
+      await tester.pumpAndSettle();
+      expect(mounts, [2, 2]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       container.dispose();

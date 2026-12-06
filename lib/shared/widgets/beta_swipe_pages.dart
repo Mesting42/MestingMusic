@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/platform/windows_desktop.dart';
+
 /// Scroll ownership crosses a horizontal viewport explicitly. A hidden page
 /// cannot compact the common glass bar; the active page's vertical scroll can.
 class BetaActivePageScrollNotification extends Notification {
@@ -124,7 +126,7 @@ class _BetaSwipePagesState extends State<BetaSwipePages> {
         },
         child: PageView.builder(
           controller: _pages,
-          physics: widget.swipeEnabled
+          physics: widget.swipeEnabled && !isWindowsDesktop
               ? null
               : const NeverScrollableScrollPhysics(),
           itemCount: widget.length,

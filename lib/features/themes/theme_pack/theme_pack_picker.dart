@@ -1,6 +1,7 @@
 import '../../../shared/widgets/music_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/windows/desktop_window_chrome.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
 import 'bikini_scene.dart';
@@ -32,9 +33,11 @@ class ThemePackEntry extends ConsumerWidget {
               : '默认 · 可选比奇堡奇遇',
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => Navigator.of(
-          context,
-        ).push(MestingPageRoute<void>(builder: (_) => const ThemePackPage())),
+        onTap: () => Navigator.of(context).push(
+          MestingPageRoute<void>(
+            builder: (_) => const DesktopTitleBarInset(child: ThemePackPage()),
+          ),
+        ),
       ),
     );
   }

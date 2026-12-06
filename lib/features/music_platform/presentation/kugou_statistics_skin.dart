@@ -213,6 +213,8 @@ Future<KugouStatisticsSkin?> chooseKugouStatisticsSkin(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
+  desktopCloseButton: false,
+  themeBuilder: (_) => KugouStatisticsSkin.standard.theme(baseTheme),
   surfaceColor: Colors.white,
   blurSigma: 0,
   showTopHighlight: false,

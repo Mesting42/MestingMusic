@@ -18,6 +18,8 @@ void main() {
     expect(find.text('三、登录、安全与账号归属'), findsOneWidget);
     expect(find.text('九、退出、数据管理与协议更新'), findsOneWidget);
     expect(find.textContaining('不提供会员破解'), findsOneWidget);
+    expect(find.textContaining('账号由相应平台发行、认证和管理'), findsOneWidget);
+    expect(find.textContaining('汽水签名助手'), findsOneWidget);
   });
 
   testWidgets('隐私政策说明信息、存储和用户权利', (tester) async {

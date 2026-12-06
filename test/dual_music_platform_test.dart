@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import 'package:mesting_music/app/mesting_music_app.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'package:mesting_music/core/database/app_database.dart';
+import 'package:mesting_music/core/performance/track_snapshots.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/core/persistence/playback_persistence_controller.dart';
 import 'package:mesting_music/core/platform/distribution_channel.dart';
@@ -421,6 +423,184 @@ void main() {
         await handler.debugDispose();
         await db.close();
       }
+    },
+  );
+
+  test(
+    'first desktop play owns the decoder after both platform handoffs',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final db = AppDatabase(NativeDatabase.memory());
+      final player = DeterministicAudioPlayer();
+      final handler = MestingAudioHandler(tracks: [], player: player);
+      final persistence = PlaybackPersistenceController(
+        database: db,
+        audioHandler: handler,
+      );
+      addTearDown(db.close);
+      addTearDown(handler.debugDispose);
+      addTearDown(persistence.dispose);
+
+      var speculativeRestores = 0;
+      handler.configureTrackPlaybackResolver(
+        (track) async => track,
+        restoreResolver: (track, current, {required speculative}) async {
+          speculativeRestores++;
+          return track;
+        },
+      );
+      Track song(TrackSource source, int number) => Track(
+        id: '${source.name}_$number',
+        title: 'Test track',
+        artist: '',
+        album: '',
+        duration: const Duration(minutes: 3),
+        audioAsset: 'file:///${source.name}-$number.mp3',
+        coverAsset: '',
+        lyricsAsset: '',
+        source: source,
+      );
+
+      Future<void> switchTo(TrackSource source) async {
+        final owner = '${source.name}:7';
+        await persistence.preparePlatformSwitch(owner);
+        await persistence.activateOwner(owner);
+      }
+
+      for (final source in [TrackSource.netease, TrackSource.kugou]) {
+        await switchTo(source);
+        await handler.replaceQueue([song(source, 1)], autoplay: false);
+      }
+      for (final source in [TrackSource.netease, TrackSource.kugou]) {
+        await switchTo(source);
+        expect(handler.mediaItem.value?.id, song(source, 1).id);
+        expect(player.active, isFalse);
+        final selected = song(source, 2);
+        await handler.replaceQueue([selected]);
+        expect(handler.mediaItem.value?.id, selected.id);
+        expect(player.active, isTrue);
+      }
+      expect(speculativeRestores, 0);
+    },
+  );
+
+  test(
+    'three catalogues restore their own Previous, Next and position',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final player = DeterministicAudioPlayer();
+      final handler = MestingAudioHandler(tracks: [], player: player);
+      final persistence = PlaybackPersistenceController(
+        database: db,
+        audioHandler: handler,
+      );
+      addTearDown(db.close);
+      addTearDown(handler.debugDispose);
+      addTearDown(persistence.dispose);
+      final oldRecommendation = Completer<List<Track>>();
+      addTearDown(() {
+        if (!oldRecommendation.isCompleted) oldRecommendation.complete([]);
+      });
+      final sources = [
+        TrackSource.kugou,
+        TrackSource.netease,
+        TrackSource.qishui,
+      ];
+      Track track(TrackSource source, int index) => Track(
+        id: '${source.name}_$index',
+        title: '${source.name} $index',
+        artist: 'Fixture',
+        album: '',
+        duration: const Duration(minutes: 4),
+        audioAsset: 'file:///${source.name}_$index.mp3',
+        coverAsset: '',
+        lyricsAsset: '',
+        source: source,
+      );
+      Future<void> select(TrackSource source) async {
+        final owner = '${source.name}:7';
+        await persistence.preparePlatformSwitch(owner);
+        await persistence.activateOwner(owner);
+      }
+
+      handler.configureRadioTrackLoader(
+        (_) async => [],
+        preserveServerOrder: true,
+        continueAfterExplicitQueue: true,
+      );
+      for (final source in sources) {
+        await select(source);
+        expect(handler.mediaItem.value, isNull);
+        await handler.replaceQueue([
+          track(source, 1),
+          track(source, 2),
+          track(sources.firstWhere((other) => other != source), 9),
+          track(source, 3),
+        ], autoplay: false);
+        expect(
+          await handler.appendToUpcomingQueue(
+            track(sources.firstWhere((other) => other != source), 8),
+          ),
+          false,
+        );
+        await handler.skipToNext();
+        await handler.seek(Duration(seconds: 10 + sources.indexOf(source)));
+      }
+
+      handler.configureRadioTrackLoader(
+        (_) => oldRecommendation.future,
+        preserveServerOrder: true,
+        continueAfterExplicitQueue: true,
+      );
+      await select(TrackSource.netease);
+      handler.configureRadioTrackLoader(
+        (_) async => [],
+        preserveServerOrder: true,
+        continueAfterExplicitQueue: true,
+      );
+      oldRecommendation.complete([track(TrackSource.qishui, 99)]);
+      await Future<void>.delayed(Duration.zero);
+
+      for (final source in [
+        TrackSource.netease,
+        TrackSource.kugou,
+        TrackSource.qishui,
+      ]) {
+        await select(source);
+        expect(handler.mediaItem.value?.id, track(source, 2).id);
+        expect(
+          handler.currentPosition,
+          Duration(seconds: 10 + sources.indexOf(source)),
+        );
+        expect(handler.persistedQueue.map((t) => t.id), [
+          track(source, 2).id,
+          track(source, 3).id,
+        ]);
+        expect(
+          handler.previewSkipTarget(forward: false)?.id,
+          track(source, 1).id,
+        );
+        expect(
+          handler.previewSkipTarget(forward: true)?.id,
+          track(source, 3).id,
+        );
+        expect(player.active, false);
+        await handler.skipToPrevious();
+        expect(handler.mediaItem.value?.id, track(source, 1).id);
+        expect(player.active, true);
+        await handler.pause();
+        expect(player.active, false);
+        await handler.skipToNext();
+        expect(handler.mediaItem.value?.id, track(source, 2).id);
+        expect(player.active, true);
+      }
+
+      final legacy = await decodePlaybackSnapshot(
+        jsonEncode([track(TrackSource.kugou, 1).toJson()]),
+      );
+      expect(legacy.queue.single.id, 'kugou_1');
+      expect(legacy.history, isEmpty);
     },
   );
 

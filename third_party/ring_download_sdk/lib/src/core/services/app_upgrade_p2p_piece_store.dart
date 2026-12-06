@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'app_upgrade_file_io.dart';
 import 'app_upgrade_p2p_protocol.dart';
 
 /// A single writer owns the contiguous download prefix. HTTPS can continue at
@@ -190,10 +191,10 @@ class AppUpgradeP2PPieceStore {
       return false;
     }
     final watch = Stopwatch()..start();
-    final digest = await sha256.bind(file.openRead()).first;
+    final digest = await appUpgradeFileSha256(file.path);
     _add('full_sha_us', watch.elapsedMicroseconds);
     _add('full_sha_scans', 1);
-    return digest.toString() == manifest.sha256;
+    return digest == manifest.sha256;
   }
 
   Future<void> _truncate(int length) async {

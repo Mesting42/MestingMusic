@@ -38,6 +38,8 @@ class NeteaseAdProbeReport {
     this.httpStatus,
     this.businessCode,
     this.networkOutcome,
+    this.appVersion,
+    this.appVersionCode,
   });
 
   final NeteaseAdProbeOutcome outcome;
@@ -46,6 +48,8 @@ class NeteaseAdProbeReport {
   final MusicRewardDiagnostic? entry;
   final NeteaseAdProbeRequestInfo? requestInfo;
   final int? httpStatus, businessCode;
+  final String? appVersion;
+  final int? appVersionCode;
   final MusicNetworkOutcome? networkOutcome;
   final Map<String, Object?> _details;
 
@@ -153,11 +157,32 @@ class NeteaseAdProbeReport {
         : null;
   }
 
+  /// Attach the running build's metadata to both export formats. An absent
+  /// package response must not identify the report as a historic release.
+  NeteaseAdProbeReport withBuild(String version, String buildNumber) {
+    final build = int.tryParse(buildNumber);
+    return NeteaseAdProbeReport._(
+      outcome,
+      stage,
+      identity,
+      _details,
+      entry: entry,
+      requestInfo: requestInfo,
+      httpStatus: httpStatus,
+      businessCode: businessCode,
+      networkOutcome: networkOutcome,
+      appVersion: RegExp(r'^\d{1,6}(\.\d{1,6}){2}$').hasMatch(version)
+          ? version
+          : null,
+      appVersionCode: build != null && build > 0 ? build : null,
+    );
+  }
+
   Map<String, Object?> _envelope({bool compact = false}) => {
     'schema': 2,
     'feature': 'neteaseAdConfiguration',
-    'appVersion': '1.0.96',
-    'appVersionCode': 114,
+    if (appVersion != null) 'appVersion': appVersion,
+    if (appVersionCode != null) 'appVersionCode': appVersionCode,
     'outcome': outcome.name,
     'stage': stage.name,
     'identity': identity.name,

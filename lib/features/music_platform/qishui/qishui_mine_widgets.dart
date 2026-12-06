@@ -1,3 +1,8 @@
+import '../../../app/windows/desktop_glass.dart';
+import 'qishui_desktop_sections.dart';
+import '../../../app/windows/desktop_profile_layout.dart';
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import '../../themes/music_typography.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +35,10 @@ class QishuiMineHeader extends StatelessWidget {
     required this.onEffects,
     required this.onSwitchPlatform,
     required this.onSettings,
+    this.avatarOwner,
+    this.avatarFallback = '',
+    this.avatarAlternatives = const [],
+    this.recent,
     this.following,
     this.followers,
     this.likes,
@@ -38,15 +47,21 @@ class QishuiMineHeader extends StatelessWidget {
     this.onFollowers,
     this.onLikes,
     this.onListening,
+    this.onRetrySocialStats,
     super.key,
   });
   final String nickname, avatar;
+  final String? avatarOwner;
+  final String avatarFallback;
+  final List<String> avatarAlternatives;
+  final Widget? recent;
   final List<QishuiPlaylist> playlists;
   final VoidCallback onAccount, onMembership, onEffects;
   final VoidCallback onSwitchPlatform, onSettings;
   final int? following, followers, likes;
   final String? listeningLabel;
   final VoidCallback? onFollowing, onFollowers, onLikes, onListening;
+  final VoidCallback? onRetrySocialStats;
 
   Widget _stat(
     BuildContext context,
@@ -62,13 +77,134 @@ class QishuiMineHeader extends StatelessWidget {
       textStyle: Theme.of(context).textTheme.labelLarge,
     ),
     child: Semantics(
-      label: '$label${count == null ? '数尚未取得' : ' $count'}',
+      label: count == null ? '$label数尚未取得' : '$label $count',
       child: ExcludeSemantics(child: Text('${count ?? '—'} $label')),
+    ),
+  );
+
+  Widget _desktop(BuildContext context) {
+    final theme = Theme.of(context);
+    final actions = [
+      (Icons.person_outline, '账号资料', onAccount),
+      (Icons.star_outline, '会员与免费听', onMembership),
+      (Icons.graphic_eq, '官方音效', onEffects),
+      (Icons.settings_outlined, '设置', onSettings),
+    ];
+    final identity = Row(
+      spacing: 16,
+      children: [
+        PlatformAvatar(
+          url: avatar,
+          fallbackUrl: avatarFallback,
+          alternativeUrls: avatarAlternatives,
+          owner: avatarOwner,
+          size: 82,
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Text(
+                nickname.isEmpty ? '汽水账号' : nickname,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineSmall,
+              ),
+              DesktopProfileAction(
+                icon: Icons.person_outline,
+                label: '账号管理',
+                onPressed: onAccount,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final stats = Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      alignment: WrapAlignment.spaceAround,
+      children: [
+        _profileStat(
+          '听歌总时长',
+          listeningLabel,
+          onListening,
+          key: const ValueKey('qishui-official-listening'),
+        ),
+        _profileStat('关注', following?.toString(), onFollowing),
+        _profileStat('粉丝', followers?.toString(), onFollowers),
+        _profileStat('获赞', likes?.toString(), onLikes),
+        if (onRetrySocialStats != null)
+          TextButton(onPressed: onRetrySocialStats, child: const Text('重试')),
+      ],
+    );
+    final services = QishuiDesktopCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const QishuiDesktopHeading('账号与服务'),
+          const SizedBox(height: 8),
+          for (final (index, action) in actions.indexed) ...[
+            if (index > 0) const Divider(height: 1),
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              onTap: action.$3,
+              leading: Icon(action.$1, size: 18),
+              title: Text(action.$2),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 16),
+            ),
+          ],
+        ],
+      ),
+    );
+    return Column(
+      spacing: 16,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QishuiDesktopCard(
+          padding: const EdgeInsets.all(20),
+          child: QishuiDesktopPair(
+            first: identity,
+            second: stats,
+            firstFlex: 2,
+            secondFlex: 3,
+            minWidth: 680,
+          ),
+        ),
+        if (recent case final preview?)
+          QishuiDesktopPair(first: preview, second: services)
+        else
+          services,
+      ],
+    );
+  }
+
+  Widget _profileStat(
+    String label,
+    String? value,
+    VoidCallback? open, {
+    Key? key,
+  }) => TextButton(
+    key: key,
+    onPressed: open,
+    child: Column(
+      children: [
+        Text(label),
+        const SizedBox(height: 4),
+        Text(
+          value ?? '—',
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
+      ],
     ),
   );
 
   @override
   Widget build(BuildContext context) {
+    if (isWindowsDesktop) return _desktop(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final themed = hasBikiniTheme(context);
@@ -180,6 +316,11 @@ class QishuiMineHeader extends StatelessWidget {
                                   _stat(context, '获赞', likes, onLikes),
                                 ],
                               ),
+                              if (onRetrySocialStats != null)
+                                TextButton(
+                                  onPressed: onRetrySocialStats,
+                                  child: const Text('重试读取关注、粉丝和获赞'),
+                                ),
                             ],
                           ),
                         ),
@@ -323,7 +464,10 @@ class _QishuiMineCoverWall extends StatelessWidget {
                     for (final list in covers)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(20),
-                        child: ArtworkImage(uri: list.cover),
+                        child: PlaylistPlayCountOverlay(
+                          count: list.playCount,
+                          child: ArtworkImage(uri: list.cover),
+                        ),
                       ),
                   ],
                 ),
@@ -357,51 +501,85 @@ class QishuiMineTabs extends StatelessWidget {
   final QishuiMineTab selected;
   final ValueChanged<QishuiMineTab> onSelected;
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-    child: Row(
-      children: [
-        for (final tab in QishuiMineTab.values)
-          Semantics(
-            selected: tab == selected,
-            child: TextButton(
-              onPressed: () => onSelected(tab),
+  Widget build(BuildContext context) => isWindowsDesktop
+      ? Padding(
+          padding: const EdgeInsets.fromLTRB(22, 3, 22, 12),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: DesktopGlass(
+              radius: 20,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Wrap(
+                  spacing: 4,
                   children: [
-                    Text(
-                      tab.label,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: tab == selected
-                            ? MusicTypography.titleWeight
-                            : FontWeight.w500,
-                        color: tab == selected
-                            ? Theme.of(context).colorScheme.onSurface
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                    for (final tab in QishuiMineTab.values)
+                      ChoiceChip(
+                        label: Text(tab.label),
+                        selected: tab == selected,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        side: BorderSide.none,
+                        backgroundColor: Colors.transparent,
+                        onSelected: (_) => onSelected(tab),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: 18,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: tab == selected
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
                   ],
                 ),
               ),
             ),
           ),
-      ],
-    ),
-  );
+        )
+      : SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              for (final tab in QishuiMineTab.values)
+                Semantics(
+                  selected: tab == selected,
+                  child: TextButton(
+                    onPressed: () => onSelected(tab),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 6,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tab.label,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  fontWeight: tab == selected
+                                      ? MusicTypography.titleWeight
+                                      : FontWeight.w500,
+                                  color: tab == selected
+                                      ? Theme.of(context).colorScheme.onSurface
+                                      : Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: 18,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: tab == selected
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
 }
 
 /// Kept separate from loading and mutations so list rows never own a second
@@ -430,7 +608,11 @@ class QishuiMinePlaylistList extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ArtworkImage(uri: list.cover),
+                PlaylistPlayCountOverlay(
+                  count: list.playCount,
+                  compact: true,
+                  child: ArtworkImage(uri: list.cover),
+                ),
                 if (list.kind == 1)
                   const Icon(
                     Icons.favorite_rounded,

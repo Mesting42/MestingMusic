@@ -1,3 +1,4 @@
+import '../../core/platform/windows_desktop.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/platform/distribution_channel.dart';
@@ -12,9 +13,11 @@ class MusicRefreshIndicator extends StatefulWidget {
   const MusicRefreshIndicator({
     required this.onRefresh,
     required this.child,
+    this.windowsOnly = false,
     this.notificationPredicate = defaultScrollNotificationPredicate,
     super.key,
   });
+  final bool windowsOnly;
   final RefreshCallback onRefresh;
   final Widget child;
   final ScrollNotificationPredicate notificationPredicate;
@@ -117,7 +120,8 @@ class _MusicRefreshIndicatorState extends State<MusicRefreshIndicator> {
 
   @override
   Widget build(BuildContext context) {
-    if (!DistributionChannel.isBeta) {
+    if (!DistributionChannel.isBeta ||
+        (widget.windowsOnly && !isWindowsDesktop)) {
       return RefreshIndicator(
         onRefresh: widget.onRefresh,
         notificationPredicate: widget.notificationPredicate,

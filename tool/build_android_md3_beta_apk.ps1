@@ -4,7 +4,7 @@ param(
     [string]$VersionName = '1.0.65',
     [ValidateRange(1, 2147483647)][int]$VersionCode = 86,
     [ValidateSet('debug', 'profile', 'release')][string]$Mode = 'release',
-    [string]$TargetPlatform = 'android-arm,android-arm64',
+    [string]$TargetPlatform = '',
     [string]$FlutterSdkRoot = $env:MESTING_BETA_FLUTTER_ROOT,
     # Explicit local diagnostic candidates only. Public builds emit no phase
     # logcat events; the bounded manual report remains available in the app.
@@ -12,6 +12,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if (!$TargetPlatform) {
+    $TargetPlatform = if ($Mode -eq 'release') { 'android-arm64' } else { 'android-arm,android-arm64' }
+}
+if ($Mode -eq 'release' -and $TargetPlatform -cne 'android-arm64') {
+    throw 'Public Android Release APKs support ARM64 only.'
+}
 $appRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 Push-Location -LiteralPath $appRoot
 try {
@@ -41,6 +47,7 @@ try {
         "--build-name=$VersionName" "--build-number=$VersionCode" `
         '--dart-define=ENABLE_APP_UPDATE_CHECKS=true' `
         '--dart-define=MESTING_NATIVE_PLAYBACK_LOGGING=false' `
+        '--dart-define=MESTING_DESKTOP_PLAYBACK_LOGGING=true' `
         '--dart-define=MESTING_LOCAL_DIAGNOSTICS=false' `
         "--dart-define=TOGETHER_SYNC_DIAGNOSTICS=$($TogetherSyncDiagnostics.IsPresent.ToString().ToLowerInvariant())" `
         '--dart-define=APP_UPDATE_PACKAGE_NAME=com.mesting.music'
@@ -50,6 +57,10 @@ try {
     $source = Join-Path $appRoot "build\app\outputs\flutter-apk\app-beta-$Mode.apk"
     if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing APK: $source" }
     Assert-BetaAssetExclusions -AppRoot $appRoot -Apk $source
+    if ($Mode -eq 'release') {
+        . (Join-Path $PSScriptRoot 'android_release_payload.ps1')
+        Assert-AndroidReleasePayload -Apk $source
+    }
     Write-Output "Beta APK: $source"
     Get-FileHash -Algorithm SHA256 -LiteralPath $source | Format-List
 } finally {

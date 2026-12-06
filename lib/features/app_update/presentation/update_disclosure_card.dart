@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../../core/platform/windows_desktop.dart';
 
 /// A section title stays available while its optional body scrolls.
 class UpdateDisclosureCard extends StatelessWidget {
@@ -29,6 +30,14 @@ class UpdateDisclosureCard extends StatelessWidget {
     final corners = BorderRadius.circular(radius);
     final details = body;
     final controller = scrollController;
+    final scroll = details == null || controller == null
+        ? null
+        : SingleChildScrollView(
+            key: scrollKey,
+            controller: controller,
+            primary: false,
+            child: details,
+          );
     final heading = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(
@@ -78,21 +87,18 @@ class UpdateDisclosureCard extends StatelessWidget {
               ),
             ),
           if (details != null)
-            if (controller == null)
+            if (scroll == null)
               details
             else
               Flexible(
-                child: Scrollbar(
-                  controller: controller,
-                  radius: const Radius.circular(3),
-                  thickness: 3,
-                  child: SingleChildScrollView(
-                    key: scrollKey,
-                    controller: controller,
-                    primary: false,
-                    child: details,
-                  ),
-                ),
+                child: isWindowsDesktop
+                    ? scroll
+                    : Scrollbar(
+                        controller: controller,
+                        radius: const Radius.circular(3),
+                        thickness: 3,
+                        child: scroll,
+                      ),
               ),
         ],
       ),

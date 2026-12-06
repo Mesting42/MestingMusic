@@ -1,6 +1,8 @@
 import '../utils/media_uri.dart';
 import '../media/artwork_refresh_coordinator.dart';
 import 'retained_artwork_frame.dart';
+
+export 'retained_artwork_frame.dart' show ArtworkFrameBuilder;
 import 'artwork_reveal_boundary.dart';
 import 'artwork_viewport_work.dart';
 import 'artwork_loading_motion.dart';
@@ -42,6 +44,7 @@ class ArtworkImage extends StatefulWidget {
     this.decodeWidth,
     this.decodeHeight,
     this.fit = BoxFit.cover,
+    this.featherContainedEdges = false,
     this.retryOnNetworkError = false,
     this.persistentNetworkCacheKey,
     this.networkImageCache,
@@ -51,6 +54,7 @@ class ArtworkImage extends StatefulWidget {
     this.awaitingSource = false,
     this.frameOwner,
     this.circularLoading = false,
+    this.decodedFrameBuilder,
     super.key,
   });
 
@@ -60,6 +64,7 @@ class ArtworkImage extends StatefulWidget {
   final double? decodeWidth;
   final double? decodeHeight;
   final BoxFit fit;
+  final bool featherContainedEdges;
   final bool retryOnNetworkError;
   final String? persistentNetworkCacheKey;
   final PersistentNetworkImageCache? networkImageCache;
@@ -74,6 +79,7 @@ class ArtworkImage extends StatefulWidget {
   /// following a recycled player widget during a rapid recording change.
   final String? frameOwner;
   final bool circularLoading;
+  final ArtworkFrameBuilder? decodedFrameBuilder;
 
   @override
   State<ArtworkImage> createState() => _ArtworkImageState();
@@ -363,6 +369,35 @@ class _ArtworkImageState extends State<ArtworkImage> {
       return _pendingOrError();
     }
 
+    Widget frame(
+      ImageProvider<Object>? provider, {
+      void Function(Object, StackTrace?)? onError,
+    }) => RetainedArtworkFrame(
+      key: const ValueKey('retained-artwork-frame'),
+      uri: uri,
+      retryRevision: _resolutionRevision,
+      owner: widget.frameOwner ?? _contentIdentity,
+      onReadinessChanged: (value) {
+        _decoded = value;
+        if (value) _initialDeadline?.cancel();
+        _reportReadiness();
+      },
+      scope: widget.persistentNetworkCacheKey ?? 'public-artwork-v1',
+      viewport: _viewport,
+      image: provider,
+      width: widget.width,
+      height: widget.height,
+      fit: widget.fit,
+      featherContainedEdges: widget.featherContainedEdges,
+      animateFirstFrame:
+          widget.circularLoading ||
+          ((widget.width ?? 0) >= 96 && (widget.height ?? 0) >= 96),
+      fallback: widget.decodedFrameBuilder == null
+          ? _pendingOrError()
+          : const SizedBox.shrink(),
+      decodedFrameBuilder: widget.decodedFrameBuilder,
+      onError: onError,
+    );
     if (uri.startsWith('http://') || uri.startsWith('https://')) {
       if (DistributionChannel.isBeta) {
         final registration = _registration ??= artworkRefreshCoordinator
@@ -400,31 +435,6 @@ class _ArtworkImageState extends State<ArtworkImage> {
           ..cache = widget.networkImageCache ?? persistentNetworkImageCache
           ..cacheKey = widget.persistentNetworkCacheKey ?? 'public-artwork-v1';
       }
-      Widget frame(
-        ImageProvider<Object>? provider, {
-        void Function(Object, StackTrace?)? onError,
-      }) => RetainedArtworkFrame(
-        key: const ValueKey('retained-artwork-frame'),
-        uri: uri,
-        retryRevision: _resolutionRevision,
-        owner: widget.frameOwner ?? _contentIdentity,
-        onReadinessChanged: (value) {
-          _decoded = value;
-          if (value) _initialDeadline?.cancel();
-          _reportReadiness();
-        },
-        scope: widget.persistentNetworkCacheKey ?? 'public-artwork-v1',
-        viewport: _viewport,
-        image: provider,
-        width: widget.width,
-        height: widget.height,
-        fit: widget.fit,
-        animateFirstFrame:
-            widget.circularLoading ||
-            ((widget.width ?? 0) >= 96 && (widget.height ?? 0) >= 96),
-        fallback: _pendingOrError(),
-        onError: onError,
-      );
       Widget directNetwork() {
         final provider = ResizeImage.resizeIfNeeded(
           cacheWidth,
@@ -479,9 +489,20 @@ class _ArtworkImageState extends State<ArtworkImage> {
       return directNetwork();
     }
     if (uri.isEmpty) {
-      return _pendingOrError();
+      return widget.decodedFrameBuilder?.call(context, null) ??
+          _pendingOrError();
     }
     final localFile = _localFile(uri);
+    if (widget.featherContainedEdges || widget.decodedFrameBuilder != null) {
+      return frame(
+        ResizeImage.resizeIfNeeded(
+          cacheWidth,
+          cacheHeight,
+          localFile == null ? AssetImage(uri) : FileImage(localFile),
+        ),
+        onError: (_, _) => _failed(),
+      );
+    }
     if (localFile != null) {
       return Image.file(
         localFile,
@@ -703,13 +724,13 @@ class _ArtworkImageState extends State<ArtworkImage> {
           });
         }
 
-        if (viewport?.fullGlass == true) {
+        if (viewport != null && (viewport.fullGlass || viewport.scrolling)) {
           // Async disk or network work can finish during a fling. Schedule
           // the provider swap too, so that completion does not rebuild rows
           // or start decoder work in the middle of glass animation.
           _filePresentation = artworkWorkQueue.schedule(
             ArtworkWorkPhase.publish,
-            viewport!,
+            viewport,
             publish,
           );
         } else {

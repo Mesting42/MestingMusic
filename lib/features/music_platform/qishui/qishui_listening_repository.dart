@@ -12,6 +12,7 @@ import 'qishui_diagnostics.dart';
 import 'qishui_http_diagnostics.dart';
 import 'qishui_models.dart';
 import 'qishui_music_wall_request.dart';
+import 'qishui_official_routes.dart';
 
 /// The music-wall DTO stores seconds. This is independent of the millisecond
 /// duration used by playback reporting. Missing fields remain unknown, not 0.
@@ -33,7 +34,13 @@ class QishuiListeningSnapshot {
   }) {
     final nested = sodaMap(response['data']);
     final payload = nested.containsKey('listen_duration') ? nested : response;
-    final duration = sodaMap(payload['listen_duration']);
+    return _parseDuration(sodaMap(payload['listen_duration']), fetchedAt);
+  }
+
+  static QishuiListeningSnapshot _parseDuration(
+    Map<String, dynamic> duration,
+    DateTime fetchedAt,
+  ) {
     if (duration.isEmpty) {
       throw const QishuiException(
         '汽水暂未返回官方听歌时长，请稍后刷新',
@@ -206,23 +213,56 @@ class QishuiListeningRepository {
 
   Future<QishuiListeningSnapshot> fetch({Future<void>? abortTrigger}) async {
     _guard(feature: QishuiDiagnosticFeature.officialListening);
-    final response = await api.request(
+    final abort = _cancel(abortTrigger);
+    final wall = await api.request(
       '/luna/me/music_wall',
       body: QishuiMusicWallRequest.body,
       expectedCredential: credential,
-      abortTrigger: _cancel(abortTrigger),
+      abortTrigger: abort,
     );
     _guard(feature: QishuiDiagnosticFeature.officialListening);
-    // The transport log records HTTP 200 before the DTO is parsed. Record the
-    // two independent outcomes so a missing cumulative duration stays visible.
-    final nested = sodaMap(response['data']);
-    final payload = nested.containsKey('listen_duration') ? nested : response;
-    final duration = sodaMap(payload['listen_duration']);
+    final nestedWall = sodaMap(wall['data']);
+    final wallPayload = nestedWall.containsKey('listen_duration')
+        ? nestedWall
+        : wall;
+    final wallDuration = wallPayload['listen_duration'];
+    if (wallDuration != null) {
+      return _parseOfficialDuration(sodaMap(wallDuration), wall);
+    }
+
+    // A successful response can have no duration for this account. The
+    // official statistics response supplies the same fields in its rank data.
+    QishuiDiagnostics.shared.record(
+      feature: QishuiDiagnosticFeature.officialListening,
+      stage: QishuiDiagnosticStage.parse,
+      outcome: QishuiDiagnosticOutcome.format,
+      reason: QishuiDiagnosticReason.missingFields,
+      response: wall,
+    );
+    final stats = await api.request(
+      QishuiOfficialRoutes.listenStats,
+      body: const {
+        'ab_param': '{"enable_fav_artists":true,"enable_fav_playables":false}',
+      },
+      expectedCredential: credential,
+      abortTrigger: abort,
+    );
+    _guard(feature: QishuiDiagnosticFeature.officialListening);
+    final nested = sodaMap(stats['data']);
+    final payload = nested.containsKey('friend_rankings') ? nested : stats;
+    final rankings = sodaMap(payload['friend_rankings']);
+    return _parseOfficialDuration(
+      sodaMap(rankings['my_listen_duration']),
+      stats,
+    );
+  }
+
+  QishuiListeningSnapshot _parseOfficialDuration(
+    Map<String, dynamic> duration,
+    Map<String, dynamic> response,
+  ) {
     try {
-      final snapshot = QishuiListeningSnapshot.parse(
-        response,
-        fetchedAt: _now(),
-      );
+      final snapshot = QishuiListeningSnapshot._parseDuration(duration, _now());
       final hasDuration =
           snapshot.totalSeconds != null || snapshot.weekSeconds != null;
       QishuiDiagnostics.shared.record(

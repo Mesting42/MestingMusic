@@ -5,6 +5,8 @@
 class QishuiOfficialRoutes {
   const QishuiOfficialRoutes._();
 
+  static const listenStats = '/luna/me/listen_stats';
+
   static bool formMutation(String path) =>
       path == '/luna/me/follow' || path == '/luna/me/unfollow';
 
@@ -12,6 +14,7 @@ class QishuiOfficialRoutes {
     if (method == 'POST') {
       return path == '/luna/search/track' ||
           path == '/luna/me/music_wall' ||
+          path == listenStats ||
           path == '/luna/me/collection/artist' ||
           path == '/luna/me/collection/artist/delete' ||
           formMutation(path);

@@ -1,5 +1,11 @@
 # Mesting Beta.12 optical correction, Beta.13 hooks and Beta.15 geometry isolation
 
+## Collapsed navigation lens
+
+The compact selected tab in `tab_bar_searchable_internal.dart` uses an
+independent clear lens, matching the search circle. This keeps the selected
+tab's glass visible when the expanded tab track retracts.
+
 ## Beta.19 geometry and Android offscreen-pass correction
 
 `LiquidGlassRenderObject.performLayout` invalidates the matte when its actual

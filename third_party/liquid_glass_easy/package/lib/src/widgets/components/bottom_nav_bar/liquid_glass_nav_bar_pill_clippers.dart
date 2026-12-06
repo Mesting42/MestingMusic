@@ -48,9 +48,17 @@ class NavBarOutsidePillClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final full = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
+    final bounds = Offset.zero & size;
     final pill =
         liquidGlassNavPillOutline(pillRect.size, shape).shift(pillRect.topLeft);
+    final full = Path()..addRect(bounds);
+    if (bounds.intersect(pillRect) == pillRect) {
+      // A hole wholly inside the glyph row needs no path boolean operation.
+      // The expanded pill can cross the row's edge and still needs subtraction.
+      return full
+        ..fillType = PathFillType.evenOdd
+        ..addPath(pill, Offset.zero);
+    }
     return Path.combine(PathOperation.difference, full, pill);
   }
 

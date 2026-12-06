@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/windows/desktop_glass.dart';
 import '../../../core/audio/playback_providers.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/track_artwork.dart';
@@ -39,8 +41,9 @@ class QishuiNowPlaying extends ConsumerWidget {
         child: Text('从下方推荐中选择一首歌，开始连续播放。'),
       );
     }
-    final handler = ref.read(audioHandlerProvider);
     final track = ref.watch(currentTrackProvider);
+    if (isWindowsDesktop) return _desktop(context, ref, track);
+    final handler = ref.read(audioHandlerProvider);
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final usableHeight =
         MediaQuery.sizeOf(context).height -
@@ -96,44 +99,111 @@ class QishuiNowPlaying extends ConsumerWidget {
             child: const QishuiPlaybackProgress(),
           ),
           const SizedBox(height: 20),
-          Wrap(
-            spacing: 16,
-            runSpacing: 12,
-            alignment: WrapAlignment.center,
+          Row(
+            key: const ValueKey('qishui-transport-row'),
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => _playback(context, handler.skipToPrevious),
                 label: '上一首',
-                child: const Icon(Icons.skip_previous),
+                icon: const Icon(Icons.skip_previous_rounded),
               ),
               BetaGlassButton(
                 onPressed: () => _playback(context, handler.togglePlayPause),
                 label: '播放或暂停',
+                width: 58,
+                height: 58,
+                borderRadius: 29,
+                horizontalPadding: 0,
                 child: Icon(
                   ref.watch(playbackStateProvider).value?.playing == true
                       ? Icons.pause_rounded
                       : Icons.play_arrow_rounded,
+                  size: 30,
                 ),
               ),
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => _playback(context, handler.skipToNext),
                 label: '下一首',
-                child: const Icon(Icons.skip_next),
+                icon: const Icon(Icons.skip_next_rounded),
               ),
-              BetaGlassButton(
-                onPressed: () =>
-                    ref.read(qishuiMusicLyricsProvider.notifier).showLyrics(),
-                child: const Text('歌词'),
-              ),
-              BetaGlassButton(
+              BetaGlassCircleButton(
                 onPressed: () => showPlaybackQueueSheet(context),
                 label: '待播列表',
-                child: const Icon(Icons.queue_music_rounded),
+                icon: const Icon(Icons.queue_music_rounded),
               ),
             ],
           ),
           const QishuiRecentPlaybackFailuresButton(),
         ],
+      ),
+    );
+  }
+
+  Widget _desktop(BuildContext context, WidgetRef ref, Track track) {
+    final theme = Theme.of(context);
+    void openLyrics() =>
+        ref.read(qishuiMusicLyricsProvider.notifier).showLyrics();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+      child: DesktopGlass(
+        tint: theme.colorScheme.surfaceContainerLow,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final compact = bounds.maxWidth < 520;
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Tooltip(
+                    message: '查看歌词',
+                    child: InkWell(
+                      key: const ValueKey('qishui-music-cover'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: openLyrics,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox.square(
+                          dimension: compact ? 58 : 102,
+                          child: TrackArtwork(track: track, fit: BoxFit.cover),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('正在播放'),
+                        const SizedBox(height: 3),
+                        Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        Text(
+                          track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        QishuiPlaybackNotice(preview: track.isPreview),
+                        if (!compact)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: const QishuiPlaybackProgress(),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const QishuiRecentPlaybackFailuresButton(),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

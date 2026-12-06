@@ -1,4 +1,7 @@
 import 'platform_backend_providers.dart';
+import 'domain/platform_session.dart';
+import 'guest_platform.dart';
+import 'guest_catalogue.dart';
 import '../library/data/favorite_track_window.dart';
 import '../library/library_providers.dart';
 import '../../core/cache/cached_browse_provider.dart';
@@ -16,6 +19,14 @@ final platformCatalogProvider = Provider<PlatformCatalog>((ref) {
       (value) => (value.value?.ownerId, value.value?.token),
     ),
   );
+  final guest = ref.watch(activeGuestPlatformProvider);
+  if (guest == MusicPlatform.kugou || guest == MusicPlatform.netease) {
+    final api = ref.watch(guestKugouSourceProvider).api;
+    // The NetEase adapter only uses its own anonymous repository for reads.
+    return guest == MusicPlatform.netease
+        ? NeteaseCatalogAdapter(api, ref.watch(guestNeteaseRepositoryProvider))
+        : PlatformCatalog(api);
+  }
   final api = ref.watch(musicPlatformApiProvider);
   return ref.watch(usesNeteaseProvider)
       ? NeteaseCatalogAdapter(api, ref.watch(neteaseMusicRepositoryProvider))

@@ -1,3 +1,5 @@
+import '../../../core/platform/windows_desktop.dart';
+import '../../../shared/widgets/music_activity_indicator.dart';
 import '../../themes/music_typography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -210,7 +212,12 @@ class _QishuiPlaylistBatchPageState
                 ],
               ),
             ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy)
+              (isWindowsDesktop
+                  ? const Center(
+                      child: MusicActivityIndicator.windows(radius: 10),
+                    )
+                  : const LinearProgressIndicator()),
             Expanded(
               child: tracks.isEmpty
                   ? const Center(child: Text('歌单里还没有歌曲'))

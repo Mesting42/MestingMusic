@@ -1,4 +1,5 @@
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
+import '../../../shared/widgets/mesting_loading_indicator.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../lyrics/lyrics_providers.dart';
 import '../../lyrics/domain/lyrics_document.dart';
 import '../../lyrics/presentation/lyric_scroll_preview.dart';
 import '../../lyrics/lyric_timing.dart';
+import '../../themes/desktop_music_typography.dart';
 import '../../themes/music_typography.dart';
 import '../../themes/personal_style.dart';
 import '../../lyrics/presentation/lyric_focus_treatment.dart';
@@ -24,10 +26,18 @@ final activeLyricIndexProvider = Provider.family<int, LyricsDocument>(
 class ImmersiveLyrics extends ConsumerStatefulWidget {
   const ImmersiveLyrics({
     this.referenceDesign = false,
+    this.landscape = false,
+    this.desktopEditorial = false,
+    this.blurInactiveLines = true,
+    this.sidebar = false,
     this.onReturnToCover,
     super.key,
   });
   final bool referenceDesign;
+  final bool landscape;
+  final bool desktopEditorial;
+  final bool blurInactiveLines;
+  final bool sidebar;
   final VoidCallback? onReturnToCover;
   @override
   ConsumerState<ImmersiveLyrics> createState() => _ImmersiveLyricsState();
@@ -59,9 +69,21 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
   @override
   Widget build(BuildContext context) {
     final track = ref.watch(currentTrackProvider);
-    final personal = ref.watch(personalStyleProvider);
+    final personal = ref
+        .watch(personalStyleProvider)
+        .forDesktopLyrics(
+          widget.sidebar
+              ? DesktopLyricTarget.sidebar
+              : widget.desktopEditorial
+              ? DesktopLyricTarget.player
+              : DesktopLyricTarget.both,
+        );
     final focused = personal.lyricPresentation == LyricPresentation.focus;
     final clear = personal.lyricPresentation == LyricPresentation.clear;
+    final sidebar = widget.sidebar;
+    final scheme = Theme.of(context).colorScheme;
+    final secondaryInk = sidebar ? scheme.onSurfaceVariant : Colors.white70;
+    final seekInk = sidebar ? scheme.onSurface : Colors.white;
     if (_presentation != personal.lyricPresentation) {
       _presentation = personal.lyricPresentation;
       _active = -2;
@@ -76,38 +98,68 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
         .watch(currentTimedLyricsProvider)
         .when(
           skipLoadingOnReload: true,
-          loading: () => const Center(
-            child: Text('正在寻找歌词…', style: TextStyle(color: Colors.white70)),
+          loading: () => Center(
+            child: sidebar
+                ? MestingLoadingIndicator(
+                    key: const ValueKey('lyrics-curve-loader'),
+                    size: 64,
+                    color: seekInk,
+                    semanticLabel: '正在加载歌词',
+                  )
+                : Text('正在寻找歌词…', style: TextStyle(color: secondaryInk)),
           ),
           error: (_, _) => Center(
             child: TextButton(
               onPressed: () =>
                   ref.invalidate(lyricsProvider(track.resolvedLyricsAsset)),
-              child: const Text(
-                '歌词暂时无法读取，点此重试',
-                style: TextStyle(color: Colors.white),
-              ),
+              child: Text('歌词暂时无法读取，点此重试', style: TextStyle(color: seekInk)),
             ),
           ),
           data: (document) {
             if (document.lines.isEmpty) {
-              return const Center(
-                child: Text(
-                  '这首歌暂时没有歌词',
-                  style: TextStyle(color: Colors.white70),
-                ),
+              return Center(
+                child: Text('这首歌暂时没有歌词', style: TextStyle(color: secondaryInk)),
               );
             }
             final active = ref.watch(activeLyricIndexProvider(document));
+            final desktop = widget.desktopEditorial;
+            // The desktop column supplies its own typography. The selected
+            // presentation still controls line alignment and optical effects.
             final focusLines = focused && document.isSynced;
             final centeredLines = (focused || clear) && document.isSynced;
+            final alignCenter = sidebar || centeredLines;
+            final foreground = sidebar
+                ? scheme.onSurface
+                : desktop
+                ? const Color(0xfffff4e7)
+                : Colors.white;
+            final tint = personal.lyricColor;
+            final highlight = tint == null
+                ? foreground
+                : sidebar
+                ? _sidebarHighlight(Color(tint), scheme)
+                : Color(tint);
+            final gap = sidebar
+                ? 20.0
+                : desktop
+                ? 13.0
+                : 28.0;
             return LayoutBuilder(
               builder: (context, constraints) {
                 final style = Theme.of(context).textTheme.headlineLarge!
                     .copyWith(
-                      fontFamily: personal.serif ? 'serif' : null,
+                      fontFamily: personal.serif
+                          ? (desktop || sidebar ? 'StageSerif' : 'serif')
+                          : null,
                       fontSize: personal.lyricSize > 0
                           ? personal.lyricSize
+                          : sidebar
+                          ? 24
+                          : desktop
+                          ? DesktopMusicTypography.lyricSize(
+                              constraints.maxWidth,
+                              compact: !widget.landscape,
+                            )
                           : clear
                           ? MusicTypography.headingSize
                           : widget.referenceDesign
@@ -115,6 +167,10 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                           : MusicTypography.sectionTitleSize,
                       fontWeight: personal.lyricWeight == 1
                           ? FontWeight.w400
+                          : desktop || personal.lyricWeight == 2
+                          ? FontWeight.w700
+                          : sidebar
+                          ? FontWeight.w500
                           : MusicTypography.titleWeight,
                       height: personal.lineHeight > 0
                           ? personal.lineHeight
@@ -125,7 +181,28 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                           : 1.4,
                       letterSpacing: -.5,
                     );
-                final textWidth = (constraints.maxWidth - 48).clamp(
+                final inset = sidebar
+                    ? 12.0
+                    : widget.landscape
+                    ? 4.0
+                    : 24.0;
+                if (document.isInstrumentalNotice) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onReturnToCover,
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Text(
+                          document.lines.single.text,
+                          textAlign: TextAlign.center,
+                          style: style.copyWith(color: highlight),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                final textWidth = (constraints.maxWidth - inset * 2).clamp(
                   1.0,
                   double.infinity,
                 );
@@ -157,7 +234,7 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                       textDirection: direction,
                       textScaler: scaler,
                     )..layout(maxWidth: textWidth);
-                    _offsets.add(_offsets.last + painter.height + 28);
+                    _offsets.add(_offsets.last + painter.height + gap);
                     painter.dispose();
                   }
                 }
@@ -194,7 +271,14 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                   });
                 }
                 final topPadding =
-                    constraints.maxHeight * (centeredLines ? .5 : .2);
+                    constraints.maxHeight *
+                    (centeredLines
+                        ? .5
+                        : sidebar
+                        ? .28
+                        : desktop
+                        ? .16
+                        : .2);
                 final lyrics = ShaderMask(
                   shaderCallback: (rect) => const LinearGradient(
                     begin: Alignment.topCenter,
@@ -212,9 +296,9 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                     key: ValueKey(track.id),
                     controller: _scroll,
                     padding: EdgeInsets.fromLTRB(
-                      24,
+                      inset,
                       topPadding,
-                      24,
+                      inset,
                       constraints.maxHeight * (centeredLines ? .5 : .7),
                     ),
                     physics: const ArtworkFrontierPhysics(
@@ -227,18 +311,20 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                         : null,
                     itemBuilder: (context, index) {
                       final line = document.lines[index];
+                      final isHighlighted =
+                          !document.isSynced ||
+                          index == (_preview.index ?? active);
                       final text = Text(
                         line.text,
-                        textAlign: centeredLines
+                        textAlign: alignCenter
                             ? TextAlign.center
                             : TextAlign.start,
                         style: style.copyWith(
-                          color:
-                              (!document.isSynced ||
-                                      index == (_preview.index ?? active)) &&
-                                  personal.lyricColor != null
-                              ? Color(personal.lyricColor!)
-                              : Colors.white,
+                          color: isHighlighted
+                              ? highlight
+                              : sidebar
+                              ? secondaryInk
+                              : foreground,
                         ),
                       );
                       if (_preview.index == index) {
@@ -249,8 +335,8 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                           onTap: play,
                           child: LyricSeekRow(
                             time: line.time,
-                            foreground: Colors.white,
-                            alignment: centeredLines
+                            foreground: seekInk,
+                            alignment: alignCenter
                                 ? Alignment.center
                                 : Alignment.centerLeft,
                             onPlay: _preview.seeking ? null : play,
@@ -262,7 +348,7 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                         behavior: HitTestBehavior.opaque,
                         onTap: widget.onReturnToCover,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          padding: EdgeInsets.symmetric(vertical: gap / 2),
                           child: focusLines
                               ? LyricFocusTreatment(
                                   distance: (index - (_preview.index ?? active))
@@ -287,40 +373,46 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
                                       : const Duration(milliseconds: 460),
                                   curve: Curves.easeOutCubic,
                                   child: text,
-                                  builder: (_, distance, child) =>
-                                      ImageFiltered(
-                                        imageFilter: ImageFilter.blur(
-                                          sigmaX: distance * 3.4,
-                                          sigmaY: distance * 3.4,
-                                        ),
-                                        enabled:
-                                            widget.referenceDesign &&
-                                            !MediaQuery.disableAnimationsOf(
-                                              context,
-                                            ) &&
-                                            !clear &&
-                                            distance > .01,
-                                        child: Opacity(
-                                          opacity:
-                                              1 -
-                                              distance *
-                                                  (clear
-                                                      ? .62
-                                                      : widget.referenceDesign
-                                                      ? .55
-                                                      : .35),
-                                          child: Transform.scale(
-                                            scale:
-                                                widget.referenceDesign && !clear
-                                                ? 1 - distance * .035
-                                                : 1,
-                                            alignment: centeredLines
-                                                ? Alignment.center
-                                                : Alignment.centerLeft,
-                                            child: child,
-                                          ),
-                                        ),
+                                  builder: (_, distance, child) => ImageFiltered(
+                                    imageFilter: ImageFilter.blur(
+                                      sigmaX:
+                                          distance *
+                                          (widget.landscape ? 1.6 : 3.4),
+                                      sigmaY:
+                                          distance *
+                                          (widget.landscape ? 1.6 : 3.4),
+                                    ),
+                                    enabled:
+                                        widget.referenceDesign &&
+                                        widget.blurInactiveLines &&
+                                        !MediaQuery.disableAnimationsOf(
+                                          context,
+                                        ) &&
+                                        !clear &&
+                                        distance > .01,
+                                    child: Opacity(
+                                      opacity: sidebar
+                                          ? 1
+                                          : 1 -
+                                                distance *
+                                                    (clear
+                                                        ? .62
+                                                        : widget.referenceDesign
+                                                        ? .55
+                                                        : .35),
+                                      child: Transform.scale(
+                                        scale: widget.referenceDesign && !clear
+                                            ? 1 - distance * .035
+                                            : 1,
+                                        alignment: alignCenter
+                                            ? Alignment.center
+                                            : Alignment.centerLeft,
+                                        child: sidebar
+                                            ? Center(child: child)
+                                            : child,
                                       ),
+                                    ),
+                                  ),
                                 ),
                         ),
                       );
@@ -348,4 +440,18 @@ class _ImmersiveLyricsState extends ConsumerState<ImmersiveLyrics> {
           },
         );
   }
+}
+
+// Tint the saved highlight only where it would be unreadable on the panel.
+Color _sidebarHighlight(Color selected, ColorScheme scheme) {
+  final surface = scheme.surfaceContainerLow.computeLuminance();
+  for (var step = 0; step < 8; step++) {
+    final color = Color.lerp(selected, scheme.onSurface, step / 8)!;
+    final ink = color.computeLuminance();
+    final ratio = ink >= surface
+        ? (ink + .05) / (surface + .05)
+        : (surface + .05) / (ink + .05);
+    if (ratio >= 4.5) return color;
+  }
+  return scheme.onSurface;
 }

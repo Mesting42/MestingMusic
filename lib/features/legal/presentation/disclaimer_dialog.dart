@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/music_glass_material.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import '../../../shared/widgets/beta_page_motion.dart';
@@ -568,11 +569,10 @@ class _RequiredLegalConsentCardState extends State<_RequiredLegalConsentCard> {
           padding: const EdgeInsets.fromLTRB(14, 16, 18, 12),
           child: Row(
             children: [
-              IconButton(
+              BetaGlassBackButton(
                 key: const ValueKey('legal-consent-reader-back'),
-                tooltip: '返回同意页',
+                label: '返回同意页',
                 onPressed: () => setState(() => _reading = null),
-                icon: const Icon(Icons.arrow_back_ios_new_rounded),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -852,13 +852,13 @@ class _DisclaimerCard extends StatelessWidget {
                         number: '01',
                         title: '项目性质',
                         content:
-                            'Mesting Music 是个人学习与作品展示项目，并非任何音乐平台的官方客户端，不提供破解会员、规避付费或版权限制的服务。',
+                            'Mesting Music 是用于个人学习与非商业分享的独立第三方客户端项目，本项目以非营利方式提供。请勿出售软件或其修改版、收费分发，或利用本软件及其中的内容牟利。由此产生的违法、侵权或违规行为及其相应后果，由实施该行为的人依法承担。各方的法定权利和责任依适用法律确定。',
                       ),
                       _DisclaimerItem(
                         number: '02',
                         title: '音乐与素材版权',
                         content:
-                            '歌曲、歌词、封面及角色素材可能来自本地文件或第三方公开接口，相关权利归原权利人所有，仅供个人体验与功能展示，请勿下载后再次传播或用于商业用途。',
+                            '歌曲、歌词、封面和角色素材的权利归相应权利人。请在平台规则和合法授权范围内个人使用。下载内容的再传播、公开使用及商业使用须取得相应授权。',
                       ),
                       _DisclaimerItem(
                         number: '03',
@@ -870,7 +870,7 @@ class _DisclaimerCard extends StatelessWidget {
                         number: '04',
                         title: '账号与隐私',
                         content:
-                            '邮箱和手机号仅用于账号验证；登录凭证会安全保存在当前设备。登录后，收藏、歌单和个人资料会同步到账号云端；网络暂不可用时先保存在本机，恢复连接后继续同步。',
+                            '登录使用酷狗音乐、网易云音乐或汽水音乐的官方平台账号。账号、云端资料及会员权益由对应平台管理。Mesting Music 在本机保存相应会话，收藏、歌单、消息等操作以平台确认结果为准。可在隐私政策中查看登录及相关服务的数据处理方式。',
                       ),
                     ],
                   ),

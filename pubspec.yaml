@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.34+155
+version: 1.0.34+258
 
 environment:
   sdk: ^3.11.0
@@ -42,6 +42,14 @@ dependencies:
   just_audio: ^0.10.6
   audio_service: ^0.18.19
   audio_session: ^0.2.4
+  # Windows adapters for the existing player and system media controls.
+  just_audio_windows:
+    path: third_party/just_audio_windows
+  audio_service_win: 0.1.0
+  file_selector: ^1.1.0
+  audio_metadata_reader: 1.8.1
+  path: ^1.9.1
+  video_player_win: 3.3.2
   # 2.3.x uses Dart native assets and requires an Android NDK.  The app only
   # needs the stable platform channel implementation in this Android phase.
   path_provider_android: 2.2.18
@@ -77,9 +85,16 @@ dependencies:
   # so an unrelated dependency resolution cannot change the visual material.
   liquid_glass_easy: 5.2.0
   liquid_glass_widgets: 1.15.0
+  windows_dock_glass:
+    path: third_party/windows_dock_glass
   # md3Music's security verification uses the official Tencent challenge page.
   # Pin its Flutter-team WebView adapter; do not emulate a successful challenge.
   webview_flutter: 4.10.0
+  webview_flutter_platform_interface: 2.15.1
+  flutter_inappwebview_windows: 0.6.0
+  flutter_inappwebview_platform_interface: 1.3.0
+  # The lyric stage waits for the Android WebView's first drawable frame.
+  webview_flutter_android: 4.12.0
 
 dev_dependencies:
   dio: ^5.7.0
@@ -125,7 +140,24 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  shaders:
+    - shaders/windows_android_playback_dock.frag
+    - third_party/android_liquid_glass/backdrop.frag
+
   assets:
+    - third_party/qishui_web_auth/android-assets/qishui-web-auth/
+    - third_party/android_liquid_glass/LICENSE
+    - third_party/android_liquid_glass/NOTICE.md
+    - assets/lyric_stage/
+    - assets/lyric_stage/previews/
+    - assets/lyric_stage/sonic_topography/
+    - assets/lyric_stage/sonic_topography/js/modules/00-state/
+    - assets/lyric_stage/sonic_topography/js/modules/01-scene/
+    - assets/lyric_stage/sonic_topography/js/modules/02-visual/
+    - assets/lyric_stage/sonic_topography/js/modules/07-fx/
+    - assets/lyric_stage/sonic_topography/vendor/sonic-workshop/
+    - assets/lyric_stage/sonic_topography/vendor/sonic-workshop/assets/
+    - assets/images/kugou-chat-emoji/
     - assets/themes/bikini_bottom/
     - assets/data/qishui-effects.json
     - path: third_party/qishui_effects/arm64-v8a/
@@ -136,6 +168,8 @@ flutter:
       flavors: [beta]
     - assets/data/music-regions.json
     - assets/data/release-notes.json
+    - assets/data/kugou-official-effects.json
+    - assets/images/kugou_effects/
     - assets/data/netease-full-catalog.json
     - third_party/lx_music_source/
     - third_party/lx_music_source/scripts/
@@ -154,6 +188,9 @@ flutter:
     - third_party/md3music/UPSTREAM_DISCLAIMER.md
     - third_party/liquid_glass_widgets/LICENSE
     - third_party/liquid_glass_widgets/NOTICE.md
+    - third_party/windows_dock_glass/LICENSE
+    - third_party/windows_dock_glass/NOTICE.md
+    - third_party/windows_dock_glass/THIRD_PARTY_NOTICES
     - third_party/liquid_glass_easy/package/LICENSE
     - third_party/liquid_glass_easy/NOTICE.md
     - third_party/audio_glyphs/LICENSE
@@ -168,10 +205,12 @@ flutter:
     - third_party/netease_protocol/afp/LICENSE
     - assets/branding/mesting-mark-master.png
     - assets/branding/mesting-app-icon.png
+    - assets/branding/mesting-windows-icon.png
     - assets/branding/mesting-launch-lockup-master.png
     - assets/branding/startup/
     # Shared platform/guest entry now owns every channel's first welcome page.
     - assets/branding/welcome/companions-atlas.webp
+    - assets/branding/welcome/glass-m.png
     - assets/web/verify_captcha.html
     # Retired Beta skin/brand images remain available to formal distributions.
     # Explicit progress assets below prevent an entire gallery entering Beta.
@@ -185,6 +224,12 @@ flutter:
       flavors: [stable]
     - assets/images/playlists/
     - assets/images/kugou-report-empty.png
+    - assets/images/platform-kugou.jpg
+    - assets/images/platform-kugou-glyph.png
+    - assets/images/platform-netease.jpg
+    - assets/images/platform-netease-glyph.png
+    - assets/images/platform-qishui.jpg
+    - assets/images/platform-qishui-glyph.png
     # Official follow-listening scenes from the Kugou room decoration pack.
     - assets/images/kugou-together/
     - assets/images/player/netease-style-tonearm.png
@@ -316,3 +361,35 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+  fonts:
+    - family: StageInter
+      fonts:
+        - asset: assets/lyric_stage/Inter.ttf
+    - family: StageSerif
+      fonts:
+        - asset: assets/lyric_stage/NotoSerifSC.ttf
+    - family: StageKai
+      fonts:
+        - asset: assets/lyric_stage/LXGWWenKaiLite.ttf
+    - family: StageBlackletter
+      fonts:
+        - asset: assets/lyric_stage/UnifrakturCook.ttf
+    - family: StageBodoni
+      fonts:
+        - asset: assets/lyric_stage/BodoniModa.ttf
+    - family: StageRound
+      fonts:
+        - asset: assets/lyric_stage/Nunito.ttf
+    - family: StageMono
+      fonts:
+        - asset: assets/lyric_stage/JetBrainsMono.ttf
+    - family: StageDisplay
+      fonts:
+        - asset: assets/lyric_stage/BarlowDisplay.ttf
+    - family: StageSansSC
+      fonts:
+        - asset: assets/lyric_stage/NotoSansSC.ttf
+    - family: StageBaskerville
+      fonts:
+        - asset: assets/lyric_stage/LibreBaskerville.ttf

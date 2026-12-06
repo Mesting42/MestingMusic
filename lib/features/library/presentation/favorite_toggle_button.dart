@@ -6,6 +6,7 @@ import '../../../shared/models/track.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/artwork_viewport_work.dart';
 import '../../../core/platform/distribution_channel.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../themes/beta_appearance.dart';
 import '../../player/presentation/milk_tea_favorite_burst.dart';
 import 'library_access.dart';
@@ -27,8 +28,13 @@ class FavoriteToggleButton extends ConsumerWidget {
     required this.track,
     this.compact = false,
     this.star = false,
+    this.showCount = true,
+    this.buttonBuilder,
     this.player = false,
+    this.desktopPlayer = false,
+    this.desktopInk,
     this.milkTeaEffect = false,
+    this.prepareTrack,
     super.key,
   });
 
@@ -36,20 +42,35 @@ class FavoriteToggleButton extends ConsumerWidget {
   final bool compact;
   final bool star;
 
+  /// Compact toolbars can omit both the count and its background lookup.
+  final bool showCount;
+
+  /// Places the same favorite action and animated glyph into a custom toolbar.
+  final Widget Function(String label, Widget glyph, VoidCallback onPressed)?
+  buttonBuilder;
+
   /// Extra horizontal room keeps the count beside the player heart.
   final bool player;
+
+  /// A square player action with the same footprint as the adjacent menu.
+  final bool desktopPlayer;
+  final Color? desktopInk;
   final bool milkTeaEffect;
+
+  /// History entries can carry a count identity before their playable hash is known.
+  final Future<Track?> Function()? prepareTrack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final favorite = ref.watch(
       favoriteTrackIdsProvider.select((ids) => ids.contains(track.id)),
     );
-    final song = songCountIdentity(track);
-    if (!compact || player || song == null) {
+    final song = showCount ? songCountIdentity(track) : null;
+    if (!compact || player || desktopPlayer || song == null) {
       final count = song == null
           ? null
-          : ref.watch(songFavoriteCountProvider(song)).value;
+          : ref.watch(songFavoriteCountProvider(song)).value ??
+                cachedSongFavoriteCount(ref, song);
       final button = _button(context, ref, favorite, song, count);
       return milkTeaEffect
           ? MilkTeaFavoriteBurst(
@@ -72,9 +93,73 @@ class FavoriteToggleButton extends ConsumerWidget {
     SongCountIdentity? song,
     int? count,
   ) {
-    const dimension = 48.0;
-    final buttonWidth = player ? 72.0 : dimension;
+    final desktopRow = compact && !player && !desktopPlayer && isWindowsDesktop;
+    final dimension = desktopRow ? 34.0 : 48.0;
+    final buttonWidth = player ? 72.0 : (desktopRow ? 45.0 : dimension);
     final notched = DistributionChannel.isBeta && !star && count != null;
+
+    final tooltip = favorite ? '取消收藏' : '收藏歌曲';
+    final ink = favorite
+        ? favoriteFeedbackColor(context)
+        : desktopPlayer
+        ? (desktopInk ?? Colors.white)
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+
+    Future<void> toggle() async {
+      final allowed = await ensureLibraryAccess(
+        context,
+        ref,
+        reason: '登录后才能收藏歌曲，喜欢的音乐会跟随账号在不同设备间同步。',
+        redirect: '/music',
+      );
+      if (!allowed || !context.mounted) return;
+      try {
+        final target = prepareTrack == null ? track : await prepareTrack!();
+        if (target == null || !context.mounted) return;
+        final wasFavorite = ref
+            .read(favoriteTrackIdsProvider)
+            .contains(target.id);
+        final next = await ref
+            .read(favoriteMutationsProvider)
+            .toggle(target, wasFavorite: wasFavorite);
+        if (context.mounted && next != null) {
+          if (song != null) {
+            ref.read(songFavoriteCountCacheProvider).invalidate(song);
+            ref.invalidate(songFavoriteCountProvider(song));
+          }
+          showMusicNotice(
+            context,
+            icon: star
+                ? (favorite ? Icons.star_border_rounded : Icons.star_rounded)
+                : favorite
+                ? Icons.heart_broken_outlined
+                : Icons.favorite_rounded,
+            title: next ? '已添加到我喜欢' : '已取消喜欢',
+            message: '',
+            iconColor: favoriteFeedbackColor(context),
+          );
+        }
+      } catch (error) {
+        if (context.mounted) showPlatformFailure(context, error);
+      }
+    }
+
+    if (buttonBuilder case final builder?) {
+      return Semantics(
+        selected: favorite,
+        child: KeyedSubtree(
+          key: ValueKey('favorite-button-${track.id}'),
+          child: builder(
+            tooltip,
+            IconTheme(
+              data: IconThemeData(color: favorite ? ink : Colors.white),
+              child: _FavoriteGlyph(favorite: favorite, size: 24, thin: true),
+            ),
+            toggle,
+          ),
+        ),
+      );
+    }
 
     return _FavoritePressFeedback(
       child: Semantics(
@@ -92,65 +177,26 @@ class FavoriteToggleButton extends ConsumerWidget {
             children: [
               Positioned.fill(
                 child: IconButton(
-                  tooltip: favorite ? '取消收藏' : '收藏歌曲',
+                  tooltip: tooltip,
                   padding: EdgeInsets.zero,
                   style: IconButton.styleFrom(
                     // Keep a transparent 48dp target, including inside the player theme.
                     backgroundColor: Colors.transparent,
+                    tapTargetSize: desktopRow || desktopPlayer
+                        ? MaterialTapTargetSize.shrinkWrap
+                        : null,
                     minimumSize: Size(buttonWidth, dimension),
                     maximumSize: Size(buttonWidth, dimension),
-                    foregroundColor: favorite
-                        ? (DistributionChannel.isBeta
-                              ? BetaAppearance.favorite(
-                                  Theme.of(context).brightness,
-                                )
-                              : _favoriteAccent)
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    foregroundColor: ink,
                     overlayColor: Colors.transparent,
                   ),
-                  onPressed: () async {
-                    final allowed = await ensureLibraryAccess(
-                      context,
-                      ref,
-                      reason: '登录后才能收藏歌曲，喜欢的音乐会跟随账号在不同设备间同步。',
-                      redirect: '/music',
-                    );
-                    if (!allowed || !context.mounted) return;
-                    try {
-                      final next = await ref
-                          .read(favoriteMutationsProvider)
-                          .toggle(track, wasFavorite: favorite);
-                      if (context.mounted && next != null) {
-                        if (count != null && song != null) {
-                          ref
-                              .read(songFavoriteCountCacheProvider)
-                              .invalidate(song);
-                          ref.invalidate(songFavoriteCountProvider(song));
-                        }
-                        showMusicNotice(
-                          context,
-                          icon: star
-                              ? (favorite
-                                    ? Icons.star_border_rounded
-                                    : Icons.star_rounded)
-                              : favorite
-                              ? Icons.heart_broken_outlined
-                              : Icons.favorite_rounded,
-                          title: next ? '已添加到我喜欢' : '已取消喜欢',
-                          message: '',
-                          iconColor: favoriteFeedbackColor(context),
-                        );
-                      }
-                    } catch (error) {
-                      if (context.mounted) showPlatformFailure(context, error);
-                    }
-                  },
+                  onPressed: toggle,
                   icon: Padding(
                     padding: EdgeInsets.only(
                       right: player
                           ? 36
                           : count != null
-                          ? 12
+                          ? (desktopPlayer ? 17 : 12)
                           : 0,
                     ),
                     child: star
@@ -165,10 +211,12 @@ class FavoriteToggleButton extends ConsumerWidget {
                             favorite: favorite,
                             size: player
                                 ? 28
+                                : desktopPlayer
+                                ? 25
                                 : compact
                                 ? 21
                                 : 23,
-                            thin: player,
+                            thin: player || desktopPlayer,
                             notched: notched,
                           ),
                   ),
@@ -176,9 +224,21 @@ class FavoriteToggleButton extends ConsumerWidget {
               ),
               if (count != null)
                 Positioned(
-                  left: notched ? (player ? 26 : 25) : (player ? 32 : 26),
+                  left: desktopPlayer
+                      ? 19
+                      : desktopRow
+                      ? 24
+                      : notched
+                      ? (player ? 26 : 25)
+                      : (player ? 32 : 26),
                   right: 0,
-                  top: notched ? (player ? 11 : 12) : (player ? 8 : 6),
+                  top: desktopPlayer
+                      ? 6
+                      : desktopRow
+                      ? 5
+                      : notched
+                      ? (player ? 11 : 12)
+                      : (player ? 8 : 6),
                   child: IgnorePointer(
                     child: ExcludeSemantics(
                       child: SizedBox(
@@ -189,14 +249,20 @@ class FavoriteToggleButton extends ConsumerWidget {
                             formatSongFavoriteCount(count),
                             key: ValueKey('song-favorite-count-${track.id}'),
                             style: TextStyle(
-                              fontSize: player ? 9.5 : 8,
+                              fontSize: desktopPlayer
+                                  ? 10.5
+                                  : (player ? 9.5 : 8),
                               height: 1,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: desktopPlayer
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
                               color: favorite
                                   ? favoriteFeedbackColor(context)
+                                  : desktopPlayer
+                                  ? (desktopInk ?? Colors.white)
                                   : Theme.of(
                                       context,
                                     ).colorScheme.onSurfaceVariant,
@@ -302,9 +368,11 @@ class _FavoriteCountState extends ConsumerState<_FavoriteCount> {
         );
       }
     }
-    final count = viewport == null || _ready
-        ? ref.watch(songFavoriteCountProvider(song)).value
-        : null;
+    final count =
+        (viewport == null || _ready
+            ? ref.watch(songFavoriteCountProvider(song)).value
+            : null) ??
+        cachedSongFavoriteCount(ref, song);
     return widget.builder(context, count);
   }
 }

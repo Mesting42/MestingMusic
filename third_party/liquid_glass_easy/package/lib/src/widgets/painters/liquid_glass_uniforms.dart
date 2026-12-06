@@ -577,7 +577,18 @@ void packMetaballGlassUniforms(
   shader.setFloat(i++, bakeSize?.height ?? (bake?.height ?? 1).toDouble());
   shader.setFloat(i++, bakeOrigin.dx * scale);
   shader.setFloat(i++, bakeOrigin.dy * scale);
-  shader.setFloat(i++, bakeOutput);
+  // An unbaked, unzoomed blend with one tint and opacity can use those
+  // values directly. Its silhouette and refraction still use every member.
+  final sharedOptics = bake == null &&
+      bakeSize == null &&
+      merge &&
+      magnification == 1 &&
+      lenses.isNotEmpty &&
+      lenses.first.color.a >= .01 &&
+      lenses.every((lens) =>
+          lens.color == lenses.first.color &&
+          lens.opacity == lenses.first.opacity);
+  shader.setFloat(i++, sharedOptics ? 1 : bakeOutput);
   shader.setFloat(i++, opacity);
   // u_geomDist, u_geomAnchor, u_geomBend, u_geomTint — samplers 1 to 4.
   final ui.Image empty = LiquidGlassShapeCache.empty;

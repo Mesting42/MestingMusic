@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
@@ -103,12 +104,16 @@ class _PlaybackQueueSheetFrame extends ConsumerWidget {
 }
 
 class QueuePage extends ConsumerWidget {
-  const QueuePage({this.sheet = false, super.key});
+  const QueuePage({this.sheet = false, this.onEmbeddedClose, super.key});
 
   final bool sheet;
 
+  /// The desktop inspector owns its close action and visual surface.
+  final VoidCallback? onEmbeddedClose;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final embedded = onEmbeddedClose != null;
     if (DistributionChannel.isBeta) {
       return Material(
         color: Colors.transparent,
@@ -119,12 +124,14 @@ class QueuePage extends ConsumerWidget {
               if (sheet) const _QueueGrabHandle(),
               Expanded(
                 child: BetaPlaybackQueue(
-                  bottomClearance: sheet
+                  bottomClearance: sheet || embedded
                       ? 18
                       : BetaContentInsets.musicBottomOf(context, 18),
-                  onClose: sheet
-                      ? () => Navigator.of(context).pop()
-                      : () => context.go('/music'),
+                  onClose:
+                      onEmbeddedClose ??
+                      (sheet
+                          ? () => Navigator.of(context).pop()
+                          : () => context.go('/music')),
                 ),
               ),
             ],
@@ -155,18 +162,20 @@ class QueuePage extends ConsumerWidget {
           14,
           sheet ? 0 : 12,
           14,
-          sheet ? bottomInset + 8 : 112,
+          sheet || embedded ? bottomInset + 8 : 112,
         ),
         child: Column(
           children: [
             if (sheet) const _QueueGrabHandle(),
             _QueueHeader(
-              sheet: sheet,
+              sheet: sheet || embedded,
               count: queue.length,
               mode: mode,
-              onClose: sheet
-                  ? Navigator.of(context).pop
-                  : () => context.go('/music'),
+              onClose:
+                  onEmbeddedClose ??
+                  (sheet
+                      ? Navigator.of(context).pop
+                      : () => context.go('/music')),
               onSelectMode: handler.setPlaybackMode,
             ),
             Padding(
@@ -225,9 +234,8 @@ class QueuePage extends ConsumerWidget {
       ),
     );
 
-    if (sheet) {
-      // showPlaybackQueueSheet already supplies the shared liquid-glass
-      // surface. Keeping another nearly opaque panel here hid that surface.
+    // The modal and desktop inspector already supply the glass surface.
+    if (sheet || embedded) {
       return Material(color: Colors.transparent, child: content);
     }
     return LiquidGlassSurface(
@@ -283,11 +291,7 @@ class _QueueHeader extends StatelessWidget {
       child: Row(
         children: [
           if (!sheet) ...[
-            _QueueCircleButton(
-              tooltip: '返回音乐页面',
-              icon: Icons.arrow_back_ios_new_rounded,
-              onTap: onClose,
-            ),
+            BetaGlassBackButton(label: '返回音乐页面', onPressed: onClose),
             const SizedBox(width: 12),
           ],
           Expanded(

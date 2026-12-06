@@ -47,6 +47,14 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Only a Xiaomi-issued App ID can enable the official focus route.
+        resValue("string", "mesting_hyperos_island_app_id",
+            providers.gradleProperty("mestingHyperOsIslandAppId").orElse("").get())
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_static"
+            }
+        }
         // Explicit, profile-only sandbox. Release entry points cannot inherit
         // a benchmark identity or renderer override from a forgotten env var.
         val sandbox = benchmarkBuild
@@ -60,6 +68,13 @@ android {
         resValue("string", "mesting_benchmark_backend", if (sandbox)
             benchmarkDefines.firstOrNull { it.startsWith("MESTING_BENCHMARK_BACKEND=") }
                 ?.substringAfter('=') ?: "auto" else "auto")
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     flavorDimensions += "distribution"
@@ -79,18 +94,24 @@ android {
 
     buildTypes {
         release {
+            // Public builds carry only the 64-bit ARM engine and native code.
+            ndk.abiFilters.clear()
+            ndk.abiFilters.add("arm64-v8a")
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
 
+android.sourceSets.getByName("main").jniLibs.srcDir("../../third_party/zego_liveroom/jni")
+android.sourceSets.getByName("main").jniLibs.srcDir("../../third_party/kugou_effect_runtime/jni")
+
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
-        // SDK 1.1.2 also ships an x86 receive buffer. Formal Music APKs keep
-        // their existing two ARM ABIs; an isolated x86 SDK library would not
-        // have a matching Flutter engine and must not advertise x86 support.
+        // Guard against bundled vendor SDK libraries for unsupported ABIs.
+        variant.packaging.jniLibs.excludes.add("lib/armeabi-v7a/**")
         variant.packaging.jniLibs.excludes.add("lib/x86/**")
         variant.packaging.jniLibs.excludes.add("lib/x86_64/**")
     }
@@ -105,7 +126,7 @@ flutter {
 // the official Java embedding preserves plugin compatibility, and other
 // flavors/build modes keep their existing upstream engine dependencies.
 val recoveryEngineDirectory = rootProject.file("../third_party/flutter_engine/android-release")
-val recoveryEngineJars = listOf("arm64-v8a-release.jar", "armeabi-v7a-release.jar")
+val recoveryEngineJar = recoveryEngineDirectory.resolve("arm64-v8a-release.jar")
 android.sourceSets.maybeCreate("betaRelease").assets.srcDir(recoveryEngineDirectory.resolve("assets"))
 // Browser security assets are local and pinned; no signature proxy or server.
 // Native assets are separate from Flutter's public media/catalog bundle.
@@ -114,21 +135,24 @@ configurations.configureEach {
     if (name.startsWith("betaRelease")) {
         exclude(group = "io.flutter", module = "arm64_v8a_release")
         exclude(group = "io.flutter", module = "armeabi_v7a_release")
-        // Public releases already exclude x86_64 in packaging above; do not
-        // resolve an unused upstream engine beside the two verified ARM jars.
+        // Keep only the pinned ARM64 recovery engine in public beta releases.
         exclude(group = "io.flutter", module = "x86_64_release")
     }
 }
 dependencies {
+    implementation(files("../../third_party/zego_liveroom/ZegoLiveRoom.jar"))
     // Pinned system transport; fast IPv4/IPv6 connection fallback precedes
     // dispatch. Replay policy is enforced by MusicHttpExchange.
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
-    add("betaReleaseImplementation", files(recoveryEngineJars.map { recoveryEngineDirectory.resolve(it) }))
+    add("betaReleaseImplementation", files(recoveryEngineJar))
     // audio_service already supplies media 1.7.0 at runtime through its
     // implementation dependency. Our narrow foreground bridge also needs the
     // superclass and MediaStyle on the app's compile classpath; do not add a
     // second runtime library or upgrade the pinned playback dependency.
     compileOnly("androidx.media:media:1.7.0")
+    // webview_flutter_android already packages this version. The lyric-stage
+    // startup bridge needs the same API on the application's compile classpath.
+    compileOnly("androidx.webkit:webkit:1.15.0")
 }
 tasks.withType<JavaCompile>().configureEach {
     // The existing music notification's room text is stored as UTF-8 source,
@@ -154,11 +178,11 @@ val verifyRecoveryEngine = tasks.register("verifyMestingReleaseEngine") {
         val patch = rootProject.file("../third_party/flutter_engine/release-opengles.patch")
         check(digest(patch) == manifest["patchSha256"]) { "Rebuild the engine after changing its patch" }
         val entries = manifest["files"] as List<*>
-        check(entries.size == 2 && entries.map { (it as Map<*, *>)["jar"] }.toSet() == recoveryEngineJars.toSet())
-        entries.forEach { value ->
-            val item = value as Map<*, *>
-            val jar = recoveryEngineDirectory.resolve(item["jar"] as String)
-            check(jar.isFile && digest(jar) == item["jarSha256"]) { "Release engine missing or checksum mismatch: ${jar.name}" }
+        val engine = entries.filterIsInstance<Map<*, *>>()
+            .singleOrNull { it["jar"] == recoveryEngineJar.name }
+        check(engine != null && recoveryEngineJar.isFile &&
+            digest(recoveryEngineJar) == engine["jarSha256"]) {
+            "Release engine missing or checksum mismatch: ${recoveryEngineJar.name}"
         }
         val license = recoveryEngineDirectory.resolve("assets/LICENSE.flutter-engine.txt")
         check(license.isFile && digest(license) == manifest["licensesSha256"]) { "Keep the complete engine license payload" }

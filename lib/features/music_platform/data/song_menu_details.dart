@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../../../shared/models/track.dart';
 import 'platform_category_search.dart';
+import 'platform_song_identity.dart';
 import '../netease/netease_music_repository.dart';
 
 class SongMenuPerson {
@@ -78,30 +79,75 @@ class SongMenuDetailsRepository {
     return (int.tryParse(text) ?? 0) > 0 ? text : '';
   }
 
-  static List<SongMenuPerson> _people(Object? rows) => rows is List
-      ? [
-          for (final raw in rows)
-            if (_text(
-              _map(raw)['name'] ??
-                  _map(raw)['author_name'] ??
-                  _map(raw)['singername'],
-            ).isNotEmpty)
-              SongMenuPerson(
-                _text(
-                  _map(raw)['name'] ??
-                      _map(raw)['author_name'] ??
-                      _map(raw)['singername'],
-                ),
-                id: _id(
-                  _map(raw)['id'] ??
-                      _map(raw)['author_id'] ??
-                      _map(raw)['singerid'] ??
-                      _map(raw)['singer_id'] ??
-                      _map(raw)['SingerId'],
-                ),
-              ),
-        ]
-      : const [];
+  static List<SongMenuPerson> _people(Object? rows) {
+    if (rows is String && rows.trim().isNotEmpty) {
+      try {
+        rows = jsonDecode(rows);
+      } on Object {
+        return const [];
+      }
+    }
+    if (rows is Map) {
+      rows = rows['list'] ?? rows['singers'] ?? rows['artists'] ?? rows['data'];
+    }
+    if (rows is! List) return const [];
+    final people = <SongMenuPerson>[];
+    for (final raw in rows) {
+      final row = _map(raw);
+      final name = [
+        row['name'],
+        row['author_name'],
+        row['singername'],
+        row['singer_name'],
+        row['artistname'],
+        row['artist_name'],
+      ].map(_text).firstWhere((value) => value.isNotEmpty, orElse: () => '');
+      if (name.isEmpty) continue;
+      // Some catalogue rows keep a zero placeholder in `id` while supplying
+      // their actual singer ID as `author_id`. Select a valid alias so that
+      // empty strings and zero placeholders cannot mask the returned identity.
+      final id = [
+        row['id'],
+        row['author_id'],
+        row['singerid'],
+        row['singer_id'],
+        row['artist_id'],
+        row['artistid'],
+        row['SingerId'],
+      ].map(_id).firstWhere((value) => value.isNotEmpty, orElse: () => '');
+      people.add(SongMenuPerson(name, id: id));
+    }
+    return people;
+  }
+
+  /// Search results carry a structured `Singers` table even when the older
+  /// hash-only catalogue omits singer IDs. A search name alone never establishes
+  /// identity. Accept a row only when the service ties it to this recording's
+  /// hash or exact album-recording ID, then use that row's own singer table.
+  Future<List<SongMenuPerson>> _kugouRecordingArtists(Track track) async {
+    final response = await kugou('/search', {
+      'keywords': '${track.artist} ${track.title}'.trim(),
+      'type': 'song',
+      'page': 1,
+      'pagesize': 30,
+    });
+    final data = _map(response['data']);
+    final rows = data['lists'];
+    if (rows is! List) return const [];
+    final hash = track.id.substring(6).toLowerCase();
+    final recording = _id(track.platformSongId);
+    for (final row in PlatformSongIdentity.kugouSearchRecordings(rows)) {
+      if (!PlatformSongIdentity.matchesKugouRecording(row, hash, recording)) {
+        continue;
+      }
+      final people = _people(row['Singers'] ?? row['singerinfo']);
+      final identified = people
+          .where((person) => person.id.isNotEmpty)
+          .toList();
+      if (identified.isNotEmpty) return identified;
+    }
+    return const [];
+  }
 
   /// Credits are explicit author lines supplied by the platform's lyric file,
   /// not singers guessed from the title. Ignore timed singing and unrelated
@@ -222,7 +268,10 @@ class SongMenuDetailsRepository {
       try {
         payload = await kugou('/audio', {'hash': hash});
       } catch (_) {
-        return catalogueFailure();
+        // The legacy endpoint can reject this recording while search still
+        // returns its exact catalogue identity. Keep the fallback independent
+        // of playback URLs and the currently selected quality.
+        payload = const {};
       }
       final data = payload['data'];
       final rows = data is List ? data : [data];
@@ -232,21 +281,45 @@ class SongMenuDetailsRepository {
         final actual = _text(r['hash'] ?? _map(r['base'])['hash']);
         return actual.isEmpty || actual.toLowerCase() == hash.toLowerCase();
       }).firstOrNull;
-      if (row == null || row.isEmpty) return catalogueFailure();
-      final base = _map(row['base']);
-      final album = _map(row['album_info']);
-      final artists = _people(
-        row['singerinfo'] ??
-            row['authors'] ??
-            row['singers'] ??
-            base['authors'],
+      final catalogue = row ?? const <String, dynamic>{};
+      final base = _map(catalogue['base']);
+      final album = _map(catalogue['album_info']);
+      // Existing API adapters expose the same people under these aliases.
+      // Empty or display-only singerinfo must not hide a later authors list
+      // that contains the catalogue IDs required by singer-follow requests.
+      final candidates = [
+        catalogue['singerinfo'],
+        catalogue['singer_info'],
+        catalogue['authors'],
+        catalogue['singers'],
+        catalogue['artists'],
+        catalogue['singer'],
+        catalogue['artist'],
+        base['authors'],
+      ].map(_people).toList();
+      var artists = candidates.firstWhere(
+        (people) => people.isNotEmpty && people.every((p) => p.id.isNotEmpty),
+        orElse: () => candidates.firstWhere(
+          (people) => people.isNotEmpty,
+          orElse: () => const [],
+        ),
       );
+      if (!artists.any((person) => person.id.isNotEmpty)) {
+        try {
+          final recovered = await _kugouRecordingArtists(track);
+          if (recovered.isNotEmpty) artists = recovered;
+        } on Object {
+          // Successful existing metadata stays visible when a secondary
+          // catalogue read is unavailable. Follow requires an identified row.
+        }
+      }
+      if (catalogue.isEmpty && artists.isEmpty) return catalogueFailure();
       List<SongMenuPerson> creators = previous?.creators ?? const [];
       final failed = {...?previous?.failed}
         ..remove(SongDetailsSection.catalogue);
       // Only explicit roles qualify as credits; a generic author/singer list
       // must never be relabeled as lyricists or composers.
-      final credits = row['credits'];
+      final credits = catalogue['credits'];
       if (credits is List && (only == null || previous == null)) {
         creators = [
           for (final raw in credits)
@@ -273,11 +346,13 @@ class SongMenuDetailsRepository {
             ? SongMenuDetails.local(track).artists
             : artists,
         creators: creators,
-        album: _text(album['album_name'] ?? row['album_name'] ?? track.album),
+        album: _text(
+          album['album_name'] ?? catalogue['album_name'] ?? track.album,
+        ),
         albumId: _id(
           album['album_id'] ??
               album['id'] ??
-              row['album_id'] ??
+              catalogue['album_id'] ??
               base['album_id'],
         ),
         cover: _text(

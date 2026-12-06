@@ -1,3 +1,4 @@
+import '../../../shared/widgets/music_refresh_indicator.dart';
 import 'dart:async';
 import '../../../core/cache/cached_browse_loader.dart';
 
@@ -200,7 +201,8 @@ class _QishuiArtistPageState extends ConsumerState<QishuiArtistPage>
     final values = _tracks.items;
     return MusicFeaturePage(
       title: '歌手',
-      child: RefreshIndicator(
+      child: MusicRefreshIndicator(
+        windowsOnly: true,
         onRefresh: _refresh,
         child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),

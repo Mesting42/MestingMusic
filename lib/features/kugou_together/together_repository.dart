@@ -2,6 +2,7 @@ import '../../shared/models/track.dart';
 import '../music_platform/data/music_platform_api.dart';
 import '../music_platform/domain/platform_session.dart';
 import 'together_models.dart';
+import 'together_audio_candidates.dart';
 
 /// All room requests bind to the identity selected when this repository was
 /// created. MusicPlatformApi also checks that identity after a response arrives.
@@ -147,43 +148,17 @@ class TogetherRepository {
     });
   }
 
-  Future<Track> resolve(String room, TogetherSong song) async {
+  Future<Track?> resolve(String room, TogetherSong song) async {
     final payload = await call('music', 'playback_url', {
       'room_id': room,
-      'hash': song.hash,
+      'hash': song.originalHash.isEmpty ? song.hash : song.originalHash,
       'mixsongid': song.mixId,
     });
-    String url(Object? value, [int depth = 0]) {
-      if (depth > 5) return '';
-      if (value is String) {
-        final uri = Uri.tryParse(value);
-        if (uri != null &&
-            const {'http', 'https'}.contains(uri.scheme) &&
-            uri.host.isNotEmpty) {
-          return value;
-        }
-      }
-      if (value is List) {
-        for (final child in value) {
-          final found = url(child, depth + 1);
-          if (found.isNotEmpty) return found;
-        }
-      }
-      if (value is Map) {
-        for (final key in const ['url', 'play_url', 'data']) {
-          final found = url(value[key], depth + 1);
-          if (found.isNotEmpty) return found;
-        }
-      }
-      return '';
-    }
-
-    final media = url(payload);
-    if (media.isEmpty) throw const MusicPlatformException('平台暂未提供这首房间歌曲的播放权限');
-    final path = Uri.tryParse(media)?.path.toLowerCase() ?? '';
-    if (RegExp(r'\.(kgs|kgm|kgma|kgg|vpr)$').hasMatch(path)) {
-      throw const MusicPlatformException('平台返回了当前设备不支持的加密音频格式');
-    }
+    final media = playableTogetherAudio(payload);
+    // Match upstream's fallback: let the existing account-owned resolver select
+    // its normal playable source when the room offers no decodable candidate.
+    // Actual authentication/business errors still propagate from call().
+    if (media.isEmpty) return null;
     return song.track.copyWith(audioAsset: media);
   }
 }

@@ -1,5 +1,7 @@
+import '../../../shared/widgets/collection_track_search.dart';
 import '../../themes/theme_pack/bikini_scene.dart';
 import '../../themes/theme_pack/theme_pack.dart';
+import '../../themes/glass_interaction.dart';
 import '../../music_platform/qishui/qishui_providers.dart';
 import '../../music_platform/presentation/platform_home_visit.dart';
 import '../../music_platform/qishui/qishui_pages.dart';
@@ -40,6 +42,8 @@ import 'beta_search_back_history.dart';
 import '../../../shared/widgets/beta_page_route_observer.dart';
 import '../../music_platform/platform_rewards_provider.dart';
 import '../../music_platform/root_content_preparation.dart';
+import '../../music_platform/guest_platform.dart';
+import '../../music_platform/presentation/guest_music_pages.dart';
 
 /// The official Apple Music GlassScaffold/searchable-tab/accessory composition
 /// is the shell, not an overlay of independently positioned imitation pills.
@@ -61,7 +65,7 @@ class BetaMusicShell extends ConsumerStatefulWidget {
 }
 
 class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _searchMotion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 300),
@@ -82,6 +86,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
   bool? _pendingCompact;
   bool _searching = false;
   bool _searchFocused = false;
+  bool _keyboardVisible = false;
   bool _hasOpenedSearch = false;
   final _backHistory = BetaSearchBackHistory();
   final _pageBackHistory = BetaPageBackHistory();
@@ -107,6 +112,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Retain the coordinator itself: WidgetRef is unsafe during unmount.
     _tabNavigation = ref.read(betaTabNavigationProvider);
     ref.listenManual(platformHomeVisitProvider, (_, _) {
@@ -191,7 +197,24 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboardVisible = View.of(context).viewInsets.bottom > 0;
+  }
+
+  @override
+  void didChangeMetrics() {
+    // Only the show/hide boundary affects shell chrome. Intermediate IME
+    // frames are consumed near the search results and the glass input.
+    final visible = View.of(context).viewInsets.bottom > 0;
+    if (_keyboardVisible != visible) {
+      setState(() => _keyboardVisible = visible);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabNavigation.cancel();
     _backHistory.clear();
     _pageBackHistory.clear();
@@ -255,18 +278,26 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
 
   bool _openingQishuiSearch = false;
   void _search(bool active) {
-    if (active && ref.read(qishuiNavigationProvider)) {
-      if (_openingQishuiSearch) return;
-      _openingQishuiSearch = true;
-      Navigator.of(context)
-          .push(betaContentRoute<void>(const QishuiSearchPage()))
-          .whenComplete(() => _openingQishuiSearch = false);
-      return;
-    }
     final page = _pageSearch;
     if (page != null && !_routedSearch) {
       _mini = false;
       page.setActive(active);
+      if (!active) page.onClosed?.call();
+      return;
+    }
+    final guest = ref.read(activeGuestPlatformProvider);
+    if (active && (guest != null || ref.read(qishuiNavigationProvider))) {
+      if (_openingQishuiSearch) return;
+      _openingQishuiSearch = true;
+      Navigator.of(context)
+          .push(
+            betaContentRoute<void>(
+              guest == null
+                  ? const QishuiSearchPage()
+                  : GuestMusicSearchPage(platform: guest),
+            ),
+          )
+          .whenComplete(() => _openingQishuiSearch = false);
       return;
     }
     if (!active && _routedSearch) {
@@ -377,6 +408,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         visible:
             widget.chromeVisible &&
             _anySearch &&
+            _pageSearch?.onClosed == null &&
             !_routedSearch &&
             !_closingSearchRoute,
         hasResults:
@@ -515,6 +547,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         (_, value) => _scheduleBackHistory(),
       );
     }
+    final glassActivity = GlassInteractionScope.of(context);
     final hasTrack = ref.watch(
       currentMediaItemProvider.select((s) => s.value != null),
     );
@@ -524,13 +557,16 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
       location: widget.location,
       hasSecondaryPage: _tabNavigation.hasSecondaryPages(1),
     );
-    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final hideQishuiLyricsChrome =
+        hideQishuiAccessory &&
+        !searching &&
+        ref.watch(qishuiMusicLyricsProvider);
     final root = _rootTab(widget.location);
     final showShore =
         hasBikiniTheme(context) &&
         widget.chromeVisible &&
         !searching &&
-        inset == 0 &&
+        !_keyboardVisible &&
         (root == 0 || root == 3) &&
         !_tabNavigation.hasSecondaryPages(selected);
     final backDestination = betaMusicBackDestination(
@@ -562,6 +598,9 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
           child: NotificationListener<BetaActivePageScrollNotification>(
             onNotification: (event) {
               _scroll(event.scroll, activePage: true);
+              // The active tab consumes the raw notification before the app
+              // root sees it. Rejoin the optical policy at the chrome relay.
+              glassActivity?.observeScroll(event.scroll);
               return false;
             },
             child: NotificationListener<ScrollNotification>(
@@ -652,11 +691,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.surface,
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        bottom: inset,
-                                        top: MediaQuery.paddingOf(context).top,
-                                      ),
+                                    child: _SearchKeyboardInsets(
                                       child: BetaEntranceReadiness(
                                         ready: _searchMotion.isCompleted,
                                         child: BetaEdgeBack(
@@ -685,118 +720,129 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         // to the official components. Applying viewInsets again doubles lift.
         // Wide screens keep one navigation; its shared adapter centers and
         // bounds the complete tab/search/player group inside this surface.
-        bottomBar: ValueListenableBuilder<double>(
-          valueListenable: ref.watch(playerChromeRevealProvider),
-          child: RepaintBoundary(
-            child: Material(
-              // GlassScaffold is Cupertino-based. Supply Mesting's normal text
-              // defaults here so labels never inherit WidgetsApp's error style.
-              type: MaterialType.transparency,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _compact,
-                builder: (context, compact, _) => BetaMusicBottomBar(
-                  selectedIndex: selected,
-                  soda: qishui,
-                  isSearchActive: compact || searching,
-                  inline: compact && !searching,
-                  accessory: hasTrack && !hideQishuiAccessory
-                      ? FloatingPlaybackPill(compact: compact && !searching)
-                      : null,
-                  accessoryEnabled: inset == 0 && !_searchFocused,
-                  onTabSelected: (index) {
-                    appHaptic(context, AppHapticEvent.selection);
-                    if (index == selected &&
-                        _mini &&
-                        !_tabNavigation.hasSecondaryPages(index) &&
-                        !searching &&
-                        _rootTab(widget.location) != null) {
-                      _mini = false;
-                      return;
-                    }
-                    _endSearch();
-                    _tabNavigation.request(
-                      index: index,
-                      currentIndex: _rootTab(widget.location) ?? -1,
-                      navigate: (destination) {
-                        if (!mounted) return;
-                        _selected = destination;
-                        _prepareAfterNavigation(destination);
-                        context.go(betaMusicRoutes[destination]);
-                      },
-                    );
-                  },
-                  searchConfig: GlassSearchBarConfig(
-                    contextMenuBuilder: buildBetaEditingMenu,
-                    selectionControls: betaTextSelectionControls,
-                    cursorColor: betaEditingBlue(context),
-                    controller: pageSearch?.text ?? _searchText,
-                    focusNode: pageSearch?.focus ?? _focus,
-                    textInputAction: TextInputAction.search,
-                    // Compact navigation shares the field's shape, but only
-                    // an explicit search session may open the system keyboard.
-                    autoFocusOnExpand: searching,
-                    onSearchFocusChanged: _searchFocusChanged,
-                    showsCancelButton: true,
-                    expandWhenActive: !compact || searching,
-                    hintText: pageSearch?.hintText ?? '搜索歌曲、歌手',
-                    onSearchToggle: (active) {
-                      appHaptic(context, AppHapticEvent.selection);
-                      _search(active);
-                    },
+        bottomBar: hideQishuiLyricsChrome
+            ? null
+            : ValueListenableBuilder<double>(
+                valueListenable: ref.watch(playerChromeRevealProvider),
+                child: RepaintBoundary(
+                  child: Material(
+                    // GlassScaffold is Cupertino-based. Supply Mesting's normal text
+                    // defaults here so labels never inherit WidgetsApp's error style.
+                    type: MaterialType.transparency,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _compact,
+                      builder: (context, compact, _) => BetaMusicBottomBar(
+                        selectedIndex: selected,
+                        soda: qishui,
+                        isSearchActive: compact || searching,
+                        inline: compact && !searching,
+                        // Tab selection changes independently of the accessory.
+                        // Keep its widget identity until the placement changes.
+                        accessory: !hasTrack || hideQishuiAccessory
+                            ? null
+                            : compact && !searching
+                            ? const FloatingPlaybackPill(compact: true)
+                            : const FloatingPlaybackPill(),
+                        accessoryEnabled: !_keyboardVisible && !_searchFocused,
+                        onTouchStart: glassActivity?.expectMotion,
+                        onTabSelected: (index) {
+                          appHaptic(context, AppHapticEvent.selection);
+                          if (index == selected &&
+                              _mini &&
+                              !_tabNavigation.hasSecondaryPages(index) &&
+                              !searching &&
+                              _rootTab(widget.location) != null) {
+                            _mini = false;
+                            return;
+                          }
+                          if (index != selected) {
+                            glassActivity?.expectMotion();
+                          }
+                          _endSearch();
+                          _tabNavigation.request(
+                            index: index,
+                            currentIndex: _rootTab(widget.location) ?? -1,
+                            navigate: (destination) {
+                              if (!mounted) return;
+                              _selected = destination;
+                              _prepareAfterNavigation(destination);
+                              context.go(betaMusicRoutes[destination]);
+                            },
+                          );
+                        },
+                        searchConfig: GlassSearchBarConfig(
+                          searchIcon: const Icon(musicSearchIcon),
+                          contextMenuBuilder: buildBetaEditingMenu,
+                          selectionControls: betaTextSelectionControls,
+                          cursorColor: betaEditingBlue(context),
+                          controller: pageSearch?.text ?? _searchText,
+                          focusNode: pageSearch?.focus ?? _focus,
+                          textInputAction: TextInputAction.search,
+                          // Compact navigation shares the field's shape, but only
+                          // an explicit search session may open the system keyboard.
+                          autoFocusOnExpand: searching,
+                          onSearchFocusChanged: _searchFocusChanged,
+                          showsCancelButton: true,
+                          expandWhenActive: !compact || searching,
+                          hintText: pageSearch?.hintText ?? '搜索歌曲、歌手',
+                          onSearchToggle: (active) {
+                            appHaptic(context, AppHapticEvent.selection);
+                            _search(active);
+                          },
 
-                    onChanged:
-                        pageSearch?.changed ??
-                        (text) => ref
-                            .read(musicSearchControllerProvider.notifier)
-                            .setQuery(text),
-                    onSubmitted: pageSearch?.submit ?? _submit,
-                    trailingBuilder: (context) => BetaGlassAction(
-                      label: '搜索',
-                      compact: true,
-                      icon: Icons.arrow_upward_rounded,
-                      blue: true,
-                      onPressed: () => pageSearch != null
-                          ? pageSearch.submit(pageSearch.text.text)
-                          : _submit(_searchText.text),
+                          onChanged:
+                              pageSearch?.changed ??
+                              (text) => ref
+                                  .read(musicSearchControllerProvider.notifier)
+                                  .setQuery(text),
+                          onSubmitted: pageSearch?.submit ?? _submit,
+                          trailingBuilder: (context) => BetaGlassAction(
+                            label: '搜索',
+                            compact: true,
+                            icon: Icons.arrow_upward_rounded,
+                            blue: true,
+                            onPressed: () => pageSearch != null
+                                ? pageSearch.submit(pageSearch.text.text)
+                                : _submit(_searchText.text),
+                          ),
+                          cancelButtonSemanticLabel: '关闭搜索',
+                          clearButtonSemanticLabel: '清空搜索',
+                        ),
+                      ),
                     ),
-                    cancelButtonSemanticLabel: '关闭搜索',
-                    clearButtonSemanticLabel: '清空搜索',
+                  ),
+                ),
+                builder: (context, reveal, child) => BetaMusicChromeGate(
+                  controller: _chrome,
+                  playerReveal: ref.read(playerChromeRevealProvider),
+                  revealHandledByRoute: playerRoute,
+                  child: IgnorePointer(
+                    ignoring: !widget.chromeVisible,
+                    child: AnimatedOpacity(
+                      // Only the player may reveal chrome while it is dismissing.
+                      // Its retained value must not expose inert bars on other routes.
+                      opacity: widget.chromeVisible
+                          ? 1
+                          : playerRoute
+                          ? reveal
+                          : 0,
+                      duration: widget.location == '/player'
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: Transform.translate(
+                        offset: Offset(
+                          0,
+                          widget.chromeVisible
+                              ? 0
+                              : (1 - (playerRoute ? reveal : 0)) * 12,
+                        ),
+                        child: child,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          builder: (context, reveal, child) => BetaMusicChromeGate(
-            controller: _chrome,
-            playerReveal: ref.read(playerChromeRevealProvider),
-            revealHandledByRoute: playerRoute,
-            child: IgnorePointer(
-              ignoring: !widget.chromeVisible,
-              child: AnimatedOpacity(
-                // Only the player may reveal chrome while it is dismissing.
-                // Its retained value must not expose inert bars on other routes.
-                opacity: widget.chromeVisible
-                    ? 1
-                    : playerRoute
-                    ? reveal
-                    : 0,
-                duration: widget.location == '/player'
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: Transform.translate(
-                  offset: Offset(
-                    0,
-                    widget.chromeVisible
-                        ? 0
-                        : (1 - (playerRoute ? reveal : 0)) * 12,
-                  ),
-                  child: child,
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
     // Embedded search is a shell state, not a child route. Register directly
@@ -810,7 +856,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
           valueListenable: _compact,
           child: shell,
           builder: (context, compact, child) => BetaContentInsets(
-            bottom: !widget.chromeVisible
+            bottom: !widget.chromeVisible || hideQishuiLyricsChrome
                 ? 0
                 : (compact && !_anySearch) || hideQishuiAccessory
                 ? BetaContentInsets.compactMusicBottomOf(context)
@@ -829,6 +875,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         // let Router dismiss the player before touching retained search state.
         if (ModalRoute.of(context)?.isCurrent == false ||
             !widget.chromeVisible ||
+            _pageSearch?.onClosed != null ||
             !_anySearch) {
           return false;
         }
@@ -838,4 +885,19 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
       child: scopedShell,
     );
   }
+}
+
+/// Only this small element subscribes to the animated keyboard inset.
+class _SearchKeyboardInsets extends StatelessWidget {
+  const _SearchKeyboardInsets({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      top: MediaQuery.paddingOf(context).top,
+      bottom: MediaQuery.viewInsetsOf(context).bottom,
+    ),
+    child: child,
+  );
 }

@@ -7,7 +7,7 @@ enum PlatformAudioQuality {
   // NetEase-specific codes never enter Kugou's hash/quality contract. The
   // original four persisted values above retain their existing meaning.
   higher('netease_higher', '较高'),
-  jyEffect('netease_jyeffect', '高清臻音'),
+  jyEffect('netease_jyeffect', '高清环绕声'),
   sky('netease_sky', '沉浸环绕声'),
   jyMaster('netease_jymaster', '超清母带'),
   dolby('netease_dolby', '杜比全景声'),
@@ -23,13 +23,27 @@ enum PlatformAudioQuality {
   /// this recording can actually play still comes from exact URL verification.
   bool get neteaseVipQuality =>
       this == lossless || this == hiRes || this == jyEffect;
+  bool get neteaseSvipQuality =>
+      this == sky || this == jyMaster || this == vivid;
+  String get neteaseMembershipLabel => neteaseSvipQuality
+      ? 'SVIP'
+      : neteaseVipQuality
+      ? 'VIP'
+      : '';
+  String get neteaseQualityLabel => neteaseMembershipLabel.isEmpty
+      ? neteaseLabel
+      : '$neteaseLabel  $neteaseMembershipLabel';
+
   String get neteaseQualityDescription => switch (this) {
     standard => '128 kbps',
     higher => '192 kbps',
     high => 'HQ · 最高 320 kbps',
     lossless => 'SQ · 无损音质',
     hiRes => 'Hi-Res · 高解析度无损',
-    jyEffect => 'Spatial Audio · 高清臻音',
+    jyEffect => 'Spatial Audio · 高清环绕声',
+    sky => '沉浸环绕声 · 网易云官方音源',
+    jyMaster => '超清母带 · 网易云官方音源',
+    vivid => 'Audio Vivid · 网易云官方音源',
     _ => '以网易云当前歌曲与账号权益为准',
   };
   String get neteaseLevel => switch (this) {

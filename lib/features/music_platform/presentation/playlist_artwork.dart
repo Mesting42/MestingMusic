@@ -8,6 +8,8 @@ import '../../../shared/utils/media_uri.dart';
 import '../../../shared/widgets/artwork_image.dart';
 import '../../../shared/widgets/artwork_viewport_work.dart';
 import '../../library/library_providers.dart';
+import '../../../shared/widgets/playlist_play_count_badge.dart';
+import '../data/cloud_library_repository.dart';
 import '../data/platform_library_repository.dart';
 
 /// Playlist artwork keeps its own identity through metadata changes. Repair
@@ -17,22 +19,31 @@ class PlaylistArtwork extends ConsumerWidget {
     required this.playlist,
     required this.width,
     required this.height,
+    this.fit = BoxFit.cover,
     super.key,
   });
 
   final UserPlaylist playlist;
   final double width, height;
+  final BoxFit fit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryRepositoryProvider);
     final repository = library is PlatformLibraryRepository ? library : null;
-    return _PlaylistFrame(
-      key: ValueKey((playlist.ownerId, playlist.id, repository)),
-      playlist: playlist,
-      repository: repository,
-      width: width,
-      height: height,
+    return PlaylistPlayCountOverlay(
+      count: library is CloudLibraryRepository
+          ? library.publicPlaylistPlayCount(playlist.id)
+          : null,
+      compact: width < 88,
+      child: _PlaylistFrame(
+        key: ValueKey((playlist.ownerId, playlist.id, repository)),
+        playlist: playlist,
+        repository: repository,
+        width: width,
+        height: height,
+        fit: fit,
+      ),
     );
   }
 }
@@ -43,11 +54,13 @@ class _PlaylistFrame extends StatefulWidget {
     required this.repository,
     required this.width,
     required this.height,
+    required this.fit,
     super.key,
   });
   final UserPlaylist playlist;
   final PlatformLibraryRepository? repository;
   final double width, height;
+  final BoxFit fit;
 
   @override
   State<_PlaylistFrame> createState() => _PlaylistFrameState();
@@ -166,6 +179,7 @@ class _PlaylistFrameState extends State<_PlaylistFrame> {
       uri: _fallback.isEmpty ? _primary : _fallback,
       width: widget.width,
       height: widget.height,
+      fit: widget.fit,
       frameOwner: cacheKey,
       persistentNetworkCacheKey: cacheKey,
       awaitingSource:

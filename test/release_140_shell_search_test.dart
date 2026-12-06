@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:mesting_music/core/platform/distribution_channel.dart';
 import 'package:mesting_music/features/experience/presentation/beta_bottom_bar.dart';
 import 'package:mesting_music/shared/widgets/beta_entrance_readiness.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
@@ -94,6 +95,58 @@ void main() {
     );
     expect(text.text, 'Canon');
     await tester.pumpWidget(const SizedBox());
+    focus.dispose();
+    text.dispose();
+  });
+
+  testWidgets('search with a player accessory follows each Android IME frame', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    final focus = FocusNode();
+    final text = TextEditingController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GlassScaffold(
+          edgeFade: false,
+          resizeToAvoidBottomInset: false,
+          body: const SizedBox.expand(),
+          bottomBar: BetaMusicBottomBar(
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            isSearchActive: true,
+            accessory: const SizedBox(height: 50, child: Text('播放中')),
+            accessoryEnabled: false,
+            searchConfig: GlassSearchBarConfig(
+              onSearchToggle: (_) {},
+              controller: text,
+              focusNode: focus,
+              expandWhenActive: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CupertinoTextField));
+    await tester.pumpAndSettle();
+    final baseline = tester.getCenter(find.byType(CupertinoTextField)).dy;
+    for (final inset in [40.0, 80.0, 160.0, 240.0, 280.0, 160.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump(const Duration(milliseconds: 16));
+      final field = tester.getCenter(find.byType(CupertinoTextField));
+      expect(
+        field.dy,
+        closeTo(baseline - inset, 1),
+        reason: 'IME inset $inset',
+      );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
     focus.dispose();
     text.dispose();
   });
@@ -314,7 +367,17 @@ void main() {
         tester.view.viewInsets = FakeViewPadding(bottom: inset);
         await tester.pumpAndSettle();
         final menu = tester.getRect(
-          find.byKey(const ValueKey('beta13-glass-menu-surface')),
+          // The current Easy morph exposes its opened content plane. The
+          // retained Stable renderer still owns the older glass-surface key.
+          find
+              .byKey(
+                ValueKey(
+                  DistributionChannel.isBeta
+                      ? 'menu-open'
+                      : 'beta13-glass-menu-surface',
+                ),
+              )
+              .last,
         );
         final field = tester.getRect(find.byType(CupertinoTextField));
         expect(menu.left, greaterThanOrEqualTo(11.9));

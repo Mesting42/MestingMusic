@@ -12,11 +12,11 @@ import '../../themes/music_typography.dart';
 /// labels the installed version; history remains usable if that read fails.
 class MusicReleaseHistoryPage extends ConsumerWidget {
   const MusicReleaseHistoryPage({super.key});
-  static final _versions = musicReleaseNotes.entries.toList(growable: false);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final installed = ref.watch(appVersionProvider).value;
+    final versions = channelMusicReleaseNotes.entries.toList(growable: false);
     return MusicFeaturePage(
       settingsPage: true,
       title: '更新说明',
@@ -31,10 +31,10 @@ class MusicReleaseHistoryPage extends ConsumerWidget {
             22,
             BetaContentInsets.bottomOf(contentContext, 28),
           ),
-          itemCount: _versions.length,
+          itemCount: versions.length,
           separatorBuilder: (_, _) => const Divider(height: 25),
           itemBuilder: (context, index) {
-            final entry = _versions[index];
+            final entry = versions[index];
             final current = installed?.versionName == entry.key;
             return ExpansionTile(
               key: PageStorageKey('release-history-${entry.key}'),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ import 'package:mesting_music/features/auth/account_capabilities.dart';
 import 'package:mesting_music/features/music_platform/data/embedded_music_server.dart';
 import 'package:mesting_music/features/music_platform/data/music_platform_api.dart';
 import 'package:mesting_music/features/music_platform/data/platform_comments_repository.dart';
+import 'package:mesting_music/features/music_platform/domain/platform_audio_quality.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/platform_quality_providers.dart';
@@ -282,6 +284,47 @@ void main() {
       listening.close();
     },
   );
+
+  test('Windows Kugou menu does not request individual streams', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final requests = <String>[];
+    final api = _api((request) async {
+      requests.add(request.url.path);
+      if (request.url.path == '/audio') return _reply();
+      return _reply({
+        'status': 1,
+        'data': {
+          'url': 'https://example.test/recording.mp3',
+          'quality': '320',
+          'bitRate': 320,
+          'fileSize': 1000000,
+        },
+      });
+    });
+    final c = container(api);
+    addTearDown(c.dispose);
+    final provider = platformPlaybackQualitiesProvider(_track);
+    final subscription = c.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    final catalog = await c.read(provider.future);
+    expect(
+      catalog.candidates,
+      unorderedEquals([
+        PlatformAudioQuality.standard,
+        PlatformAudioQuality.high,
+        PlatformAudioQuality.lossless,
+        PlatformAudioQuality.hiRes,
+      ]),
+    );
+    expect(requests, ['/audio']);
+    final selected = await catalog.forSelection(
+      PlatformAudioQuality.high,
+      () => true,
+    );
+    expect(selected?.playbackQuality, PlatformAudioQuality.high.code);
+    expect(requests, ['/audio', '/audio', '/song/url']);
+  });
 
   test(
     'failed quality loads remain retryable and old retained songs are bounded',

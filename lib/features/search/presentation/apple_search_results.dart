@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/audio/playback_providers.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../player/presentation/beta_playback_actions.dart';
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/track_artwork.dart';
@@ -16,6 +17,7 @@ import '../../../shared/widgets/automatic_song_paging.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
 import '../../music_platform/presentation/platform_feedback.dart';
 import '../search_providers.dart';
+import '../../themes/desktop_music_typography.dart';
 import '../../themes/music_typography.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
 import '../../music_platform/music_platform_providers.dart';
@@ -339,6 +341,20 @@ class _SearchSongRow extends ConsumerWidget {
       currentTrackProvider.select((current) => current.id == track.id),
     );
     final theme = Theme.of(context);
+    final desktop = isWindowsDesktop;
+    final titleStyle = desktop
+        ? DesktopMusicTypography.trackTitle.copyWith(
+            fontWeight: active ? FontWeight.w600 : null,
+          )
+        : const TextStyle(
+            fontSize: MusicTypography.calloutSize,
+            fontWeight: MusicTypography.bodyWeight,
+          );
+    final detailStyle =
+        (desktop
+                ? DesktopMusicTypography.metadata
+                : const TextStyle(fontSize: MusicTypography.footnoteSize))
+            .copyWith(color: theme.colorScheme.onSurfaceVariant);
     // At narrow accessibility sizes, keep all 48dp action targets while giving
     // the source label enough width to remain readable in the song details.
     final stackedActions =
@@ -402,9 +418,7 @@ class _SearchSongRow extends ConsumerWidget {
                                   track.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: MusicTypography.calloutSize,
-                                    fontWeight: MusicTypography.bodyWeight,
+                                  style: titleStyle.copyWith(
                                     color: active
                                         ? theme.colorScheme.primary
                                         : theme.colorScheme.onSurface,
@@ -419,10 +433,7 @@ class _SearchSongRow extends ConsumerWidget {
                                     ].where((s) => s.isNotEmpty).join(' · '),
                                     // Provenance and access status remain
                                     // readable at accessibility font sizes.
-                                    style: TextStyle(
-                                      fontSize: MusicTypography.footnoteSize,
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
+                                    style: detailStyle,
                                   ),
                                 Text(
                                   [
@@ -431,10 +442,7 @@ class _SearchSongRow extends ConsumerWidget {
                                   ].where((s) => s.isNotEmpty).join(' · '),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: MusicTypography.footnoteSize,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
+                                  style: detailStyle,
                                 ),
                               ],
                             ),

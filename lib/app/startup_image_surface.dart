@@ -1,3 +1,4 @@
+import '../core/platform/windows_desktop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -58,13 +59,16 @@ class _StartupImageSurfaceState extends State<StartupImageSurface> {
             : const Color(0xFFE55449),
         child: LayoutBuilder(
           builder: (context, window) {
-            final tablet = window.biggest.shortestSide >= 600;
+            final tablet =
+                isWindowsDesktop || window.biggest.shortestSide >= 600;
             return SizedBox.expand(
               child: Image.asset(
-                widget.style.posterForWindow(
-                  width: window.maxWidth,
-                  height: window.maxHeight,
-                )!,
+                (isWindowsDesktop
+                    ? widget.style.desktopPosterAsset
+                    : widget.style.posterForWindow(
+                        width: window.maxWidth,
+                        height: window.maxHeight,
+                      ))!,
                 frameBuilder: (context, child, frame, _) {
                   if (frame != null) _decodedFrame();
                   return child;

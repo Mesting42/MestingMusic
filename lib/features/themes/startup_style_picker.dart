@@ -1,3 +1,4 @@
+import '../../core/platform/windows_desktop.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,12 +71,7 @@ class _StartupStylePickerState extends ConsumerState<StartupStylePicker> {
             ),
         pageBuilder: (context, _, secondary) => SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).shortestSide >= 600
-                    ? double.infinity
-                    : 430,
-              ),
+            child: _PreviewBounds(
               child: Stack(
                 children: [
                   Positioned.fill(
@@ -130,15 +126,19 @@ class _StartupStylePickerState extends ConsumerState<StartupStylePicker> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
                               child: SizedBox(
-                                width: 54,
-                                height: 80,
+                                width: isWindowsDesktop ? 124 : 54,
+                                height: isWindowsDesktop ? 70 : 80,
                                 child: ColoredBox(
                                   color: mestingBrandCoral,
                                   child: style.posterAsset != null
                                       ? Image.asset(
-                                          style.posterAsset!,
+                                          (isWindowsDesktop
+                                              ? style.desktopPosterAsset
+                                              : style.posterAsset)!,
                                           fit: BoxFit.cover,
-                                          cacheWidth: 180,
+                                          cacheWidth: isWindowsDesktop
+                                              ? 260
+                                              : 180,
                                         )
                                       : Image.asset(mestingLaunchLockupAsset),
                                 ),
@@ -194,6 +194,39 @@ class _StartupStylePickerState extends ConsumerState<StartupStylePicker> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Keep the Windows preview framed like a desktop window, even on ultrawide monitors.
+class _PreviewBounds extends StatelessWidget {
+  const _PreviewBounds({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isWindowsDesktop) {
+      return Padding(
+        padding: const EdgeInsets.all(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).shortestSide >= 600
+            ? double.infinity
+            : 430,
+      ),
+      child: child,
     );
   }
 }

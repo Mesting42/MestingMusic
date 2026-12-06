@@ -20,6 +20,7 @@ Future<void> showMusicSleepTimer(BuildContext context, WidgetRef ref) {
     useRootNavigator: true,
     useSafeArea: true,
     isScrollControlled: true,
+    desktopCloseButton: false,
     builder: (context) => _SleepTimerSheet(
       timer: handler.sleepTimer,
       hasTrack: handler.mediaItem.value != null,
@@ -43,6 +44,8 @@ class _SleepTimerSheetState extends State<_SleepTimerSheet> {
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
+      desktopCloseButton: false,
+      desktopMaxWidth: 390,
       builder: (context) => SafeArea(
         top: false,
         child: Column(

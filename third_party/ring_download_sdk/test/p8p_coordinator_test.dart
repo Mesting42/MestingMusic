@@ -42,6 +42,7 @@ void main() {
     bool traceLifecycle = false,
     bool failLifecycle = false,
     bool failObserver = false,
+    bool Function()? hasRecentHttpsProgress,
   }) async {
     directory = await Directory.systemTemp.createTemp('p8p-coordinator-');
     payload = Uint8List.fromList(
@@ -90,6 +91,7 @@ void main() {
       requestTimeout: requestTimeout,
       hedgeAfter: hedgeAfter,
       stopGrace: stopGrace,
+      hasRecentHttpsProgress: hasRecentHttpsProgress,
       onLifecycle: traceLifecycle
           ? (event) {
               lifecycle.add(event);
@@ -2652,6 +2654,251 @@ void main() {
     expect(await store.file.length(), chunk);
   });
   test(
+    'healthy HTTPS gets the stalled prefix after the fourth owner stops',
+    () async {
+      var now = 0;
+      await setup(
+        5,
+        paused: true,
+        readClock: () => now,
+        requestTimeout: const Duration(seconds: 8),
+        hedgeAfter: const Duration(seconds: 1),
+        hasRecentHttpsProgress: () => true,
+      );
+      final cancelSeen = Completer<void>();
+      final stopGate = Completer<void>();
+      final httpsStarted = Completer<void>();
+      var oldStopped = false;
+      final peer = _SelectiveHttpSource(
+        writer,
+        (_, token) async {
+          await token.whenCancel;
+          cancelSeen.complete();
+          await stopGate.future;
+          oldStopped = true;
+          return piece(0);
+        },
+        (i) => i == 0,
+        id: 'peer',
+      );
+      coordinator.add(peer, ordinaryPeer: true);
+      final old = coordinator.probe(0, peer.id)!;
+      for (var index = 1; index <= 3; index++) {
+        final lease = book.request(
+          index,
+          'lookahead',
+          timeout: const Duration(seconds: 8),
+        )!;
+        expect(writer.submit(lease, piece(index)), isTrue);
+      }
+      coordinator.add(
+        P8PHttpPieceSource(writer, (index, _) async {
+          if (index == 0) {
+            expect(oldStopped, isTrue);
+            httpsStarted.complete();
+          }
+          return piece(index);
+        }),
+      );
+      final transfer = coordinator.run(active: () => true);
+      try {
+        now = 1000001;
+        await cancelSeen.future.timeout(const Duration(seconds: 2));
+        expect(httpsStarted.isCompleted, isFalse);
+        expect(book.reservations, 4);
+      } finally {
+        stopGate.complete();
+      }
+      await old.stopped;
+      await httpsStarted.future.timeout(const Duration(seconds: 2));
+      expect(await transfer, isTrue);
+      expect(book.peakReservations, 4);
+      expect(book.reservations, 0);
+      expect(book.repeatReservedBytes, chunk);
+      expect(coordinator.metrics['https_prefix_rescues'], 1);
+      expect(await store.completeAndVerified(), isTrue);
+    },
+  );
+
+  for (final deferred in [false, true]) {
+    test(
+      deferred
+          ? 'bodyless HTTPS hedge honors retry delay and leaves the peer live'
+          : 'bad hash on the HTTPS hedge leaves the peer live to complete',
+      () async {
+        var now = 0;
+        await setup(
+          4,
+          readClock: () => now,
+          requestTimeout: const Duration(seconds: 8),
+          hedgeAfter: const Duration(seconds: 1),
+          hasRecentHttpsProgress: () => true,
+        );
+        final peerGate = Completer<Uint8List>();
+        final httpsStarted = Completer<void>();
+        final peer = P8PHttpPieceSource(writer, (index, _) {
+          return index == 0 ? peerGate.future : Future.value(piece(index));
+        }, id: 'peer');
+        coordinator.add(peer, ordinaryPeer: true, diagnosticAlias: 'peer1');
+        final old = coordinator.probe(0, peer.id)!;
+        coordinator.add(
+          _SelectiveHttpSource(writer, (index, _) async {
+            httpsStarted.complete();
+            if (deferred) {
+              throw P8PSourceDeferred(const Duration(seconds: 2));
+            }
+            return Uint8List(manifest.pieceSize(index));
+          }, (index) => index == 0),
+          diagnosticAlias: 'https',
+        );
+        final transfer = coordinator.run(active: () => true);
+        try {
+          now = 1000001;
+          await httpsStarted.future.timeout(const Duration(seconds: 2));
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          expect(book.accepts(old.lease), isTrue);
+          expect(coordinator.metrics['source_peer1_cancelled'], 0);
+          expect(coordinator.metrics['source_https_requests'], 1);
+          expect(coordinator.metrics['source_https_verified_bytes'], 0);
+          expect(book.repeatReservedBytes, deferred ? 0 : chunk);
+          if (deferred) {
+            now = 2000001;
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+            expect(coordinator.metrics['source_https_requests'], 1);
+            expect(coordinator.metrics['source_deferred'], 1);
+          }
+        } finally {
+          peerGate.complete(piece(0));
+        }
+        expect(await transfer, isTrue);
+        expect(book.peakReservations, lessThanOrEqualTo(4));
+        expect(book.reservations, 0);
+        expect(coordinator.metrics['https_prefix_rescues'], 1);
+        expect(await store.completeAndVerified(), isTrue);
+      },
+    );
+  }
+
+  for (final healthy in [false, true]) {
+    test(
+      healthy
+          ? 'a fast HTTP path does not rescue a prefix with no retry budget'
+          : 'a route without a recent HTTPS proof protects the first peer',
+      () async {
+        var now = 0;
+        await setup(
+          4,
+          repeat: healthy ? 0 : chunk,
+          readClock: () => now,
+          requestTimeout: const Duration(seconds: 8),
+          hedgeAfter: const Duration(seconds: 1),
+          hasRecentHttpsProgress: () => healthy,
+        );
+        final peerGate = Completer<Uint8List>();
+        final peer = P8PHttpPieceSource(writer, (index, _) {
+          return index == 0 ? peerGate.future : Future.value(piece(index));
+        }, id: 'peer');
+        coordinator.add(peer, ordinaryPeer: true);
+        final old = coordinator.probe(0, peer.id)!;
+        coordinator.add(
+          _SelectiveHttpSource(
+            writer,
+            (_, _) async => throw StateError('unexpected HTTPS rescue'),
+            (index) => index == 0,
+          ),
+        );
+        final transfer = coordinator.run(active: () => true);
+        try {
+          now = 1500000;
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          expect(book.accepts(old.lease), isTrue);
+          expect(coordinator.metrics['https_prefix_rescues'], isNull);
+        } finally {
+          peerGate.complete(piece(0));
+        }
+        expect(await transfer, isTrue);
+        expect(book.repeatReservedBytes, 0);
+        expect(await store.completeAndVerified(), isTrue);
+      },
+    );
+  }
+
+  for (final networkBody in [false, true]) {
+    test(
+      networkBody
+          ? 'a verified network Range qualifies HTTPS for early prefix rescue'
+          : 'a verified cache read does not prove HTTPS Range availability',
+      () async {
+        var now = 0;
+        await setup(
+          5,
+          paused: true,
+          readClock: () => now,
+          requestTimeout: const Duration(seconds: 8),
+          hedgeAfter: const Duration(seconds: 1),
+          hasRecentHttpsProgress: () => false,
+        );
+        final lookaheadGate = Completer<void>();
+        final peerGate = Completer<Uint8List>();
+        final httpsStarted = Completer<void>();
+        final https = _SelectiveHttpSource(
+          writer,
+          (_, _) async => throw StateError('expected progressive reader'),
+          (index) => index <= 1,
+          readWithProgress: (index, _, received) async {
+            if (index == 1) await lookaheadGate.future;
+            if (index == 0) httpsStarted.complete();
+            final bytes = piece(index);
+            if (networkBody) received(bytes.length);
+            return bytes;
+          },
+        );
+        final peer = P8PHttpPieceSource(writer, (index, _) {
+          return index == 0 ? peerGate.future : Future.value(piece(index));
+        }, id: 'peer');
+        coordinator.add(https);
+        coordinator.add(peer, ordinaryPeer: true);
+        // Keep the generic hedge looking at a first probe, so this fixture
+        // distinguishes the priority rescue independently of legacy ranking.
+        coordinator.add(
+          _SelectiveHttpSource(
+            writer,
+            (_, _) async => throw StateError('unexpected cold trial'),
+            (index) => index == 0,
+            id: 'cold',
+          ),
+          ordinaryPeer: true,
+        );
+        final proof = coordinator.probe(1, https.id)!;
+        // Both complete at the same apparent goodput.
+        now = 100000;
+        lookaheadGate.complete();
+        await proof.verified;
+        await proof.stopped;
+        expect(coordinator.hasVerifiedSource(https.id), isTrue);
+        final old = coordinator.probe(0, peer.id)!;
+        final transfer = coordinator.run(active: () => true);
+        try {
+          now += 1000001;
+          if (networkBody) {
+            await httpsStarted.future.timeout(const Duration(seconds: 2));
+            expect(coordinator.metrics['https_prefix_rescues'], 1);
+          } else {
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+            expect(httpsStarted.isCompleted, isFalse);
+            expect(book.accepts(old.lease), isTrue);
+            expect(coordinator.metrics['https_prefix_rescues'], isNull);
+          }
+        } finally {
+          peerGate.complete(piece(0));
+        }
+        expect(await transfer, isTrue);
+        expect(await store.completeAndVerified(), isTrue);
+      },
+    );
+  }
+
+  test(
     'startup overlap slow ordinary trial yields after another peer proves fast',
     () async {
       var now = 0;
@@ -2770,6 +3017,7 @@ class _SelectiveHttpSource extends P8PHttpPieceSource {
     super.read,
     this.available, {
     super.id = 'https',
+    super.readWithProgress,
   });
   final bool Function(int) available;
   @override

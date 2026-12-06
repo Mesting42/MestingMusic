@@ -23,12 +23,19 @@ class TrackArtwork extends ConsumerStatefulWidget {
     this.decodeHeight,
     this.fit = BoxFit.cover,
     this.retryOnNetworkError = true,
+    this.decodedFrameBuilder,
+    this.unavailableBuilder,
     super.key,
   });
   final Track track;
   final double? width, height, decodeWidth, decodeHeight;
   final BoxFit fit;
   final bool retryOnNetworkError;
+  final ArtworkFrameBuilder? decodedFrameBuilder;
+
+  /// A collection may advance to the next recording after this one exhausts
+  /// its own artwork candidates and metadata repair.
+  final WidgetBuilder? unavailableBuilder;
   @override
   ConsumerState<TrackArtwork> createState() => _TrackArtworkState();
 }
@@ -41,6 +48,7 @@ class _TrackArtworkState extends ConsumerState<TrackArtwork> {
   ArtworkWorkRequest? _work;
   String? _recovered;
   bool _requested = false;
+  bool _refreshed = false;
   bool _pending = false;
   bool _active = true;
   int _generation = 0;
@@ -122,6 +130,7 @@ class _TrackArtworkState extends ConsumerState<TrackArtwork> {
     _cancelPending();
     _recovered = null;
     _requested = false;
+    _refreshed = false;
     _rejected.clear();
   }
 
@@ -133,6 +142,7 @@ class _TrackArtworkState extends ConsumerState<TrackArtwork> {
     _requested = _pending = true;
     Future<void> load() async {
       _work = null;
+      _refreshed |= refresh;
       final result = await repository.resolve(track, refresh: refresh);
       if (!mounted || !_active || generation != _generation) return;
       setState(() {
@@ -199,7 +209,12 @@ class _TrackArtworkState extends ConsumerState<TrackArtwork> {
     if (candidate == null && repository != null) {
       _repair(refresh: _rejected.isNotEmpty);
     }
-    final handlesFailure = repository != null || _candidates.length > 1;
+    final unavailable = widget.unavailableBuilder;
+    if (candidate == null && !_pending && unavailable != null) {
+      return unavailable(context);
+    }
+    final handlesFailure =
+        repository != null || _candidates.length > 1 || unavailable != null;
     final canRetry = repository != null || _rejected.isNotEmpty;
     final last = _rejected.lastOrNull;
     final uri = candidate ?? (track.source == TrackSource.qishui ? last : null);
@@ -213,9 +228,20 @@ class _TrackArtworkState extends ConsumerState<TrackArtwork> {
       decodeHeight: widget.decodeHeight,
       fit: widget.fit,
       retryOnNetworkError: widget.retryOnNetworkError,
+      decodedFrameBuilder: widget.decodedFrameBuilder,
       onLoadFailure: handlesFailure && candidate != null
           ? () {
-              if (mounted && _active) setState(() => _rejected.add(candidate));
+              if (!mounted || !_active) return;
+              setState(() {
+                _rejected.add(candidate);
+                // A catalogue URL found on the first pass can itself be stale.
+                // Permit one live lookup before falling back to the retry UI.
+                if (track.source == TrackSource.kugou &&
+                    candidate == _recovered &&
+                    !_refreshed) {
+                  _requested = false;
+                }
+              });
             }
           : null,
       onRetry: canRetry

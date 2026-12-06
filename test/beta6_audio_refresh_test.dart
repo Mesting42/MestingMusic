@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -300,4 +301,27 @@ void main() {
       expect(handler.mediaItem.value!.id, second.id);
     },
   );
+
+  test('ordered FM applies repeat and still appends recommendations', () async {
+    final (_, handler) = await prepare();
+    await handler.replaceQueue(
+      [first],
+      recommendationContext: true,
+      playbackOrder: const PlaybackOrder(repeat: PlaybackRepeat.all),
+      autoplay: false,
+    );
+    var reloads = 0;
+    handler.configureRadioTrackLoader(
+      (_) async => reloads++ == 0 ? [second] : [],
+      preserveServerOrder: true,
+    );
+    await handler.prefetchRadioTracks(force: true);
+    expect(handler.playbackState.value.repeatMode, AudioServiceRepeatMode.all);
+    expect(handler.playlistCycleSnapshot, isEmpty);
+    expect(handler.upcomingQueue.map((item) => item.id), contains(second.id));
+    await handler.skipToNext();
+    expect(handler.mediaItem.value?.id, second.id);
+    await handler.skipToNext();
+    expect(handler.mediaItem.value?.id, first.id);
+  });
 }

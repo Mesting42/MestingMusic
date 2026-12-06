@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../engine/liquid_shape.dart';
 
-/// The inexpensive performance material: one fill and one thin gradient rim.
+/// The inexpensive performance material uses local geometry and paint.
 /// Unlike the optical Lite rim, this never samples a contour or builds vertex
 /// meshes while a list, page or animated child repaints. The full renderer and
 /// the controls' layout, gestures, focus and spring owners remain independent.
@@ -11,23 +11,35 @@ class PerformanceGlassSurface extends StatelessWidget {
     required this.color,
     required this.child,
     this.lightIntensity = .7,
+    this.shadow,
     super.key,
   });
   final LiquidShape shape;
   final Color color;
   final double lightIntensity;
+  final BoxShadow? shadow;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-        painter: _PerformanceSurfacePainter(
-          shape,
-          color,
-          lightIntensity,
-          Directionality.of(context),
-        ),
-        child: child,
-      );
+  Widget build(BuildContext context) {
+    final surface = CustomPaint(
+      painter: _PerformanceSurfacePainter(
+        shape,
+        color,
+        lightIntensity,
+        Directionality.of(context),
+      ),
+      child: child,
+    );
+    final elevation = shadow;
+    // Paint one local shadow using the same outline as the button or card.
+    return elevation == null
+        ? surface
+        : DecoratedBox(
+            decoration: ShapeDecoration(shape: shape, shadows: [elevation]),
+            child: surface,
+          );
+  }
 }
 
 class _PerformanceSurfacePainter extends CustomPainter {

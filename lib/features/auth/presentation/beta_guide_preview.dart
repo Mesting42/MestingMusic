@@ -1,133 +1,343 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+import '../../themes/glass_rendering_mode.dart';
 import '../../themes/music_typography.dart';
 
-/// Small, explicitly interactive operation previews. They describe the current
-/// UI without starting playback, calling a platform service or writing accounts.
+/// Local mock controls demonstrate real entry points without starting playback
+/// or reading/writing a platform account.
 class BetaGuidePreview extends StatefulWidget {
   const BetaGuidePreview({required this.index, super.key});
+
   final int index;
+
   @override
   State<BetaGuidePreview> createState() => _BetaGuidePreviewState();
 }
 
 class _BetaGuidePreviewState extends State<BetaGuidePreview> {
   bool _alternate = false;
+
+  void _toggle() => setState(() => _alternate = !_alternate);
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    Widget row(IconData icon, String title, String subtitle) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
+    final content = switch (widget.index) {
+      0 => Column(
         children: [
-          Icon(icon, color: colors.primary, size: 25),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: colors.onSurface,
-                    fontSize: MusicTypography.calloutSize,
-                    fontWeight: MusicTypography.bodyWeight,
+          _PreviewAction(
+            icon: CupertinoIcons.search,
+            label: _alternate ? '返回首页示意' : '搜索歌曲、歌单和歌词',
+            onTap: _toggle,
+          ),
+          const SizedBox(height: 12),
+          AnimatedSwitcher(
+            duration: _duration(context),
+            child: _alternate
+                ? const _GuideRows(
+                    key: ValueKey('discovery-search-demo'),
+                    rows: [
+                      (CupertinoIcons.music_note, '歌曲', '按歌名、歌手查找'),
+                      (CupertinoIcons.music_note_list, '歌单', '浏览不同主题'),
+                    ],
+                  )
+                : const Row(
+                    key: ValueKey('discovery-home-demo'),
+                    children: [
+                      Expanded(
+                        child: _FeatureTile(
+                          CupertinoIcons.calendar,
+                          '每日推荐',
+                          Color(0xFF2454A0),
+                        ),
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: _FeatureTile(
+                          CupertinoIcons.antenna_radiowaves_left_right,
+                          '私人 FM',
+                          Color(0xFF4E3C86),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
-                    fontSize: MusicTypography.captionSize,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
-    );
-    final content = switch (widget.index) {
-      0 => [
-        row(CupertinoIcons.search, '搜索你想听的', '歌曲 · 专辑 · 歌手 · 歌单 · 歌词'),
-        row(
-          CupertinoIcons.compass,
-          _alternate ? '新歌速递 · 刷歌推荐' : '私人 FM · 每日推荐',
-          '从首页和发现页开始探索',
-        ),
-      ],
-      1 => [
-        row(
-          _alternate
-              ? CupertinoIcons.text_alignleft
-              : CupertinoIcons.play_rectangle,
-          _alternate ? '正在查看歌词' : '小播放条 → 完整播放器',
-          _alternate ? '轻点上方封面返回' : '轻点封面切换同步歌词',
-        ),
-        row(CupertinoIcons.text_bubble, '歌曲评论', '播放器更多菜单中打开评论与回复'),
-      ],
-      2 => [
-        row(
-          CupertinoIcons.headphones,
-          _alternate ? '选择播放设备' : '音频输出',
-          '可切换设备在同一面板中选择',
-        ),
-        row(CupertinoIcons.speaker_2, '系统媒体音量', '在音频输出卡片中选择本机或已连接耳机'),
-      ],
-      3 => [
-        row(CupertinoIcons.person_crop_circle, '酷狗账号', '手机号验证码 · 微信等扫码方式'),
-        row(
-          _alternate ? CupertinoIcons.calendar : CupertinoIcons.heart,
-          _alternate ? '我的 → 签到与会员' : '收藏与个人歌单',
-          _alternate ? '查看平台返回的签到记录与到期时间' : '账号写入在登录后使用',
-        ),
-      ],
-      4 => [
-        row(
-          CupertinoIcons.line_horizontal_3,
-          _alternate ? '下一首先听这首' : '按住右侧手柄拖动',
-          '排序只调整待播，不打断当前歌曲',
-        ),
-        row(CupertinoIcons.trash, '左滑移除待播歌曲', '随机与循环分别设置，自动推荐有标注'),
-      ],
-      _ => [
-        row(CupertinoIcons.paintbrush, '设置 → 装扮', '浅色 · 深色 · 跟随系统'),
-        row(
-          CupertinoIcons.sparkles,
-          _alternate ? '小新七种天气' : '静态启动图与启动视频',
-          '启动页、进度角色和播放器分别设置',
-        ),
-      ],
-    };
-    return Semantics(
-      button: true,
-      label: '点按查看${widget.index + 1}页操作示意',
-      child: GestureDetector(
-        onTap: () => setState(() => _alternate = !_alternate),
-        child: Container(
-          width: 320,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(24),
+      1 => Column(
+        children: [
+          _PreviewAction(
+            icon: CupertinoIcons.music_note,
+            label: _alternate ? '返回封面' : '轻点封面预览歌词',
+            artwork: const _PreviewCover(),
+            onTap: _toggle,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: 10),
+          AnimatedSwitcher(
+            duration: _duration(context),
+            child: _alternate
+                ? const _GuideRows(
+                    key: ValueKey('player-lyrics-demo'),
+                    rows: [
+                      (CupertinoIcons.text_alignleft, '同步歌词', '点击上方封面返回'),
+                      (CupertinoIcons.headphones, '音频输出', '选择已连接设备'),
+                    ],
+                  )
+                : const _GuideRows(
+                    key: ValueKey('player-art-demo'),
+                    rows: [
+                      (CupertinoIcons.music_albums, '点击封面', '歌词跟随歌曲进度'),
+                      (CupertinoIcons.ellipsis, '歌曲菜单', '评论、音质和播放器风格'),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+      2 => Column(
+        children: [
+          _PreviewAction(
+            icon: CupertinoIcons.arrow_up_arrow_down,
+            label: '拖动排序示意',
+            onTap: _toggle,
+          ),
+          const SizedBox(height: 10),
+          _GuideRows(
+            rows: [
+              (
+                CupertinoIcons.line_horizontal_3,
+                _alternate ? '示例歌曲 B' : '示例歌曲 A',
+                '下一首',
+              ),
+              (
+                CupertinoIcons.arrow_down_circle,
+                _alternate ? '示例歌曲 A' : '示例歌曲 B',
+                '在下载中查看已完成的文件',
+              ),
+            ],
+          ),
+        ],
+      ),
+      3 => const _GuideRows(
+        rows: [
+          (CupertinoIcons.music_note, '酷狗音乐', '手机号验证码或扫码'),
+          (CupertinoIcons.waveform, '网易云音乐', '扫码、手机或邮箱登录'),
+          (CupertinoIcons.qrcode, '汽水音乐', '使用汽水音乐扫码'),
+        ],
+      ),
+      4 => const _GuideRows(
+        rows: [
+          (CupertinoIcons.person_2, '一起听', '邀请朋友，一起同步播放'),
+          (CupertinoIcons.chat_bubble_2, '酷狗消息', '私信和房间邀请'),
+          (CupertinoIcons.heart, '关注', '在歌手或用户的主页操作'),
+        ],
+      ),
+      _ => _GuideRows(
+        rows: [
+          (
+            CupertinoIcons.speedometer,
+            GlassRenderingMode.performance.label,
+            GlassRenderingMode.performance.description,
+          ),
+          (
+            CupertinoIcons.sparkles,
+            GlassRenderingMode.fullGlass.label,
+            GlassRenderingMode.fullGlass.description,
+          ),
+          (
+            CupertinoIcons.bolt,
+            GlassRenderingMode.adaptive.label,
+            GlassRenderingMode.adaptive.description,
+          ),
+        ],
+      ),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: Color.alphaBlend(
+          colors.primary.withValues(alpha: .07),
+          colors.surfaceContainerLow,
+        ),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .48)),
+      ),
+      child: Padding(padding: const EdgeInsets.all(12), child: content),
+    );
+  }
+
+  Duration _duration(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 180);
+}
+
+class _PreviewAction extends StatelessWidget {
+  const _PreviewAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.artwork,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Widget? artwork;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+          child: Row(
             children: [
-              ...content,
-              const SizedBox(height: 8),
-              Text(
-                '点按预览操作',
-                style: TextStyle(
-                  color: colors.primary,
-                  fontSize: MusicTypography.captionSize,
-                  fontWeight: MusicTypography.bodyWeight,
+              artwork ?? Icon(icon, size: 18, color: colors.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: MusicTypography.subheadlineSize,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurface,
+                  ),
                 ),
+              ),
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 15,
+                color: colors.onSurfaceVariant,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PreviewCover extends StatelessWidget {
+  const _PreviewCover();
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: Image.asset(
+      'assets/images/theme_playlists/shinchan/cover-01.jpg',
+      width: 38,
+      height: 38,
+      cacheWidth: 96,
+      cacheHeight: 96,
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
+    ),
+  );
+}
+
+class _FeatureTile extends StatelessWidget {
+  const _FeatureTile(this.icon, this.label, this.color);
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(20),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [color, Color.alphaBlend(const Color(0x44202032), color)],
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(13, 18, 13, 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 27, color: Colors.white),
+          const SizedBox(height: 23),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: MusicTypography.calloutSize,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _GuideRows extends StatelessWidget {
+  const _GuideRows({required this.rows, super.key});
+
+  final List<(IconData, String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: 53,
+                color: colors.outlineVariant.withValues(alpha: .45),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 30,
+                    child: Icon(rows[i].$1, size: 21, color: colors.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          rows[i].$2,
+                          style: TextStyle(
+                            color: colors.onSurface,
+                            fontSize: MusicTypography.subheadlineSize,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          rows[i].$3,
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: MusicTypography.captionSize,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

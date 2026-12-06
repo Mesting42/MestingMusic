@@ -1,0 +1,18 @@
+{
+  "status": 1,
+  "error_code": 0,
+  "data": [{
+    "__status": 1,
+    "base": {
+      "album_audio_id": 815472053,
+      "audio_id": 512569215,
+      "songname": "大眠 (鼓点节奏版)",
+      "author_name": "DJ九局",
+      "album_name": "大眠 (鼓点节奏版)"
+    },
+    "album_info": {
+      "album_name": "大眠 (鼓点节奏版)",
+      "cover": "http://imge.kugou.com/stdmusic/{size}/20251127/20251127121311322274.jpg"
+    }
+  }]
+}

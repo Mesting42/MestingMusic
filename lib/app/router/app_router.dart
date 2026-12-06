@@ -13,9 +13,12 @@ import '../../features/music_platform/data/platform_category_search.dart';
 import '../../features/music_platform/presentation/platform_catalog_detail_page.dart';
 import '../../shared/widgets/beta_edge_back.dart';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../../shared/widgets/song_list_tools.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/platform/windows_desktop.dart';
+import '../windows/windows_sidebar_pages.dart';
 
 import '../../core/platform/sensitive_screen.dart';
 import '../../core/platform/distribution_channel.dart';
@@ -37,9 +40,11 @@ import '../../features/music_platform/presentation/platform_profile_edit_page.da
 import '../../features/themes/theme_gallery_page.dart';
 import '../../features/profile/presentation/profile_page.dart';
 import '../../features/recommendation/presentation/recommendation_page.dart';
+import '../../features/experience/presentation/fullscreen_lyrics_stage.dart';
 import '../../features/experience/presentation/music_library_page.dart';
 import '../../features/experience/presentation/listening_replay_page.dart';
 import '../../features/local_music/presentation/local_music_page.dart';
+import '../../features/downloads/audio_downloads_page.dart';
 import '../../features/kugou_together/together_page.dart';
 import '../../features/recognition/song_recognition_page.dart';
 import '../../features/audiobooks/audiobooks_page.dart';
@@ -52,8 +57,34 @@ import '../../features/music_platform/platform_capabilities.dart';
 /// shell because it is a sensitive, full-screen flow with its own back stack.
 final appRootNavigatorKey = GlobalKey<NavigatorState>();
 
+final _desktopPlayerCaption = _DesktopPlayerCaptionObserver();
+
+ValueListenable<bool> get appRootCaptionOverPlayer =>
+    _desktopPlayerCaption.overPlayer;
+
+class _DesktopPlayerCaptionObserver extends NavigatorObserver {
+  final overPlayer = ValueNotifier(false);
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    // Menus and dialogs keep the page's caption contrast. GoRouter's URL does
+    // not change when the player is pushed over a chart or another detail.
+    if (topRoute is! PageRoute<dynamic>) return;
+    final playingPage =
+        topRoute.settings is NowPlayingTransitionPage ||
+        topRoute.settings.name == desktopFullscreenLyricsRouteName;
+    // The navigator can publish a route while it builds below the caption.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      overPlayer.value = playingPage;
+    });
+  }
+}
+
 final appRouter = GoRouter(
-  observers: [if (DistributionChannel.isBeta) BetaPageRouteObserver()],
+  observers: [
+    if (DistributionChannel.isBeta) BetaPageRouteObserver(),
+    if (isWindowsDesktop) _desktopPlayerCaption,
+  ],
   navigatorKey: appRootNavigatorKey,
   initialLocation: '/music/recommend',
   routes: [
@@ -68,6 +99,7 @@ final appRouter = GoRouter(
                 state.uri.queryParameters['redirect'] ?? '/music/recommend',
           ),
         ),
+        desktopFullBleed: true,
       ),
     ),
     GoRoute(path: '/auth/recover', redirect: (_, _) => '/auth'),
@@ -105,6 +137,7 @@ List<RouteBase> _musicShellRoutes() {
         state: state,
         child: QishuiRootSwitch(
           root: QishuiRoot.mine,
+          library: true,
           child: MusicLibraryPage(view: state.uri.queryParameters['view']),
         ),
       ),
@@ -113,6 +146,11 @@ List<RouteBase> _musicShellRoutes() {
       path: '/music/local',
       pageBuilder: (context, state) =>
           _musicSlidePage(state: state, child: const LocalMusicPage()),
+    ),
+    GoRoute(
+      path: '/music/downloads',
+      pageBuilder: (context, state) =>
+          _musicSlidePage(state: state, child: const AudioDownloadsPage()),
     ),
     GoRoute(
       path: '/music/audiobooks',
@@ -241,6 +279,22 @@ List<RouteBase> _musicShellRoutes() {
       pageBuilder: (context, state) =>
           _musicSlidePage(state: state, child: const SettingsPage()),
     ),
+    if (isWindowsDesktop) ...[
+      GoRoute(
+        path: '/music/settings/sidebar',
+        pageBuilder: (context, state) =>
+            _musicSlidePage(state: state, child: const WindowsSidebarEditor()),
+      ),
+      GoRoute(
+        path: '/music/sidebar/:destination',
+        pageBuilder: (context, state) => _musicSlidePage(
+          state: state,
+          child: WindowsSidebarShortcutPage(
+            name: state.pathParameters['destination']!,
+          ),
+        ),
+      ),
+    ],
     GoRoute(
       path: '/legal',
       pageBuilder: (context, state) =>
@@ -268,9 +322,11 @@ List<RouteBase> _musicShellRoutes() {
       path: '/profile',
       pageBuilder: (context, state) => _musicSlidePage(
         state: state,
-        child: const QishuiRootSwitch(
+        child: QishuiRootSwitch(
           root: QishuiRoot.mine,
-          child: ProfilePage(),
+          child: ProfilePage(
+            openSettings: state.uri.queryParameters['section'] == 'settings',
+          ),
         ),
       ),
     ),
@@ -347,12 +403,21 @@ Page<void> _musicSlidePage({
         key: state.pageKey,
         child: SongListTools(
           listId: state.uri.toString(),
+          // A tab root can mix songs from multiple lists. A bookmark belongs
+          // to the playlist detail that owns the playback action.
+          bookmarkEnabled: false,
           child: BetaEdgeBack(child: child),
         ),
       );
     }
     if (child is MusicSearchPage) {
-      return NoTransitionPage<void>(key: state.pageKey, child: child);
+      return isWindowsDesktop
+          ? BetaContentTransitionPage<void>(
+              key: state.pageKey,
+              name: state.uri.toString(),
+              child: child,
+            )
+          : NoTransitionPage<void>(key: state.pageKey, child: child);
     }
     return BetaContentTransitionPage<void>(
       key: state.pageKey,
@@ -469,11 +534,15 @@ Page<void> _collectionRevealPage({
 
 /// Full-page flows outside the music list also use the ordinary route
 /// contract. Player/search/avatar preview keep their separate entry motions.
-Page<void> _ordinaryPage(GoRouterState state, Widget child) =>
-    DistributionChannel.isBeta
+Page<void> _ordinaryPage(
+  GoRouterState state,
+  Widget child, {
+  bool desktopFullBleed = false,
+}) => DistributionChannel.isBeta
     ? BetaContentTransitionPage<void>(
         key: state.pageKey,
         name: state.uri.toString(),
+        desktopFullBleed: desktopFullBleed,
         child: BetaEdgeBack(child: child),
       )
     : MaterialPage<void>(key: state.pageKey, child: child);

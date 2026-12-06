@@ -155,5 +155,6 @@ export 'widgets/surfaces/glass_toolbar.dart';
 export 'widgets/surfaces/glass_vertical_bar.dart';
 
 // Host mode selection for the Easy renderer; legacy controls are layout only.
-export 'src/easy/easy_glass_bridge.dart' show GlassRendererScope;
+export 'src/easy/easy_glass_bridge.dart'
+    show GlassMotionMaterial, GlassRendererScope;
 export 'src/easy/performance_glass_surface.dart' show PerformanceGlassSurface;

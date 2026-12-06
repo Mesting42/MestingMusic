@@ -17,6 +17,7 @@ class _SourceState {
   int diagnosticCancelled = 0, diagnosticFailures = 0, diagnosticBusyMicros = 0;
   int? diagnosticBusySince;
   final goodput = P8PSourceGoodput();
+  ({double bytesPerMicrosecond, int verifiedAt})? verifiedRange;
   double? get bytesPerMicrosecond => goodput.bytesPerMicrosecond;
   int get lastSample => goodput.lastSampleMicros ?? 0;
   int get samples => goodput.samples;
@@ -37,6 +38,7 @@ class _Job {
   final _SourceState source;
   final bool latePeerTrial;
   bool cancelled = false, verified = false;
+  bool httpsHedged = false;
   int? cancelAt;
   int? prefixSinceMicros;
   int receivedBytes = 0, lastProgressMicros;
@@ -55,6 +57,7 @@ class P8PCoordinator {
     this.onDiagnostic,
     this.onLifecycle,
     this.onSourceFailed,
+    this.hasRecentHttpsProgress,
   });
   final P8POrderedWriter writer;
   final int Function() clockMicros;
@@ -62,6 +65,7 @@ class P8PCoordinator {
   final P8PDiagnosticObserver? onDiagnostic;
   final P8PLifecycleObserver? onLifecycle;
   final void Function(String source)? onSourceFailed;
+  final bool Function()? hasRecentHttpsProgress;
   int _snapshotSequence = 0;
   P8PLeaseBook get book => writer.book;
   final _sources = <String, _SourceState>{};
@@ -70,6 +74,7 @@ class P8PCoordinator {
   final _cleanup = <Future<void>>[];
   Completer<void>? _wake;
   bool _closed = false;
+  int? _pendingHttpsPrefix;
   Future<void>? _closing;
   final _metrics = <String, int>{};
   // Only six fixed local aliases are exported; opaque source/session IDs
@@ -107,6 +112,9 @@ class P8PCoordinator {
   void _notify() {
     if (_wake?.isCompleted == false) _wake!.complete();
   }
+
+  /// Wake a pending scheduling pass after a source opens another slot.
+  void sourceCapacityChanged() => _notify();
 
   void _markFailed(_SourceState state) {
     if (state.failed) return;
@@ -227,8 +235,17 @@ class P8PCoordinator {
       state.samples > 0 &&
       now - state.lastSample <= P8PSourceGoodput.sampleTtlMicros;
 
-  _SourceState? _choose(int index, {String? excluding}) {
+  _SourceState? _choose(
+    int index, {
+    String? excluding,
+    bool excludeHttps = false,
+  }) {
     final now = clockMicros();
+    if (excluding == null && _pendingHttpsPrefix == index) {
+      _pendingHttpsPrefix = null;
+      final https = _httpsForPrefix(index, now);
+      if (https != null) return https;
+    }
     var candidates = _sources.values
         .where(
           (state) =>
@@ -239,6 +256,7 @@ class P8PCoordinator {
                       state.jobs.isEmpty)) &&
               now >= state.availableAfterMicros &&
               state.source.id != excluding &&
+              (!excludeHttps || state.source.id != 'https') &&
               state.source.canServe(index),
         )
         .toList();
@@ -316,6 +334,70 @@ class P8PCoordinator {
     return age * (remaining / received) > replacementMicros * 2;
   }
 
+  double? _recentRangeRate(_SourceState state, int now) {
+    final range = state.verifiedRange;
+    if (range == null ||
+        now - range.verifiedAt > P8PSourceGoodput.sampleTtlMicros) {
+      return null;
+    }
+    return range.bytesPerMicrosecond;
+  }
+
+  _SourceState? _httpsForPrefix(int index, int now) {
+    final https = _sources['https'];
+    if (https == null ||
+        https.source is! P8PHttpPieceSource ||
+        https.failed ||
+        https.recovering ||
+        now < https.availableAfterMicros ||
+        !https.source.canServe(index) ||
+        https.jobs.length >= (https.samples == 0 ? 1 : https.source.capacity) ||
+        !(_recentRangeRate(https, now) != null ||
+            (hasRecentHttpsProgress?.call() ?? false)) ||
+        !book.canRetry(index)) {
+      return null;
+    }
+    return https;
+  }
+
+  bool _rescueWithHttps(_Job job, int now, int idle) {
+    final lease = job.request.lease;
+    final delay = hedgeAfter.inMicroseconds;
+    if (lease.source == 'https' || job.httpsHedged || idle < delay) {
+      return false;
+    }
+    final https = _httpsForPrefix(lease.index, now);
+    if (https == null) return false;
+    final rangeRate = _recentRangeRate(https, now);
+    if (rangeRate != null) {
+      final estimate = (_queuedBytes(https) + lease.bytes) / rangeRate;
+      if (idle < delay + _tailRecoveryMicros(job, https, estimate) ||
+          now - lease.startedMicros < estimate * 2) {
+        return false;
+      }
+    } else if (job.receivedBytes > 0 &&
+        lease.bytes - job.receivedBytes <= lease.bytes ~/ 4 &&
+        idle < delay * 2) {
+      // Bootstrap progress only establishes range liveness, so protect a
+      // nearly received piece for one more interval without pricing it.
+      return false;
+    }
+    if (book.reservations < book.maxReservations) {
+      if (_start(lease.index, https, hedge: true) == null) return false;
+      // Let the original request finish while HTTPS is still unverified.
+      // A rejected range or bad hash leaves the existing owner usable.
+      job.httpsHedged = true;
+    } else {
+      // The exact prefix is preferred once its physical owner has stopped.
+      // Subsequent admission checks still honor route health and Retry-After.
+      _pendingHttpsPrefix = lease.index;
+      _rescuePrefix(job);
+    }
+    _count('https_prefix_rescues');
+    _count('prefix_rescues');
+    return true;
+  }
+
   /// Startup probes share the same ownership, deadlines and physical-stop
   /// accounting as steady requests. A caller must poll while awaiting proof.
   P8PSourceRequest? probe(int index, String source) {
@@ -389,7 +471,20 @@ class P8PCoordinator {
         request.verified.then<void>(
           (_) {
             job.verified = true;
-            state.goodput.verified(lease.bytes, clockMicros());
+            final now = clockMicros();
+            state.goodput.verified(lease.bytes, now);
+            // Cached bootstrap pieces can verify through this adapter but do
+            // not produce network body progress. Only a fresh verified Range
+            // can justify the early HTTPS rescue after bootstrap evidence ends.
+            if (lease.source == 'https' &&
+                state.source is P8PHttpPieceSource &&
+                request.receivedBytes == lease.bytes &&
+                now > lease.startedMicros) {
+              state.verifiedRange = (
+                bytesPerMicrosecond: lease.bytes / (now - lease.startedMicros),
+                verifiedAt: now,
+              );
+            }
             state.diagnosticVerifiedBytes += lease.bytes;
             if (state.recoveryProbe == lease.id) {
               state.recoveryPrefix = state.recoveryProbe = null;
@@ -621,12 +716,23 @@ class P8PCoordinator {
               .toList();
           if (owners.length == 1) {
             final prefixOwner = owners.single;
-            prefixOwner.prefixSinceMicros ??= clockMicros();
+            final now = clockMicros();
+            prefixOwner.prefixSinceMicros ??= now;
+            // A lookahead request begins blocking writes only when it
+            // becomes the prefix. Partial body data is liveness only.
+            final idle =
+                now -
+                max<int>(
+                  prefixOwner.lastProgressMicros,
+                  prefixOwner.prefixSinceMicros!,
+                );
             final source = _choose(
               book.persistedPieces,
               excluding: owners.single.source.source.id,
+              excludeHttps: prefixOwner.httpsHedged,
             );
-            if (source != null &&
+            if (!_rescueWithHttps(prefixOwner, now, idle) &&
+                source != null &&
                 !source.recovering &&
                 source.samples > 0 &&
                 source.bytesPerMicrosecond != null) {
@@ -636,19 +742,6 @@ class P8PCoordinator {
                   source.bytesPerMicrosecond!;
               final age =
                   clockMicros() - owners.single.request.lease.startedMicros;
-              // A whole-piece age includes transfer/queue time. Do not hedge
-              // a body that is still advancing. This never extends expiry,
-              // and unverified bytes earn no rate sample or write receipt.
-              // Ahead-of-prefix work did not block ordered writes. Start the
-              // idle rescue clock when this request becomes the prefix, or
-              // at its latest progress, whichever is later. Its original
-              // hard lease deadline and physical slot remain unchanged.
-              final idle =
-                  clockMicros() -
-                  max(
-                    prefixOwner.lastProgressMicros,
-                    prefixOwner.prefixSinceMicros!,
-                  );
               final rescueIdle =
                   hedgeAfter.inMicroseconds +
                   _tailRecoveryMicros(prefixOwner, source, estimate);

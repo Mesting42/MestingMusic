@@ -190,6 +190,37 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+    'prefetched modes open the existing selector without a loading read',
+    (tester) async {
+      var loads = 0;
+      const option = QishuiFeedMode('ready', '已就绪的模式', {});
+      await mount(
+        tester,
+        QishuiFeedModeMenu(
+          readyOptions: const [option],
+          load: () async {
+            loads++;
+            return const [option];
+          },
+          isCurrent: () => true,
+          onSelected: (_) {},
+        ),
+      );
+
+      final dropdown = find.byKey(const ValueKey('qishui-feed-mode-dropdown'));
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await tester.tap(dropdown);
+        await tester.pumpAndSettle();
+        expect(find.text(option.name), findsOneWidget);
+        expect(find.byType(MusicActivityIndicator), findsNothing);
+        await tester.tap(find.text(option.name));
+        await tester.pumpAndSettle();
+      }
+      expect(loads, 0);
+    },
+  );
+
   testWidgets('a dismissed old account dropdown cannot choose a mode', (
     tester,
   ) async {
@@ -214,8 +245,8 @@ void main() {
     current = false;
     loaded.complete([const QishuiFeedMode('late', '迟到模式', {})]);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('迟到模式'));
-    await tester.pumpAndSettle();
+    // An obsolete account response is discarded before opening the selector.
+    expect(find.text('迟到模式'), findsNothing);
     expect(chosen, isFalse);
     expect(tester.takeException(), isNull);
   });

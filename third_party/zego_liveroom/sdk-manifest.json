@@ -1,0 +1,22 @@
+{
+  "version": "6.41.0.50955\nZegoLiveRoom\nCOMMON_BUILD_VIDEO=true",
+  "url": "https://artifact-sdk.zego.im/rtc/ZegoLiveRoom/android/ZegoLiveRoom-android-shared-java.zip?version=6.41.0",
+  "archiveSha256": "57dc4401b2972f346be8478a8f2cc1fe812c412c152d8d058b1d589246de196e",
+  "files": [
+    {
+      "path": "ZegoLiveRoom.jar",
+      "bytes": 689631,
+      "sha256": "1966e237d0e5ae9aa503d23cb2d6f3ea6a5da04530ab447a7e7b10c5f408f325"
+    },
+    {
+      "path": "jni/arm64-v8a/libZegoLiveRoom.so",
+      "bytes": 20436464,
+      "sha256": "87a613285e9daf87a82ff3f9c71f1f74cf02250c96f8b92922ab030f1e664708"
+    },
+    {
+      "path": "jni/armeabi-v7a/libZegoLiveRoom.so",
+      "bytes": 16122252,
+      "sha256": "58704c3bfc8a0643297f8e6effce2e2d9716dc812f157c4e7bd0635a699e56e1"
+    }
+  ]
+}

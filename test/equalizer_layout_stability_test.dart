@@ -77,7 +77,9 @@ void main() {
               key: uiFixCaptureKey,
               child: BetaBottomSearchScope(
                 host: host,
-                child: const MusicEqualizerPage(),
+                child: spec.width == 320
+                    ? const Scaffold(body: MusicEqualizerPage(embedded: true))
+                    : const MusicEqualizerPage(),
               ),
             ),
           ),

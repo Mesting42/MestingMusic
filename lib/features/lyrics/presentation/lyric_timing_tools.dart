@@ -14,6 +14,7 @@ Future<void> showLyricTimingSheet(BuildContext context) =>
       useRootNavigator: true,
       useSafeArea: true,
       showDragHandle: true,
+      desktopCloseButton: false,
       essentialPlayerTransition: true,
       builder: (_) => const LyricTimingPanel(),
     );

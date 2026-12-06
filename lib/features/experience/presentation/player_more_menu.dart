@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../../shared/widgets/beta_popover_anchor.dart';
 import '../../../shared/widgets/beta_glass_menu_item.dart';
 import 'player_glass_button.dart';
@@ -41,6 +42,9 @@ class PlayerMoreMenu extends StatefulWidget {
     this.menuWidth = 236,
     this.disclosure,
     this.foreground,
+    this.triggerGlassTint,
+    this.shareBackdrop = false,
+    this.dismissImmediatelyOnSelection,
     super.key,
   });
   final List<List<PlayerMenuAction>> groups;
@@ -53,6 +57,10 @@ class PlayerMoreMenu extends StatefulWidget {
   /// The page owns contrast against its actual artwork/theme. The trigger
   /// must use the same ink as its neighbouring dismiss control.
   final Color? foreground;
+  final Color? triggerGlassTint;
+  final bool shareBackdrop;
+  final bool Function(String action)? dismissImmediatelyOnSelection;
+
   @override
   State<PlayerMoreMenu> createState() => PlayerMoreMenuState();
 }
@@ -85,6 +93,12 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
         label: '关闭更多菜单',
         fromInnerEdge: true,
         motion: BetaMenuMotion.player,
+        // The desktop trigger stays in its real row while the menu retracts.
+        // Reparenting its glass into the moving menu can offset the icon.
+        anchorBehavior: isWindowsDesktop
+            ? BetaMenuAnchorBehavior.keepVisible
+            : BetaMenuAnchorBehavior.replace,
+        dismissImmediatelyOnSelection: widget.dismissImmediatelyOnSelection,
         onRouteCreated: onRouteCreated,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, update) => SingleChildScrollView(
@@ -217,6 +231,7 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
 
   @override
   Widget build(BuildContext context) => BetaPopoverAnchor(
+    surfaceTint: widget.triggerGlassTint,
     foreground: Center(
       child: DefaultTextStyle.merge(
         style: Theme.of(context).textTheme.titleMedium,
@@ -244,11 +259,13 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
             ),
           )
         : PlayerGlassButton(
+            shareBackdrop: widget.shareBackdrop,
             key: _anchor,
             label: widget.tooltip,
             onPressed: openMenu,
             icon: CupertinoIcons.ellipsis,
             foreground: widget.foreground,
+            glassTint: widget.triggerGlassTint,
             menuMaterial: widget.foreground != null,
           ),
   );

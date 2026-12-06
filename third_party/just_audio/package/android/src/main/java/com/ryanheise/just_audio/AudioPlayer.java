@@ -64,6 +64,9 @@ import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler;
 import io.flutter.plugin.common.MethodChannel.Result;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -84,6 +87,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private String outputOwner;
     private final SodaAudioProcessor sodaAudioProcessor;
     private final RhythmAudioProcessor rhythmAudioProcessor = new RhythmAudioProcessor();
+    private final KugouPcmAudioProcessor kugouPcmAudioProcessor = new KugouPcmAudioProcessor();
     private final MusicLoudnessProcessor musicLoudnessProcessor;
     private volatile android.media.AudioTrack outputTrack;
     private final MethodChannel methodChannel;
@@ -119,6 +123,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private String errorMessage;
     private Integer currentIndex;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private long kugouSelectionRevision;
+    private static final java.util.concurrent.Executor PLUS_RESOURCE_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Runnable bufferWatcher = new Runnable() {
         @Override
         public void run() {
@@ -159,6 +166,15 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         boolean useLazyPreparation
     ) {
         this.context = applicationContext;
+        // DefaultPrefs/n.E disables panorama's extra branch on <= 1 GiB
+        // devices. Read hardware RAM once; decoder callbacks do no system IO.
+        android.app.ActivityManager activityManager = (android.app.ActivityManager)
+                applicationContext.getSystemService(Context.ACTIVITY_SERVICE);
+        if (activityManager != null) {
+            android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+            activityManager.getMemoryInfo(memory);
+            kugouPcmAudioProcessor.configurePanoramaExtra(memory.totalMem / 1024L / 1024L > 1024L);
+        }
         this.sodaAudioProcessor = new SodaAudioProcessor(applicationContext);
         this.musicLoudnessProcessor = new MusicLoudnessProcessor(applicationContext);
         this.rawAudioEffects = rawAudioEffects;
@@ -440,6 +456,56 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         seekResult = null;
     }
 
+    // V4A's official IRS command accepts a path. Materialize the immutable
+    // bundled profile inside the app's own storage before configuring PCM.
+    private static synchronized String materializeIrs(Context context, String name, int size)
+            throws IOException {
+        File file = new File(context.getNoBackupFilesDir(), name);
+        if (file.isFile() && file.length() == size) return file.getAbsolutePath();
+        byte[] profile = new byte[size];
+        try (InputStream input = context.getAssets().open("kugou_effect_runtime/" + name)) {
+            new java.io.DataInputStream(input).readFully(profile);
+            if (input.read() != -1) throw new IOException("Unexpected IRS size");
+        }
+        android.util.AtomicFile target = new android.util.AtomicFile(file);
+        FileOutputStream output = target.startWrite();
+        try {
+            output.write(profile);
+            target.finishWrite(output);
+        } catch (IOException error) {
+            target.failWrite(output);
+            throw error;
+        }
+        return file.getAbsolutePath();
+    }
+
+    private void prepareKugouPlus(long revision, long lease, Result result) {
+        if (!KugouPlusResources.supportsRuntime()) {
+            result.success(Map.of("configured", false, "failure", "unsupported_effect_runtime"));
+            return;
+        }
+        long started = android.os.SystemClock.elapsedRealtime();
+        // The one-time model and library verification must not block the
+        // main thread or access the audio processor from the I/O thread.
+        PLUS_RESOURCE_IO.execute(() -> {
+            String[] resources = null;
+            try { resources = KugouPlusResources.prepare(context); }
+            catch (IOException | RuntimeException ignored) { /* Report resource failure on the main thread. */ }
+            final String[] paths = resources;
+            handler.post(() -> {
+                if (revision != kugouSelectionRevision) {
+                    result.success(Map.of("configured", false, "failure", "selection_changed"));
+                    return;
+                }
+                long remaining = lease - (android.os.SystemClock.elapsedRealtime() - started);
+                Map<String, Object> selection = kugouPcmAudioProcessor.select("A18", null, paths, remaining);
+                KugouSpaceOrientation.setActive(context, kugouPcmAudioProcessor,
+                        "A12".equals(selection.get("effectId")));
+                result.success(selection);
+            });
+        });
+    }
+
     @Override
     public void onMethodCall(final MethodCall call, final Result result) {
         if ("mestingLoudness".equals(call.method)) {
@@ -456,6 +522,51 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             result.success(sodaAudioProcessor.status());
             return;
         }
+        if ("mestingKugouEffect".equals(call.method)) {
+            if (outputOwner == null) { result.error("owner", "Music owner required", null); return; }
+            String id = call.argument("id");
+            Number validForMs = call.argument("validForMs");
+            long lease = validForMs == null ? 0 : validForMs.longValue();
+            long revision = ++kugouSelectionRevision;
+            if ("A18".equals(id) && lease > 0) {
+                prepareKugouPlus(revision, lease, result);
+                return;
+            }
+            byte[] profile = null;
+            if (lease > 0 && ("A16".equals(id) || "A17".equals(id))) {
+                boolean loop = "A16".equals(id);
+                String name = loop ? "creative_loop_10s.bin" : "creative_livehouse.bin";
+                int size = loop ? 15528 : 10274;
+                try (InputStream input = context.getAssets().open("kugou_effect_runtime/" + name)) {
+                    byte[] bytes = new byte[size];
+                    new java.io.DataInputStream(input).readFully(bytes);
+                    if (input.read() == -1) profile = bytes;
+                } catch (IOException ignored) {
+                    // Selection reports a missing profile and retains the current effect.
+                }
+            }
+            String[] blackDiamondPaths = null;
+            if (lease > 0 && "A14".equals(id)) {
+                try {
+                    blackDiamondPaths = new String[]{
+                        materializeIrs(context, "viper_blackdiamond.irs", 4034),
+                        materializeIrs(context, "viper_blackdiamond_headset.irs", 9852)
+                    };
+                } catch (IOException ignored) {
+                    // Keep normal PCM if the app-private profiles cannot be made available.
+                }
+            }
+            Map<String, Object> selection = kugouPcmAudioProcessor.select(
+                    id, profile, blackDiamondPaths, lease);
+            KugouSpaceOrientation.setActive(context, kugouPcmAudioProcessor,
+                    "A12".equals(selection.get("effectId")));
+            result.success(selection);
+            return;
+        }
+        if ("mestingKugouEffectStatus".equals(call.method)) {
+            result.success(kugouPcmAudioProcessor.status());
+            return;
+        }
         // Bind before lazy ExoPlayer initialization so only the music owner's
         // renderer gets routing observation; chat/video players stay upstream.
         if ("mestingSetOutputOwner".equals(call.method)) {
@@ -465,7 +576,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             if (outputOwner != null && player != null) MestingAudioOutput.releasePlayer(outputOwner, player, outputTrack);
             outputOwner = nextOwner;
             if (outputOwner != null && player != null) {
-                MestingAudioOutput.attachPlayer(outputOwner, player);
+                MestingAudioOutput.attachPlayer(outputOwner, player, kugouPcmAudioProcessor::routeChanged);
                 if (outputTrack != null) MestingAudioOutput.observeTrack(outputOwner, outputTrack);
             }
             result.success(null);
@@ -844,7 +955,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                         // its actual AudioTrack, never reflection or a probe player.
                         AudioSink sink = new DefaultAudioSink.Builder(sinkContext)
                             // Measure music loudness before DSP; visualize the PCM actually sent to the sink.
-                            .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[] { musicLoudnessProcessor, sodaAudioProcessor, rhythmAudioProcessor })
+                            .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[] { musicLoudnessProcessor, sodaAudioProcessor, kugouPcmAudioProcessor, rhythmAudioProcessor })
                             .setEnableFloatOutput(floatOutput)
                             .setEnableAudioOutputPlaybackParameters(playbackParams)
                             .setAudioTrackProvider((config, attributes, sessionId, trackContext) -> {
@@ -887,7 +998,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 builder.setLivePlaybackSpeedControl(livePlaybackSpeedControl);
             }
             player = builder.build();
-            if (outputOwner != null) MestingAudioOutput.attachPlayer(outputOwner, player);
+            if (outputOwner != null) MestingAudioOutput.attachPlayer(outputOwner, player, kugouPcmAudioProcessor::routeChanged);
             player.setTrackSelectionParameters(
                 player.getTrackSelectionParameters()
                     .buildUpon()
@@ -1143,6 +1254,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     }
 
     public void dispose() {
+        kugouSelectionRevision++;
+        KugouSpaceOrientation.setActive(context, kugouPcmAudioProcessor, false);
         if (processingState == ProcessingState.loading) {
             abortExistingConnection(true);
         }
@@ -1155,6 +1268,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         if (player != null) {
             player.release();
             sodaAudioProcessor.reset();
+            kugouPcmAudioProcessor.reset();
             rhythmAudioProcessor.frame(false);
             rhythmAudioProcessor.reset();
             // release() joins Media3's renderer teardown. Detach afterwards so

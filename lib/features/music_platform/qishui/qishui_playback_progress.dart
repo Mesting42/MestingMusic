@@ -1,3 +1,4 @@
+import '../../../shared/widgets/music_glass_inputs.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,9 +8,8 @@ import '../../../shared/utils/duration_format.dart';
 import '../music_platform_providers.dart';
 import '../presentation/platform_feedback.dart';
 
-/// Cover and lyrics share the existing player's real media timeline. Catalog
-/// duration is deliberately not a fallback: an official preview can be much
-/// shorter, and dragging must never promise unavailable full-track positions.
+/// Shows the catalog time before media is ready. Only the loaded timeline may
+/// accept a seek, because a preview can be shorter than its catalog entry.
 class QishuiPlaybackProgress extends ConsumerStatefulWidget {
   const QishuiPlaybackProgress({super.key});
 
@@ -75,11 +75,20 @@ class _QishuiPlaybackProgressState
     final account = ref.watch(
       platformAccountProvider.select((v) => (v.value?.ownerId, v.value?.token)),
     );
-    final duration = ref.watch(durationProvider).value ?? Duration.zero;
+    final mediaDuration = ref.watch(durationProvider).value ?? Duration.zero;
     final position = ref.watch(positionProvider).value ?? Duration.zero;
     final processing = ref.watch(
       playbackStateProvider.select((v) => v.value?.processingState),
     );
+    final duration = switch (processing) {
+      AudioProcessingState.ready ||
+      AudioProcessingState.buffering ||
+      AudioProcessingState.completed => mediaDuration,
+      _ => Duration.zero,
+    };
+    final displayDuration = duration > Duration.zero
+        ? duration
+        : track.duration;
     // A changed song or media length invalidates an in-flight drag/seek. This
     // also covers replacing a short preview with newly resolved full media.
     if (_trackIdentity != identity ||
@@ -93,10 +102,7 @@ class _QishuiPlaybackProgressState
       _scrubAccount = null;
       ++_intent;
     }
-    final canSeek =
-        duration > Duration.zero &&
-        processing != AudioProcessingState.loading &&
-        processing != AudioProcessingState.error;
+    final canSeek = duration > Duration.zero;
     final maximum = duration.inMilliseconds > 0
         ? duration.inMilliseconds.toDouble()
         : 1.0;
@@ -129,10 +135,16 @@ class _QishuiPlaybackProgressState
             ),
             child: Semantics(
               label: '播放进度',
-              child: Slider(
+              child: MusicSlider(
+                absoluteScrub: true,
+                keepGlassWhenDisabled: true,
+                padding: EdgeInsets.zero,
                 key: const ValueKey('qishui-playback-slider'),
                 value: value,
                 max: maximum,
+                // Use the same foreground as the rail so the thumb remains
+                // visible on both light and dark listening surfaces.
+                thumbColor: foreground,
                 semanticFormatterCallback: (next) =>
                     formatDuration(Duration(milliseconds: next.round())),
                 onChangeStart: canSeek
@@ -163,7 +175,9 @@ class _QishuiPlaybackProgressState
               style: labelStyle,
             ),
             Text(
-              duration > Duration.zero ? formatDuration(duration) : '--:--',
+              displayDuration > Duration.zero
+                  ? formatDuration(displayDuration)
+                  : '--:--',
               key: const ValueKey('qishui-playback-duration'),
               style: labelStyle,
             ),

@@ -14,6 +14,10 @@ class LrcParser {
     r'^\[(ar|al|ti|by|re|ve):.*\]$',
     caseSensitive: false,
   );
+  static final _wordLine = RegExp(r'^\[(\d+),(\d+)\](.+)$');
+  static final _word = RegExp(
+    r'\((\d+),\d+,\d+\)([^\n]*?)(?=\(\d+,\d+,\d+\)|$)',
+  );
 
   LyricsDocument parse(String source) {
     final normalized = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
@@ -29,12 +33,44 @@ class LrcParser {
 
     final timedLines = <LyricsLine>[];
     final plainLines = <String>[];
+    final wordLines = <LyricsLine>[];
 
     for (final rawLine in rawLines) {
       final line = rawLine.trim();
       if (line.isEmpty ||
           _offsetPattern.hasMatch(line) ||
           _metadataPattern.hasMatch(line)) {
+        continue;
+      }
+      final wordLine = _wordLine.firstMatch(line);
+      if (wordLine != null) {
+        final words = [
+          for (final match in _word.allMatches(wordLine[3]!))
+            (
+              text: match[2]!,
+              at: Duration(
+                milliseconds: int.parse(match[1]!) + offsetMilliseconds,
+              ),
+            ),
+        ];
+        final text = words.map((word) => word.text).join().trim();
+        if (text.isNotEmpty) {
+          wordLines.add(
+            LyricsLine(
+              time: Duration(
+                milliseconds: int.parse(wordLine[1]!) + offsetMilliseconds,
+              ),
+              text: text,
+              endTime: Duration(
+                milliseconds:
+                    int.parse(wordLine[1]!) +
+                    int.parse(wordLine[2]!) +
+                    offsetMilliseconds,
+              ),
+              words: words,
+            ),
+          );
+        }
         continue;
       }
 
@@ -75,9 +111,20 @@ class LrcParser {
       }
     }
 
+    if (timedLines.isEmpty) timedLines.addAll(wordLines);
     if (timedLines.isNotEmpty) {
       timedLines.sort((left, right) => left.time.compareTo(right.time));
-      return LyricsDocument(lines: timedLines, isSynced: true);
+      final wordsByText = <String, List<LyricsLine>>{};
+      for (final line in wordLines) {
+        wordsByText.putIfAbsent(line.text, () => []).add(line);
+      }
+      return LyricsDocument(
+        lines: [
+          for (final line in timedLines)
+            _mergeLine(line, _nearestWordLine(line, wordsByText[line.text])),
+        ],
+        isSynced: true,
+      );
     }
 
     return LyricsDocument(
@@ -87,6 +134,33 @@ class LrcParser {
       ],
       isSynced: false,
     );
+  }
+
+  LyricsLine _mergeLine(LyricsLine line, LyricsLine? wordLine) {
+    if (wordLine == null || identical(line, wordLine)) return line;
+    final end = wordLine.endTime;
+    final length = end == null ? null : end - wordLine.time;
+    return LyricsLine(
+      time: line.time,
+      text: line.text,
+      endTime: length == null ? null : line.time + length,
+      words: wordLine.words,
+    );
+  }
+
+  // Repeated lyrics can fall inside the same tolerance window. Match the
+  // nearest occurrence so its token timestamps belong to this line.
+  LyricsLine? _nearestWordLine(LyricsLine line, List<LyricsLine>? candidates) {
+    LyricsLine? nearest;
+    var closest = 601;
+    for (final candidate in candidates ?? const <LyricsLine>[]) {
+      final distance = (candidate.time - line.time).inMilliseconds.abs();
+      if (distance < closest) {
+        nearest = candidate;
+        closest = distance;
+      }
+    }
+    return nearest;
   }
 
   Duration _parseTimestamp(RegExpMatch match, int offsetMilliseconds) {

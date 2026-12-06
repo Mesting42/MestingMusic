@@ -26,6 +26,50 @@ void main() {
   setUpAll(initializeUiFixCapture);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('侧栏歌词同步个性样式，浅色底上的高亮和跳转保持可读', (tester) async {
+    final positions = StreamController<Duration>();
+    addTearDown(positions.close);
+    await _mount(
+      tester,
+      const ImmersiveLyrics(sidebar: true),
+      positions: positions.stream,
+      style: const PersonalStyle(
+        lyricPresentation: LyricPresentation.focus,
+        lyricSize: 32,
+        lineHeight: 1.7,
+        lyricWeight: 2,
+        lyricColor: 0xffffffff,
+        serif: true,
+      ),
+    );
+    positions.add(_lines[7].time);
+    await tester.pumpAndSettle();
+    final sung = tester.widget<Text>(find.text(_lines[7].text));
+    final scheme = Theme.of(
+      tester.element(find.byType(ImmersiveLyrics)),
+    ).colorScheme;
+    expect(sung.style!.fontSize, 32);
+    expect(sung.style!.height, 1.7);
+    expect(sung.style!.fontWeight, FontWeight.w700);
+    expect(sung.style!.fontFamily, 'StageSerif');
+    expect(sung.style!.color, isNot(Colors.white));
+    expect(
+      (scheme.surfaceContainerLow.computeLuminance() + .05) /
+          (sung.style!.color!.computeLuminance() + .05),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      tester
+          .widgetList<ImageFiltered>(find.byType(ImageFiltered))
+          .any((filter) => filter.enabled),
+      isTrue,
+    );
+    await _dragLyrics(tester);
+    final seek = tester.widget<LyricSeekRow>(find.byType(LyricSeekRow));
+    expect(seek.foreground, scheme.onSurface);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('聚焦歌词居中显示长句，滚动选句仍可播放', (tester) async {
     final positions = StreamController<Duration>();
     addTearDown(positions.close);

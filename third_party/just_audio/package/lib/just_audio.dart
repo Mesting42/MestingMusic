@@ -17,6 +17,20 @@ import 'package:uuid/uuid.dart';
 
 const _uuid = Uuid();
 
+/// Recipes whose matching official native processors are connected to PCM.
+/// The application shares this boundary so UI and prepared decoders cannot
+/// accept different identifiers. Java checks the same finite native set.
+const licensedKugouPcmEffectIds = {'A5', 'A14', 'A16', 'A17', 'A18'};
+// Product selection is limited to the presets verified on a device. Keep the
+// native recipe inventory available for lower-level diagnostics and regression.
+const availableKugouPcmEffectIds = {
+  'A1', 'A2', 'A3', 'A4', 'A6', 'A7', 'A9', 'A11', 'A12',
+};
+const supportedKugouPcmEffectIds = {
+  ...availableKugouPcmEffectIds,
+  ...licensedKugouPcmEffectIds,
+};
+
 JustAudioPlatform? _pluginPlatformCache;
 
 JustAudioPlatform get _pluginPlatform {
@@ -119,6 +133,35 @@ class AudioPlayer {
   String? _androidAudioOutputOwner;
   Map<String, Object?>? _musicLoudness;
   String? _sodaEffectConfig;
+  String? _kugouEffectId;
+  DateTime? _kugouEffectValidUntil;
+
+  /// Return the native media clock for Windows playback verification. Dart's
+  /// estimated position can advance before the renderer starts.
+  Future<Duration?> windowsPlayingPosition() =>
+      _windowsPosition('mestingWindowsPlayingPosition');
+
+  /// Read the verified native position of a loaded, seekable paused source.
+  Future<Duration?> windowsPausedPosition() =>
+      _windowsPosition('mestingWindowsPausedPosition');
+
+  /// Release native PCM requests before retiring their Dart sample producer.
+  Future<void> cancelWindowsPcm() async {
+    if (kIsWeb || !Platform.isWindows || !_active || _disposed) return;
+    final platform = await _platform;
+    await MethodChannel(
+      'com.ryanheise.just_audio.methods.${platform.id}',
+    ).invokeMethod<void>('mestingWindowsCancelPcm');
+  }
+
+  Future<Duration?> _windowsPosition(String method) async {
+    if (kIsWeb || !Platform.isWindows || !_active || _disposed) return null;
+    final platform = await _platform;
+    final microseconds = await MethodChannel(
+      'com.ryanheise.just_audio.methods.${platform.id}',
+    ).invokeMethod<int>(method);
+    return microseconds == null ? null : Duration(microseconds: microseconds);
+  }
 
   /// Internal music-owner handoff: observers follow the active decoder while
   /// its predecessor drains. Non-Android players retain upstream behavior.
@@ -189,6 +232,74 @@ class AudioPlayer {
                 'com.ryanheise.just_audio.methods.${platform.id}')
             .invokeMapMethod<String, Object?>('mestingSodaEffectStatus') ??
         {};
+  }
+
+  /// Official Kugou PCM settings belong to this logical music decoder. A
+  /// sleeping decoder retains the choice and receives it before its next load.
+  Future<Map<String, Object?>> setKugouAudioEffect(
+    String? id, {
+    DateTime? validUntil,
+  }) async {
+    if (!_isAndroid() || _androidAudioOutputOwner == null || _disposed) {
+      return {'configured': false, 'failure': 'unsupported_platform'};
+    }
+    if (id != null && !supportedKugouPcmEffectIds.contains(id)) {
+      return {'configured': false, 'failure': 'unsupported_effect'};
+    }
+    final previous = _kugouEffectId;
+    final previousExpiry = _kugouEffectValidUntil;
+    if (licensedKugouPcmEffectIds.contains(id) &&
+        (validUntil == null || !validUntil.isAfter(DateTime.now()))) {
+      return {'configured': false, 'failure': 'effect_access_expired'};
+    }
+    _kugouEffectId = id;
+    _kugouEffectValidUntil = validUntil;
+    if (!_active) {
+      return {
+        'configured': id != null,
+        'effectId': id ?? '',
+        'appliedId': '',
+        'processedFrames': 0,
+        'failure': '',
+      };
+    }
+    final platform = await _platform;
+    var accepted = false;
+    try {
+      final status = await MethodChannel(
+        'com.ryanheise.just_audio.methods.${platform.id}',
+      ).invokeMapMethod<String, Object?>(
+        'mestingKugouEffect',
+        _kugouEffectArguments(id, validUntil),
+      );
+      accepted = status?['failure'] == '';
+      return status ?? {'configured': false, 'failure': 'native_unavailable'};
+    } finally {
+      if (!accepted && _kugouEffectId == id && _kugouEffectValidUntil == validUntil) {
+        _kugouEffectId = previous;
+        _kugouEffectValidUntil = previousExpiry;
+      }
+    }
+  }
+
+  Map<String, Object?> _kugouEffectArguments(String? id, DateTime? expiry) => {
+    'id': id,
+    'validForMs': expiry?.difference(DateTime.now()).inMilliseconds,
+  };
+
+  Future<Map<String, Object?>> kugouAudioEffectStatus() async {
+    if (!_isAndroid() || !_active || _disposed) {
+      return {
+        'configured': _kugouEffectId != null,
+        'effectId': _kugouEffectId ?? '',
+        'appliedId': '',
+        'processedFrames': 0,
+        'failure': '',
+      };
+    }
+    final platform = await _platform;
+    return await MethodChannel('com.ryanheise.just_audio.methods.${platform.id}')
+        .invokeMapMethod<String, Object?>('mestingKugouEffectStatus') ?? {};
   }
 
   /// Read only this active player's decoded PCM meter; never activate a player.
@@ -1768,6 +1879,11 @@ class AudioPlayer {
                     'com.ryanheise.just_audio.methods.${platform.id}')
                 .invokeMethod<Object?>(
                     'mestingSodaEffect', {'config': _sodaEffectConfig});
+          }
+          if (_kugouEffectId != null) {
+            await MethodChannel('com.ryanheise.just_audio.methods.${platform.id}')
+                .invokeMethod<Object?>('mestingKugouEffect',
+                    _kugouEffectArguments(_kugouEffectId, _kugouEffectValidUntil));
           }
         }
         _platformValue = platform;

@@ -78,5 +78,6 @@ abstract interface class NeteaseRewardService {
   String get ownerId;
   Future<NeteaseRewardSnapshot> load();
   Future<NeteaseRewardResult> signIn();
+  Future<Uri?> readOfficialFreeListenEntry();
   Future<NeteaseRewardResult> claimAd({bool Function()? stillCurrent});
 }

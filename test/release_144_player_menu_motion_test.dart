@@ -81,6 +81,80 @@ void main() {
     },
   );
 
+  testWidgets('full player disclosure resizes the same lens and can close', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const disclosure = ValueKey('player-style-disclosure');
+    final choices = <String>[];
+    await tester.pumpWidget(
+      LiquidGlassWidgets.wrap(
+        adaptiveQuality: false,
+        child: GlassRenderingModeScope(
+          mode: GlassRenderingMode.fullGlass,
+          child: MaterialApp(
+            builder: (_, child) => GlassMotionPreferences(child: child!),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topRight,
+                child: PlayerMoreMenu(
+                  trigger: const Text('更多'),
+                  groups: const [
+                    [
+                      PlayerMenuAction('save', '收藏', CupertinoIcons.heart),
+                      PlayerMenuAction('info', '歌曲资料', CupertinoIcons.info),
+                      PlayerMenuAction('share', '分享', CupertinoIcons.share),
+                    ],
+                  ],
+                  disclosure: const PlayerMenuDisclosure(
+                    title: '封面样式',
+                    current: '标准',
+                    actions: [
+                      PlayerMenuAction('vinyl', '黑胶', CupertinoIcons.circle),
+                    ],
+                  ),
+                  onSelected: choices.add,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('更多'));
+    await tester.pumpAndSettle();
+    final lens = find.byType(easy.LiquidGlassMorph);
+    final original = tester.state(lens);
+    final menu = tester.widget<easy.LiquidGlassMorph>(lens);
+    expect(menu.style.blur, greaterThan(0));
+    expect(menu.style.refractionWidth, greaterThan(0));
+    expect(menu.motion.stiffness, easy.LiquidGlassMorphMotion.fluid.stiffness);
+    expect(menu.motion.advanced.contentBlur, 0);
+    await tester.tap(find.byKey(disclosure));
+    await tester.pumpAndSettle();
+    expect(tester.state(lens), same(original));
+    expect(
+      tester.widget<easy.LiquidGlassMorph>(lens).height,
+      lessThan(menu.height!),
+    );
+    await tester.tap(find.byKey(disclosure));
+    await tester.pumpAndSettle();
+    expect(tester.widget<easy.LiquidGlassMorph>(lens).height, menu.height);
+    await tester.tap(find.byKey(disclosure));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('黑胶'));
+    await tester.pump();
+    expect(choices, isEmpty);
+    await tester.pumpAndSettle();
+    expect(choices, ['vinyl']);
+    expect(lens, findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test(
     'large morphing glass caps intermediate matte pixels and restores the endpoint',
     () {

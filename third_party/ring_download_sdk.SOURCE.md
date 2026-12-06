@@ -1,3 +1,15 @@
+# 2026-11-27 Mesting Music Windows 1.0.15 · Ring Download SDK 1.2.7
+
+- Official archive: https://download.csnas.asia/static/ring-download-sdk-1.2.7.zip
+- Archive SHA-256: `574135da710f36de53b79e63a266247c31ce80ce4864df9705dd6386efdd6253`
+- Windows uses the public `music-windows` release, EXE reception and the existing installer handoff. Android retains `music`. Upload sharing stays disabled.
+
+# 2026-11-23 Mesting Music 1.1.85 · Ring Download SDK 1.2.5
+
+- Official archive: https://download.csnas.asia/static/ring-download-sdk-1.2.5.zip
+- Archive SHA-256: `6f69bc59ec451bad78fa880d0dd249dd8c44af654a8097a600c3b490994d0094`
+- Local path dependency. The two Music-specific historical metadata files are preserved. The host keeps its existing transport and sharing settings.
+
 # 2026-11-15 Music 后继工作树接入 Ring Download SDK 1.2.1
 
 - 用户要求使用 PR #28 的正式 SDK 1.2.1，已固定提交 `703cf30353d272b3b3f0b38a350061966abeebf8`，父提交 `e5e71240eae2750dce05a98be16d60e62671d39b`。来源为 [PR #28](https://github.com/Mesting42/mesting-music-flutter/pull/28) 的 SDK 子树及两个宿主接入文件。

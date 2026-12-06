@@ -333,7 +333,15 @@ class ListeningSyncWorker {
       return null;
     }
     final payload = {...row.payload, 'recordingId': id};
-    await store.change(row, row.state, now(), payload: payload);
+    if (!await store.change(
+      row,
+      row.state,
+      now(),
+      payload: payload,
+      expected: row.state,
+    )) {
+      return null;
+    }
     return ListeningSyncEntry(
       ownerId: row.ownerId,
       id: row.id,
@@ -415,7 +423,12 @@ class ListeningSyncWorker {
         fact.timeSeconds! >= entry.number('time'),
   );
 
-  Future<void> _history({bool allowWrites = true}) async {
+  Future<void> _history({bool allowWrites = true}) => store.serializeHistory(
+    owner,
+    () => _drainHistory(allowWrites: allowWrites),
+  );
+
+  Future<void> _drainHistory({bool allowWrites = true}) async {
     final rows =
         (await store.entries(
               owner,
@@ -464,6 +477,7 @@ class ListeningSyncWorker {
     final resolved = <ListeningSyncEntry>[];
     for (final original in rows) {
       if (!current) return;
+      if (await store.suppressDeletedHistory(original, now())) continue;
       final isFresh =
           original.id.startsWith('history:') &&
           _measuredSegments.contains(original.id.substring(8));
@@ -489,9 +503,15 @@ class ListeningSyncWorker {
         continue;
       }
       if (row == null) continue;
+      if (await store.suppressDeletedHistory(row, now())) continue;
       resolved.add(row);
       if (facts != null && historyContains(facts, row)) {
-        await store.change(row, ListeningSyncState.verified, now());
+        await store.change(
+          row,
+          ListeningSyncState.verified,
+          now(),
+          expected: row.state,
+        );
         continue;
       }
       // Unknown/dispatched/accepted writes are read-only from now on. Their
@@ -499,12 +519,7 @@ class ListeningSyncWorker {
       if (!mayWrite || budget-- <= 0 || !current) {
         continue;
       }
-      if (!await store.change(
-        row,
-        ListeningSyncState.dispatched,
-        now(),
-        expected: ListeningSyncState.queued,
-      )) {
+      if (!await store.claimHistory(row, now())) {
         continue;
       }
       if (!current) return;

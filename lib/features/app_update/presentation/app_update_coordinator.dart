@@ -1,3 +1,4 @@
+import '../../../core/platform/windows_desktop.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -102,7 +103,7 @@ class _AppUpdateCoordinatorState extends ConsumerState<AppUpdateCoordinator>
       final receipt = ReleaseNotesReceipt(ref.read(sharedPreferencesProvider));
       // An installed upgrade already has its own success HUD. Recording this
       // build also keeps the notes from surfacing on a later foreground entry.
-      if (installed.isUpgradedInstall) {
+      if (installed.isUpgradedInstall && !isWindowsDesktop) {
         if (!receipt.hasSeen(installed)) await receipt.acknowledge(installed);
         _notesChecked = true;
         return;
@@ -139,7 +140,9 @@ class _AppUpdateCoordinatorState extends ConsumerState<AppUpdateCoordinator>
     try {
       final preferences = ref.read(sharedPreferencesProvider);
       await UpgradeCelebrationReceipt(preferences).acknowledge(installed);
-      if ((celebrated || installed.isUpgradedInstall) &&
+      // Windows shows the installed release notes after its success message.
+      if (!isWindowsDesktop &&
+          (celebrated || installed.isUpgradedInstall) &&
           mounted &&
           ref.read(autoInstalledReleaseNotesEnabledProvider)) {
         final notes = ReleaseNotesReceipt(preferences);

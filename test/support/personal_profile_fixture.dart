@@ -186,6 +186,7 @@ class PersonalProfileFixture {
             [],
           ),
         ),
+        neteaseProfileLevelProvider.overrideWith((ref, owner) async => 9),
         neteaseUnreadTotalProvider.overrideWith((ref) => 90),
         neteasePersonalStatsProvider.overrideWith((ref) async => personalStats),
         officialFootprintSourceProvider.overrideWithValue(

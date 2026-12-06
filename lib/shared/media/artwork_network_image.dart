@@ -7,6 +7,8 @@ import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 
 import '../utils/media_uri.dart';
+import '../../core/platform/windows_desktop.dart';
+import 'public_artwork_fetch.dart';
 
 /// Keep Flutter's normal provider for other hosts and signed image URLs.
 /// NetEase needs the same HTTP header replacement as the persistent cache.
@@ -50,9 +52,13 @@ class ArtworkNetworkImage extends ImageProvider<ArtworkNetworkImage> {
   ) async {
     try {
       final uri = Uri.parse(key.url);
-      final response = await (key.client ?? _sharedClient)
-          .get(uri, headers: artworkRequestHeaders(key.url))
-          .timeout(const Duration(seconds: 18));
+      final response = await fetchPublicArtwork(
+        key.client ?? _sharedClient,
+        uri,
+        headers: artworkRequestHeaders(key.url),
+        timeout: const Duration(seconds: 18),
+        neteaseFallback: isWindowsDesktop,
+      );
       if (response.statusCode != 200) {
         throw NetworkImageLoadException(
           statusCode: response.statusCode,

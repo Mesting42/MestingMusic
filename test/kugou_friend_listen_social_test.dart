@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/presentation/kugou_social_pages.dart';
+import 'package:mesting_music/features/kugou_together/kugou_friend_invite_actions.dart';
 import 'package:mesting_music/features/kugou_together/kugou_friend_listen_report.dart';
 import 'package:mesting_music/features/notifications/notification_target.dart';
 import 'package:mesting_music/shared/widgets/beta_bottom_search.dart';
@@ -23,8 +25,12 @@ import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/features/music_platform/data/kugou_official_api.dart';
 import 'package:mesting_music/features/music_platform/data/kugou_social_api.dart';
 import 'package:mesting_music/features/music_platform/data/kugou_social_repository.dart';
+import 'package:mesting_music/features/music_platform/data/kugou_user_search_repository.dart';
+import 'package:mesting_music/features/music_platform/data/kugou_voice_repository.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/notifications/kugou_notice_history.dart';
 import 'package:mesting_music/features/notifications/notification_models.dart';
+import 'package:mesting_music/features/notifications/notification_sources.dart';
 
 const _account = PlatformSession(
   userId: '12345',
@@ -88,7 +94,7 @@ void main() {
   setUpAll(initializeUiFixCapture);
 
   test(
-    'private text sends the official native token and preserves the supplied tag',
+    'private text sends the native token and a validated recipient',
     () async {
       final requests = <http.Request>[];
       final api = _api((request) async {
@@ -105,13 +111,14 @@ void main() {
         '你好',
       );
       final request = requests.single;
-      expect(request.url.host, 'msg.mobile.kugou.com');
-      expect(request.url.path, '/v3/chat/push/');
+      expect(request.url.host, 'gateway.kugou.com');
+      expect(request.url.path, '/msg.mobile/v1/chat/send');
       expect(request.url.queryParameters['token'], 'fixture-main');
       expect(request.url.queryParameters['userid'], '12345');
       final body = noticeMap(request.body);
-      expect(body['mtag'], 'chat:12345_54321');
-      expect(body['message'], containsPair('msgtype', 801));
+      expect(body['tuid'], 54321);
+      expect(body, isNot(contains('mtag')));
+      expect(body['message'], containsPair('msgtype', 201));
       expect(body['message'], containsPair('alert', '你好'));
     },
   );
@@ -138,29 +145,345 @@ void main() {
     );
   });
 
-  test('friend recommendations use the official legacy relation contract', () async {
-    final requests = <http.Request>[];
-    final api = _api((request) async {
-      requests.add(request);
-      return _ok({
+  test(
+    'both users get the same private tag and unrelated tags cannot send',
+    () async {
+      final requests = <http.Request>[];
+      final repository = KugouSocialRepository(
+        _api((request) async {
+          requests.add(request);
+          return _ok({
+            'ta_info': {'userid': 999, 'nickname': '听友'},
+          });
+        }),
+      );
+      final target = await repository.conversation(
+        _account,
+        const KugouContact(id: '999', name: ''),
+      );
+      expect(target.tag, 'chat:999_12345');
+      await expectLater(
+        repository.send(
+          _account,
+          const NoticeTarget(
+            kind: NoticeTargetKind.conversation,
+            id: '999',
+            tag: 'chat:999_76543',
+          ),
+          '你好',
+        ),
+        throwsA(isA<KugouOfficialException>()),
+      );
+      expect(requests.single.url.path, '/relationuser/v3/get_rel');
+    },
+  );
+
+  test(
+    'user search encrypts the query and keeps usable mixed search rows',
+    () async {
+      final requests = <http.Request>[];
+      final repository = KugouUserSearchRepository(
+        KugouSocialRepository(
+          _api((request) async {
+            requests.add(request);
+            return _ok({
+              'nextpage': 2,
+              'lists': [
+                {
+                  'userid': 920,
+                  'nickname': '听友',
+                  'display_userid': 'encoded',
+                  'relation': 1,
+                  'fans': 18,
+                },
+                {'userid': 0, 'nickname': '无效条目'},
+              ],
+            });
+          }),
+        ),
+      );
+      final result = await repository.search(_account, '测试昵称');
+      final request = requests.single;
+      expect(request.url.path, '/extsearchservice/v3/user_search');
+      expect(request.url.queryParameters['plat'], '1');
+      expect(request.url.queryParameters.containsKey('token'), isFalse);
+      final body = noticeMap(request.body);
+      expect(body['p'], isNotEmpty);
+      expect(body['params'], isNotEmpty);
+      expect(request.body, isNot(contains('测试昵称')));
+      expect(result.items.single.kugouUser?.relation, 1);
+      expect(result.items.single.subtitle, '酷狗 ID：920 · 粉丝 18');
+      expect(result.hasMore, isTrue);
+      expect(result.nextPage, 2);
+    },
+  );
+
+  test(
+    'empty friend lists accept total zero and reject a missing nonempty list',
+    () async {
+      var count = 0;
+      final repository = KugouSocialRepository(
+        _api((_) async {
+          return _ok({'total': count});
+        }),
+      );
+      final page = await repository.contacts(_account, KugouContacts.friends);
+      expect(page.contacts, isEmpty);
+      expect(page.total, 0);
+      count = 1;
+      await expectLater(
+        repository.contacts(_account, KugouContacts.friends),
+        throwsA(isA<KugouOfficialException>()),
+      );
+    },
+  );
+
+  test('follow succeeds only after explicit profile readback', () async {
+    final paths = <String>[];
+    var relation = 0;
+    final repository = KugouSocialRepository(
+      _api((request) async {
+        paths.add(request.url.path);
+        return request.url.path.endsWith('get_ta_info')
+            ? _ok({'relation': relation, 'userid': 54321, 'nickname': '听友'})
+            : _ok({});
+      }),
+    );
+    await expectLater(
+      repository.setFollowing(_account, '54321', true),
+      throwsA(isA<KugouOfficialException>()),
+    );
+    relation = 3;
+    expect(
+      (await repository.setFollowing(_account, '54321', true)).relation,
+      3,
+    );
+    expect(paths, [
+      '/relation.user/v2/follow',
+      '/v5/get_ta_info',
+      '/relation.user/v2/follow',
+      '/v5/get_ta_info',
+    ]);
+  });
+
+  test(
+    'visitors merge both official lists and follow the explicit next flag',
+    () async {
+      final repository = KugouSocialRepository(
+        _api(
+          (request) async => _ok({
+            'total': 2,
+            'next': 1,
+            'singer_list': [
+              {'userid': 54321, 'nickname': '艺人访客'},
+            ],
+            'list': [
+              {'userid': 54321, 'nickname': '艺人访客'},
+              {'userid': 67890, 'nickname': '普通访客'},
+            ],
+          }),
+        ),
+      );
+      final page = await repository.contacts(_account, KugouContacts.visitors);
+      expect(page.contacts.map((user) => user.id), ['54321', '67890']);
+      expect(page.hasMore, isTrue);
+    },
+  );
+
+  test('offline message fetch preserves typed private destinations', () async {
+    final repository = KugouSocialRepository(
+      _api((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.host, 'gateway.kugou.com');
+        expect(request.url.path, '/msg.mobile/v3/sync/fetch');
+        expect(request.url.queryParameters['machine'], 'Android');
+        expect(request.url.queryParameters['token'], 'fixture-main');
+        return http.Response(
+          jsonEncode({
+            'status': 1,
+            'list': [
+              {
+                'msgid': 771,
+                'uid': 54321,
+                'tag': 'chat:12345_54321',
+                'message': {'msgtype': 801, 'nickname': '听友', 'alert': '你好'},
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    final messages = await repository.messageHistory(_account);
+    expect(messages.single.target?.id, '54321');
+    expect(messages.single.target?.tag, 'chat:12345_54321');
+    expect(messages.single.body, '你好');
+  });
+
+  test(
+    'fan-chat alias normalizes the exact sender to a private conversation',
+    () {
+      final feed = parseKugouNoticeFetch({
+        'status': 1,
         'list': [
           {
-            'userid': 67890,
-            'nickname': '推荐听友',
-            'source_desc': '可能认识的人',
+            'msgid': 991,
+            'uid': 999,
+            'md': 'uikit',
+            'tag': '___CHAT:FANS___',
+            'message': {'msgtype': 801, 'alert': '你好'},
+          },
+        ],
+      }, _account.userId);
+      expect(feed.events.single.kind, MusicNoticeKind.privateMessage);
+      expect(feed.events.single.target?.tag, 'chat:999_12345');
+      expect(feed.events.single.target?.id, '999');
+    },
+  );
+
+  test(
+    'voice sends only after upload authorization and a valid receipt',
+    () async {
+      final requests = <http.Request>[];
+      final api = _api((request) async {
+        requests.add(request);
+        return switch (request.url.path) {
+          '/v1/upload/auth' => _ok({'authorization': 'upload-grant'}),
+          '/v3/upload' => _ok({
+            'x-bss-bucket': 'voicemsg',
+            'x-bss-filename': 'fixture.m4a',
+          }),
+          '/relationuser/v3/get_rel' => _ok({
+            'relation': 3,
+            'ta_info': {'userid': 54321, 'nickname': '听友'},
+          }),
+          _ => _ok({'msgid': 900}),
+        };
+      });
+      final bytes = Uint8List.fromList([0, 1, 2]);
+      final voice = await KugouVoiceRepository(
+        api,
+      ).upload(_account, bytes, seconds: 2);
+      expect(requests.first.url.queryParameters['token'], 'fixture-main');
+      final upload = requests.last;
+      expect(upload.url.queryParameters['authorization'], 'upload-grant');
+      final query = upload.url.queryParameters;
+      expect(query['token'], 'fixture-main');
+      expect(query['userid'], '12345');
+      expect(query['body_empty'], '1');
+      expect(query['signature'], kugouNoticeSignature(_account, query, ''));
+      expect(upload.bodyBytes, bytes);
+      final id = await KugouSocialRepository(api).sendVoice(
+        _account,
+        const NoticeTarget(
+          kind: NoticeTargetKind.conversation,
+          id: '54321',
+          tag: 'chat:12345_54321',
+        ),
+        voice,
+      );
+      expect(id, '900');
+      expect(
+        noticeMap(requests.last.body)['message'],
+        containsPair('msgtype', 203),
+      );
+      expect(
+        noticeMap(requests.last.body)['message'],
+        containsPair('timelen', 2),
+      );
+      expect(requests.last.url.path, '/msg.mobile/v1/chat/send');
+    },
+  );
+
+  test(
+    'chat history decodes approved voice CDN only and retains text emoji',
+    () {
+      final rows = parseKugouNoticeHistory({
+        'status': 1,
+        'list': [
+          {
+            'msgid': 1,
+            'uid': 12345,
+            'addtime': 10,
+            'message': jsonEncode({
+              'msgtype': 803,
+              'url': 'http://voicemsg.bssdlbig.kugou.com/a.m4a',
+              'duration': 2,
+            }),
+          },
+          {
+            'msgid': 2,
+            'uid': 12345,
+            'addtime': 11,
+            'message': {
+              'msgtype': 803,
+              'url': 'https://example.com/a.m4a',
+              'duration': 2,
+            },
+          },
+          {
+            'msgid': 3,
+            'uid': 12345,
+            'addtime': 12,
+            'message': {'msgtype': 801, 'alert': '你好 🎵'},
           },
         ],
       });
-    });
-    final page = await KugouSocialRepository(api).recommendations(_account);
-    expect(page.contacts.single.displayName, '推荐听友');
-    expect(requests.single.url.host, 'acsing.kugou.com');
-    expect(
-      requests.single.url.path,
-      '/sing7/relation/json/v2/friend_recommend_list',
-    );
-    expect(requests.single.url.queryParameters['sign'], isNotEmpty);
-  });
+      expect(
+        rows[0].voice?.uri.toString(),
+        'https://voicemsgbssdlbig.kugou.com/a.m4a',
+      );
+      expect(rows[0].voice?.seconds, 2);
+      expect(rows[1].voice, isNull);
+      expect(rows[2].text, '你好 🎵');
+    },
+  );
+
+  test(
+    'official room invitation round-trips through the typed notification',
+    () {
+      final destination = kugouNoticeTarget(
+        {'msgtype': 3011, 'tag': 'gentingsys'},
+        {
+          'live_mode': 1,
+          'roomid': 600,
+          'eid': 'room-600_a',
+          'invitor': 54321,
+          'invitor_name': '听友',
+        },
+        MusicNoticeKind.interaction,
+      );
+      final restored = NoticeTarget.fromJson(destination.toJson());
+      final invitation = KugouFriendInvitation.fromTarget(restored);
+      expect(invitation?.roomId, 600);
+      expect(invitation?.eventId, 'room-600_a');
+      expect(invitation?.inviter.id, '54321');
+    },
+  );
+
+  test(
+    'friend recommendations use the official legacy relation contract',
+    () async {
+      final requests = <http.Request>[];
+      final api = _api((request) async {
+        requests.add(request);
+        return _ok({
+          'list': [
+            {'userid': 67890, 'nickname': '推荐听友', 'source_desc': '可能认识的人'},
+          ],
+        });
+      });
+      final page = await KugouSocialRepository(api).recommendations(_account);
+      expect(page.contacts.single.displayName, '推荐听友');
+      expect(requests.single.url.host, 'acsing.kugou.com');
+      expect(
+        requests.single.url.path,
+        '/sing7/relation/json/v2/friend_recommend_list',
+      );
+      expect(requests.single.url.queryParameters['sign'], isNotEmpty);
+    },
+  );
 
   testWidgets(
     'playback intent drains after an invite and a playing background keeps polling',
@@ -190,8 +513,8 @@ void main() {
         if (request.url.path.endsWith('/musicroom/userlist')) {
           return _ok({
             'members': [
-              {'userid': 12345, 'nickname': '自己'},
-              {'userid': 54321, 'nickname': '听友'},
+              {'userid': 12345, 'nickname': '自己', 'status': 1},
+              {'userid': 54321, 'nickname': '听友', 'status': 1},
             ],
           });
         }
@@ -236,6 +559,7 @@ void main() {
         }
         expect(statusReads, 1);
         expect(controller.peer?.id, '54321');
+        expect(controller.latestArrival?.id, '54321');
       } finally {
         // A stand-alone controller has no widget owner. Dispose it before
         // Flutter checks that the fake-async zone has no active poll timer.
@@ -263,10 +587,11 @@ void main() {
         final requests = <String>[];
         final api = _api((request) async {
           requests.add(request.url.path);
-          if (request.url.path.endsWith('relationuser/v3/get_rel')) {
+          if (request.url.path.endsWith('/v5/get_ta_info')) {
             final body = noticeMap(request.body);
             expect(body['t_userid'], 54321);
-            expect(body['params'], isNotEmpty);
+            expect(body['p'], isNotEmpty);
+            expect(body.containsKey('params'), isFalse);
             return _ok({
               'relation': 3,
               'ta_info': {
@@ -275,9 +600,21 @@ void main() {
                 'descri': '音乐里的普通一天',
                 'follows': 4,
                 'fans': 6,
+                // These list-visibility flags must not hide profile counts.
+                'follow_visible': 0,
+                'fanslist_visible': 0,
+                'followlist_visible': 0,
                 'friends': 2,
+                'hvisitors': 616,
+                // Native optInt("dynamic_count", 0) also covers omission.
               },
             });
+          }
+          if (request.url.path.endsWith('/get_user_abstract')) {
+            final body = noticeMap(request.body);
+            expect(body['userid'], '12345');
+            expect(body['t_userid'], 54321);
+            return _ok({'userid': 54321});
           }
           if (request.url.path.endsWith('getOneListenReport')) {
             return _ok({
@@ -295,7 +632,12 @@ void main() {
           return _ok({
             'total': 1,
             'lists': [
-              {'userid': 54321, 'nickname': '测试听友', 'signature': '音乐里的普通一天'},
+              {
+                'userid': 54321,
+                'nickname': '测试听友',
+                'signature': '音乐里的普通一天',
+                'relation': 3,
+              },
             ],
           });
         });
@@ -336,10 +678,16 @@ void main() {
         expect(requests.length, readsBeforeFiltering);
         await tester.tap(find.text('测试听友'));
         await tester.pumpAndSettle();
-        expect(find.text('互相关注'), findsOneWidget);
+        expect(find.text('已关注'), findsOneWidget);
         expect(find.text('4 关注'), findsOneWidget);
         expect(find.text('6 粉丝'), findsOneWidget);
+        expect(find.text('616 访客'), findsOneWidget);
+        expect(find.text('暂无数据'), findsOneWidget);
+        expect(find.text('一起听'), findsNothing);
         await captureUiFix(tester, '130-profile-${dark ? 'dark' : 'light'}');
+        await tester.tap(find.text('动态'));
+        await tester.pumpAndSettle();
+        expect(find.text('暂无数据'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await mount(
@@ -380,7 +728,7 @@ void main() {
           expect(body['room_type'], 1);
           expect(body['progress_info'], containsPair('progress', 13));
           expect(body['progress_info'], containsPair('pause', 1));
-          expect(body['progress_info'], containsPair('album_audio_id', 73));
+          expect(body['progress_info'], containsPair('album_audio_id', '73'));
           return _ok({
             'roomid': 42,
             'eid': 'pair-event',
@@ -458,7 +806,7 @@ void main() {
         return _ok({
           'total': 1,
           'lists': [
-            {'userid': 54321, 'nickname': '互关好友'},
+            {'userid': 54321, 'nickname': '互关好友', 'relation': 3},
           ],
         });
       });
@@ -470,6 +818,80 @@ void main() {
       expect(friends.hasMore, isFalse);
     },
   );
+
+  testWidgets('four invitation actions stay in one row on a narrow phone', (
+    tester,
+  ) async {
+    KugouInviteShareTarget? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme152(true),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Center(
+            child: RepaintBoundary(
+              key: uiFixCaptureKey,
+              child: SizedBox(
+                width: 288,
+                child: ColoredBox(
+                  color: theme152(true).colorScheme.surface,
+                  child: KugouFriendInviteActions(
+                    active: null,
+                    onSelect: (target) => selected = target,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final apps = find.descendant(
+      of: find.byType(KugouFriendInviteActions),
+      matching: find.byType(Image),
+    );
+    expect(apps, findsNWidgets(3));
+    final top = tester.getTopLeft(apps.first).dy;
+    expect(tester.getTopLeft(apps.last).dy, top);
+    await captureUiFix(tester, '280-invite-actions');
+    await tester.tap(find.text('微信朋友圈'));
+    expect(selected, KugouInviteShareTarget.timeline);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('invitation recent-listening label follows the member flag', () async {
+    final api = _api((request) async {
+      expect(request.url.path, '/genting/v4/member/friends');
+      expect(request.method, 'POST');
+      return _ok({
+        'total': 3,
+        'members': [
+          {'userid': 54321, 'nickname': '一起听过', 'userType': 1},
+          {
+            'userid': 54322,
+            'nickname': '另一个好友',
+            'userType': 2,
+            'descri': '已有说明',
+          },
+          {'userid': 54323, 'nickname': '没有历史标记', 'relation': 3},
+        ],
+      });
+    });
+    final contacts = await KugouSocialRepository(
+      api,
+    ).contacts(_account, KugouContacts.invitations);
+    expect(contacts.total, 3);
+    expect(contacts.contacts.map((user) => user.id), [
+      '54321',
+      '54322',
+      '54323',
+    ]);
+    expect(contacts.contacts.map((user) => user.subtitle), [
+      '最近一起听过',
+      '已有说明',
+      '',
+    ]);
+  });
 
   test('retired accounts cannot publish late relationship results', () async {
     PlatformSession? owner = _account;
@@ -526,4 +948,25 @@ void main() {
       expect(report.queryParameters.keys, isNot(contains('token')));
     },
   );
+
+  test('history uses the server end marker for a short or full page', () async {
+    final api = _api((request) async {
+      final page = request.url.queryParameters['page'];
+      final isLast = page == '3';
+      return _ok({
+        'isEnd': isLast,
+        'list': [
+          for (var i = 0; i < (isLast ? 20 : 1); i++)
+            {'toUserId': 54321, 'roomId': 100 + i},
+        ],
+      });
+    });
+    final repository = KugouFriendListenRepository(api, _account);
+    final short = await repository.history(2);
+    expect(short.recent, hasLength(1));
+    expect(short.nextPage, isTrue);
+    final full = await repository.history(3);
+    expect(full.recent, hasLength(20));
+    expect(full.nextPage, isFalse);
+  });
 }

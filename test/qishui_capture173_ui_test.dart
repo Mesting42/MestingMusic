@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/testing.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -192,12 +193,15 @@ void main() {
           location: '/search',
           openMusicSearch: () {},
         );
+        // The production shell resolves back history through GoRouter.
+        late final GoRouter router;
         await c.read(platformAccountProvider.future);
         if (surface == 'lyrics') {
           c.read(qishuiMusicLyricsProvider.notifier).showLyrics();
         }
         addTearDown(() async {
           await tester.pumpWidget(const SizedBox());
+          router.dispose();
           host.dispose();
           c.dispose();
           api.dispose();
@@ -215,6 +219,16 @@ void main() {
           ),
           _ => const QishuiSearchPage(),
         };
+        router = GoRouter(
+          initialLocation: '/music',
+          routes: [
+            GoRoute(
+              path: '/music',
+              builder: (_, _) =>
+                  RepaintBoundary(key: const ValueKey('qa173'), child: page),
+            ),
+          ],
+        );
         var theme = theme152(dark);
         if (capture173) {
           theme = theme.copyWith(
@@ -236,17 +250,16 @@ void main() {
             container: c,
             child: LiquidGlassWidgets.wrap(
               adaptiveQuality: false,
-              child: MaterialApp(
+              child: MaterialApp.router(
                 theme: theme,
+                routerConfig: router,
                 builder: (context, child) => MediaQuery(
                   data: MediaQuery.of(
                     context,
                   ).copyWith(textScaler: const TextScaler.linear(1.4)),
-                  child: BetaBottomSearchScope(host: host, child: child!),
-                ),
-                home: RepaintBoundary(
-                  key: const ValueKey('qa173'),
-                  child: page,
+                  child: surface == 'songs' || surface == 'singers'
+                      ? child!
+                      : BetaBottomSearchScope(host: host, child: child!),
                 ),
               ),
             ),
@@ -270,14 +283,13 @@ void main() {
         });
         await settle();
         if (surface == 'songs' || surface == 'singers') {
-          await tester.enterText(
-            find.byKey(const ValueKey('qishui-catalog-search-field')),
-            '夜晚',
-          );
+          await tester.enterText(find.byType(EditableText).hitTestable(), '夜晚');
           await tester.testTextInput.receiveAction(TextInputAction.search);
           await settle();
           if (surface == 'singers') {
-            await tester.tap(find.text('歌手').last);
+            await tester.tap(
+              find.byKey(const ValueKey('qishui-search-kind-artists')),
+            );
             await settle();
           }
           tester.testTextInput.hide();

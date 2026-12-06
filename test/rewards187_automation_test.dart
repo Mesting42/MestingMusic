@@ -122,7 +122,10 @@ void main() {
         MusicPlatform.netease,
       );
       expect(PlatformAdProgress.read(prefs, 'kg', '2026-11-10').count, 8);
-      expect((await controller.ads()).quotaDone, isTrue);
+      expect(container.read(platformRewardsProvider).adDone, isTrue);
+      final completed = await controller.ads();
+      expect(completed.quotaDone, isTrue);
+      expect(completed.message, platformAdAllClaimedMessage);
       expect(service.ads, 8);
     },
   );

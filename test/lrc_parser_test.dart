@@ -35,6 +35,18 @@ void main() {
       expect(document.lines.single.time, Duration.zero);
     });
 
+    test('重复歌词采用时间最近的一组逐字时间戳', () {
+      final document = parser.parse('''
+[00:01.02]还是你
+[00:01.37]还是你
+[1000,170](1000,75,0)还是(1075,95,0)你
+[1400,200](1400,90,0)还是(1490,110,0)你
+''');
+
+      expect(document.lines.first.words.last.at.inMilliseconds, 1075);
+      expect(document.lines.last.words.last.at.inMilliseconds, 1490);
+    });
+
     test('同一物理行连续存放多句歌词时逐句拆分', () {
       final document = parser.parse(
         '[00:01.00]第一句[00:03.50]第二句[00:05.00][00:07.00]副歌',

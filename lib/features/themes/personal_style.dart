@@ -20,6 +20,23 @@ enum ListeningAtmosphere { off, glow, stars, record }
 /// preference documents keep their current player until explicitly changed.
 enum LyricPresentation { current, focus, clear }
 
+enum DesktopLyricTarget { both, sidebar, player }
+
+const _lyricKeys = {
+  'lyricPresentation',
+  'lyricSize',
+  'lineHeight',
+  'lyricWeight',
+  'lyricColor',
+  'serif',
+};
+
+Map<String, Object?> _readLyricOverrides(Object? value) => Map.unmodifiable({
+  if (value is Map)
+    for (final key in _lyricKeys)
+      if (value.containsKey(key)) key: value[key],
+});
+
 const personalPalettes = <String, Color>{
   '默认': Color(0xFF0A84FF),
   '樱花汽水': Color(0xFFC3507B),
@@ -77,6 +94,8 @@ class PersonalStyle {
     this.lyricWeight = 0,
     this.lyricPresentation = LyricPresentation.current,
     this.discoveryNotes = true,
+    this.sidebarLyrics = const {},
+    this.playerLyrics = const {},
   });
   final String palette;
   final CoverFrame frame;
@@ -90,6 +109,21 @@ class PersonalStyle {
   final bool serif, discoveryNotes;
   final int lyricWeight;
   final LyricPresentation lyricPresentation;
+  final Map<String, Object?> sidebarLyrics, playerLyrics;
+
+  /// Older preferences are the shared profile. An individual edit overrides
+  /// just that field and leaves every other shared setting in effect.
+  PersonalStyle forDesktopLyrics(DesktopLyricTarget target) {
+    final overrides = switch (target) {
+      DesktopLyricTarget.both => const <String, Object?>{},
+      DesktopLyricTarget.sidebar => sidebarLyrics,
+      DesktopLyricTarget.player => playerLyrics,
+    };
+    return overrides.isEmpty
+        ? this
+        : PersonalStyle.fromJson({...toJson(), ...overrides});
+  }
+
   Color get accent => personalPalettes[palette] ?? personalPalettes['默认']!;
   Map<String, Object?> toJson() => {
     'palette': palette,
@@ -107,6 +141,8 @@ class PersonalStyle {
     'lyricWeight': lyricWeight,
     'lyricPresentation': lyricPresentation.name,
     'discoveryNotes': discoveryNotes,
+    'sidebarLyrics': sidebarLyrics,
+    'playerLyrics': playerLyrics,
   };
   factory PersonalStyle.fromJson(Map<String, dynamic> j) {
     T choice<T extends Enum>(List<T> values, String key) =>
@@ -150,6 +186,8 @@ class PersonalStyle {
           ? 2
           : 0,
       discoveryNotes: j['discoveryNotes'] != false,
+      sidebarLyrics: _readLyricOverrides(j['sidebarLyrics']),
+      playerLyrics: _readLyricOverrides(j['playerLyrics']),
     );
   }
 }
@@ -184,6 +222,31 @@ class PersonalStyleController extends Notifier<PersonalStyle> {
   }
 
   Future<void> reset() => change(const PersonalStyle().toJson());
+
+  Future<void> changeDesktopLyrics(
+    DesktopLyricTarget target,
+    Map<String, Object?> values,
+  ) {
+    final patch = _readLyricOverrides(values);
+    Map<String, Object?> withoutChangedFields(Map<String, Object?> overrides) =>
+        {
+          for (final entry in overrides.entries)
+            if (!patch.containsKey(entry.key)) entry.key: entry.value,
+        };
+    return change(switch (target) {
+      DesktopLyricTarget.both => {
+        ...patch,
+        'sidebarLyrics': withoutChangedFields(state.sidebarLyrics),
+        'playerLyrics': withoutChangedFields(state.playerLyrics),
+      },
+      DesktopLyricTarget.sidebar => {
+        'sidebarLyrics': {...state.sidebarLyrics, ...patch},
+      },
+      DesktopLyricTarget.player => {
+        'playerLyrics': {...state.playerLyrics, ...patch},
+      },
+    });
+  }
 }
 
 final personalStyleProvider =

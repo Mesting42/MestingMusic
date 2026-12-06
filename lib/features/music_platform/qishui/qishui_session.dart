@@ -9,6 +9,19 @@ import '../domain/platform_session.dart';
 /// distinction across encrypted restore; never rewrite a Cookie's domain.
 enum QishuiSessionProtocol { mobile, web }
 
+/// Preserve the browser's actual cookie scope. A Qishui parent-domain session
+/// is valid for its Passport host only if the browser issued it as a domain cookie.
+bool qishuiWebSessionCookie(Map<String, String> cookie) {
+  final domain = cookie['domain'];
+  final expiry = DateTime.tryParse(cookie['expires'] ?? '');
+  return {'sessionid', 'sessionid_ss'}.contains(cookie['name']) &&
+      (cookie['value'] ?? '').isNotEmpty &&
+      (cookie['path'] ?? '/') == '/' &&
+      (expiry == null || expiry.isAfter(DateTime.now())) &&
+      (domain == 'api.qishui.com' ||
+          (domain == 'qishui.com' && cookie['hostOnly'] == 'false'));
+}
+
 /// Private Passport state. Only [identity], a non-secret projection, leaves the
 /// Soda adapter. In particular no cookie/token may enter Track or MediaItem.
 class QishuiSession {
@@ -42,11 +55,10 @@ class QishuiSession {
   bool get complete =>
       userId.isNotEmpty &&
       cookies.any(
-        (c) =>
-            {'sessionid', 'sessionid_ss'}.contains(c['name']) &&
-            (c['value'] ?? '').isNotEmpty &&
-            (protocol != QishuiSessionProtocol.web ||
-                c['domain'] == 'api.qishui.com'),
+        (c) => protocol == QishuiSessionProtocol.web
+            ? qishuiWebSessionCookie(c)
+            : {'sessionid', 'sessionid_ss'}.contains(c['name']) &&
+                  (c['value'] ?? '').isNotEmpty,
       );
   String get credentialId =>
       _loginId ??
