@@ -7,13 +7,13 @@
 <p><strong>A music player for Android and Windows, built with Flutter.</strong><br />
 在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验大字歌词、液态玻璃和个性化播放器。</p>
 
-[![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#-正式版本) [![Android 1.2.5](https://img.shields.io/badge/Android-1.2.5-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) [![Windows 1.0.34](https://img.shields.io/badge/Windows-1.0.34-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258)
+[![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#正式版本) [![Android 1.2.5](https://img.shields.io/badge/Android-1.2.5-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) [![Windows 1.0.34](https://img.shields.io/badge/Windows-1.0.34-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258)
 
 <p>
   <a href="docs/SOURCE.md">项目说明</a> ·
-  <a href="#-正式版本">下载最新版</a> ·
-  <a href="#-功能特性">功能特性</a> ·
-  <a href="#-快速开始">构建指南</a> ·
+  <a href="#正式版本">下载最新版</a> ·
+  <a href="#功能特性">功能特性</a> ·
+  <a href="#快速开始">构建指南</a> ·
   <a href="CHANGELOG.md">版本历史</a> ·
   <a href="CONTRIBUTING.md">贡献指南</a>
 </p>
@@ -36,7 +36,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 ---
 
-## 📦 正式版本
+## <img src="docs/readme-icons/releases.png" width="23" height="20" alt="" />正式版本
 
 | 系统 | 当前正式版 | Release 附件 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 安装、覆盖升级、便携包解压及校验方法见[下载与安装](docs/DOWNLOAD.md)。
 
-## 📝 版本历史
+## <img src="docs/readme-icons/history.png" width="23" height="20" alt="" />版本历史
 
 - **Android 1.2.5**支持按歌名、歌手或专辑在网易云和酷狗音乐库中筛选歌曲，修复标签栏玻璃胶囊裁切，改善网易云遇到不可用音源时的自动续播。
 - **Windows 1.0.34**更新蓝白粒子鲸与五彩琉璃神凤歌词特效，调整音源和下载音质弹窗，修正网易云一起听累计时长的读取与刷新。
@@ -54,7 +54,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 ---
 
-## ✨ 功能特性
+## <img src="docs/readme-icons/features.png" width="23" height="20" alt="" />功能特性
 
 - **在线音乐**　访问三平台的发现、推荐、榜单和搜索。歌曲、专辑、歌手、歌单、MV 和评论入口随平台而异。
 - **本地音乐与下载**　导入本地文件，查看已下载歌曲和下载任务。网易云会员下载按曲目核验各档官方资格，下载来源独立于当前播放来源。
@@ -66,7 +66,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 ---
 
-## 🏗️ 架构说明
+## <img src="docs/readme-icons/architecture.png" width="23" height="20" alt="" />架构说明
 
 ### 客户端架构
 
@@ -90,7 +90,7 @@ flowchart TD
 
 ---
 
-## 🔄 构建与发布流程
+## <img src="docs/readme-icons/build-release.png" width="23" height="20" alt="" />构建与发布流程
 
 | 平台 | 源码分支 | 当前发布标签 | 构建产物 |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ flowchart TD
 
 ---
 
-## 📷 更多界面预览
+## <img src="docs/readme-icons/previews.png" width="23" height="20" alt="" />更多界面预览
 
 下列图片均来自 Android。点击图片可查看原图。
 
@@ -143,7 +143,7 @@ flowchart TD
 
 ---
 
-## 🚀 快速开始
+## <img src="docs/readme-icons/quickstart.png" width="23" height="20" alt="" />快速开始
 
 ### 前置要求
 
@@ -175,7 +175,7 @@ powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1
 
 构建工具、输出目录、自行签名与测试命令见[构建指南](docs/BUILD.md)。
 
-## 📁 项目结构
+## <img src="docs/readme-icons/project-tree.png" width="23" height="20" alt="" />项目结构
 
 ```text
 lib/app/       应用启动、导航和桌面界面（Windows 分支）
@@ -190,7 +190,7 @@ tool/          构建与验证脚本
 docs/          下载、构建、源码说明和界面预览
 ```
 
-## 🛠️ 技术栈
+## <img src="docs/readme-icons/tech-stack.png" width="23" height="20" alt="" />技术栈
 
 | 部分 | 技术 |
 | --- | --- |
@@ -202,19 +202,19 @@ docs/          下载、构建、源码说明和界面预览
 
 [固定依赖与来源索引](docs/DEPENDENCIES.md)
 
-## ⚙️ 配置说明
+## <img src="docs/readme-icons/settings.png" width="23" height="20" alt="" />配置说明
 
 - **音乐平台**　从欢迎页选择平台并按页面指引授权。Android 1.2.5 在汽水签名服务首次配置前保留空地址；已有配置会继续使用。
 - **播放与外观**　可按资源和设备选择音质、输出设备、主题及歌词样式。Android 可在性能版、完整玻璃效果版和动态性能模式间切换。
 - **本机开发**　Android 使用自己的 `android/local.properties`。Windows 打包可指定 MSVC 运行库目录及可选空间音频工具链，参数见[构建指南](docs/BUILD.md)。
 
-## 🛠️ 开发说明
+## <img src="docs/readme-icons/development.png" width="23" height="20" alt="" />开发说明
 
 - **业务改动**　从 `lib/features/` 找对应功能。播放队列、音源准备和音频输出主要在 `lib/core/audio/`。
 - **平台改动**　按目标端选择 `main` 或 `windows`。共享改动在两端各自验证，涉及账号、原生音频或界面交互的部分记录实际测试环境。
 - **提交前检查**　在对应分支执行 `flutter analyze` 和相关测试，具体命令与 PR 流程见[贡献指南](CONTRIBUTING.md)。
 
-## 🔧 常见问题
+## <img src="docs/readme-icons/faq.png" width="23" height="20" alt="" />常见问题
 
 - **在哪里下载？** 使用有访问权限的 GitHub 账号打开对应发布页，在 **Assets** 下载目标安装包。
 - **Android 为什么无法覆盖安装？** 检查 ARM64、包名、签名与版本号是否兼容，卸载前先备份本机数据。
@@ -225,14 +225,24 @@ docs/          下载、构建、源码说明和界面预览
 
 ---
 
-## 🤝 致谢
+## <img src="docs/readme-icons/credits.png" width="23" height="20" alt="" />致谢
 
-感谢 md3Music、KuGouMusicApi、液态玻璃组件、Flutter 生态及其他依赖的作者和贡献者。实现来源、固定版本、许可和原作者声明见[致谢与来源清单](docs/ACKNOWLEDGEMENTS.md)。
+感谢以下项目的作者和贡献者。
 
-## 👥 反馈与贡献
+- [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) 提供酷狗听歌时长、最近播放、评论与 MV 的接口参考。
+- [liquid_glass_easy](https://github.com/AhmeedGamil/liquid_glass_easy) 提供玻璃折射、模糊和形变渲染。
+- [liquid_glass_widgets](https://github.com/sdegenaar/liquid_glass_widgets) 提供液态玻璃控件与交互示例。
+- [Flutter](https://flutter.dev/) 支撑 Android 与 Windows 客户端的界面开发。
+- [Riverpod](https://pub.dev/packages/flutter_riverpod) 用于应用状态管理。
+- [just_audio](https://github.com/ryanheise/just_audio) 提供音频播放基础。
+- [audio_service](https://pub.dev/packages/audio_service) 用于后台播放与系统媒体控制。
+
+完整的实现来源、固定版本、许可及原作者声明见[致谢与来源清单](docs/ACKNOWLEDGEMENTS.md)。
+
+## <img src="docs/readme-icons/contribute.png" width="23" height="20" alt="" />反馈与贡献
 
 欢迎提交问题、功能建议、文档修订与代码改动。反馈时附应用版本、系统、设备、音乐平台及复现步骤，截图或日志请先脱敏。 [新建 Issue](https://github.com/Mesting42/MestingMusic/issues/new/choose) · [贡献指南](CONTRIBUTING.md)
 
-## 📄 第三方许可
+## <img src="docs/readme-icons/licenses.png" width="23" height="20" alt="" />第三方许可
 
 Mesting Music 是独立应用，界面灵感来自 Apple Music。音乐、歌词、封面、商标、角色及第三方组件适用各自的权利和许可声明。 [第三方声明](NOTICE.md)
