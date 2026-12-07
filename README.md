@@ -29,6 +29,12 @@
   <sub>默认主题发现页 · 比奇堡主题发现页 · 全屏封面播放器 · 竖屏大字歌词</sub>
 </p>
 
+<p align="center">
+  <a href="docs/screenshots/windows/discover-lyrics-sidebar.png"><img src="docs/screenshots/windows/discover-lyrics-sidebar.png" width="740" alt="Windows · 桌面发现与右侧歌词" /></a>
+  <br />
+  <sub>Windows · 桌面发现与右侧歌词</sub>
+</p>
+
 Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它在统一界面中接入网易云音乐、酷狗音乐和汽水音乐，按平台与账号保留各自的音乐库和播放状态，也支持导入本地音乐。两端提供各自的触屏或桌面布局。
 
 > **版本说明**　Android 与 Windows 独立发布，版本号分别维护。Android 源码在 `main`，Windows 源码在 `windows`。访问源码及安装包需要仓库授权。
@@ -147,7 +153,7 @@ flowchart TD
 
 ## <img src="docs/readme-icons/previews.png" width="23" height="20" alt="" />更多界面预览
 
-下列图片均来自 Android。点击图片可查看原图。
+以下按 Android 和 Windows 分开展示。点击图片可查看原图。
 
 ### Android · 横屏歌词与粒子特效
 
@@ -199,6 +205,45 @@ flowchart TD
 </p>
 
 [查看全部 27 张 Android 界面预览](docs/SCREENSHOTS.md)
+
+### Windows 界面预览
+
+#### 桌面发现与右侧歌词
+
+<p align="center">
+  <a href="docs/screenshots/windows/discover-lyrics-sidebar.png"><img src="docs/screenshots/windows/discover-lyrics-sidebar.png" width="740" alt="Windows · 桌面发现与右侧歌词" /></a>
+  <br />
+  <sub>桌面发现与右侧歌词</sub>
+</p>
+
+#### 一起听小窗与全屏播放器
+
+<p align="center">
+  <a href="docs/screenshots/windows/together-popup.png"><img src="docs/screenshots/windows/together-popup.png" width="365" alt="Windows · 一起听小窗" /></a>
+  <a href="docs/screenshots/windows/together-fullscreen.png"><img src="docs/screenshots/windows/together-fullscreen.png" width="365" alt="Windows · 一起听全屏播放器" /></a>
+  <br />
+  <sub>一起听小窗 · 一起听全屏播放器</sub>
+</p>
+
+#### 全屏歌词特效与场景选择
+
+<p align="center">
+  <a href="docs/screenshots/windows/immersive-lyrics.png"><img src="docs/screenshots/windows/immersive-lyrics.png" width="365" alt="Windows · 全屏歌词特效" /></a>
+  <a href="docs/screenshots/windows/lyric-effects-picker.png"><img src="docs/screenshots/windows/lyric-effects-picker.png" width="365" alt="Windows · 歌词特效选择" /></a>
+  <br />
+  <sub>全屏歌词特效 · 歌词特效选择</sub>
+</p>
+
+#### 欢迎页与个人主页
+
+<p align="center">
+  <a href="docs/screenshots/windows/welcome-sign-in.png"><img src="docs/screenshots/windows/welcome-sign-in.png" width="365" alt="Windows · 欢迎页与平台登录" /></a>
+  <a href="docs/screenshots/windows/profile-library.png"><img src="docs/screenshots/windows/profile-library.png" width="365" alt="Windows · 个人主页与音乐库" /></a>
+  <br />
+  <sub>欢迎页与平台登录 · 个人主页与音乐库</sub>
+</p>
+
+[查看完整 Windows 图集](docs/SCREENSHOTS.md#windows-界面预览)
 
 ---
 
