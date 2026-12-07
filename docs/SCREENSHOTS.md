@@ -1,6 +1,6 @@
 # Android 界面预览
 
-以下 23 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
+以下 24 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
 
 ## 发现与播放器
 
@@ -50,7 +50,14 @@
   <sub>灵动岛歌词 · 状态栏歌词设置</sub>
 </p>
 
+<p align="center">
+  <a href="screenshots/android/status-bar-lyrics-preview.png"><img src="screenshots/android/status-bar-lyrics-preview.png" width="360" alt="Android · 状态栏歌词显示效果" /></a>
+  <br />
+  <sub>状态栏歌词</sub>
+</p>
+
 - **灵动岛歌词**　兼容设备可在系统胶囊上显示当前歌词，并尝试显示歌曲封面。
+- **状态栏歌词**　播放时可在系统状态栏显示当前歌词。
 - **状态栏歌词设置**　在播放设置中选择状态栏歌词，调节左右、上下位置、显示宽度和颜色。
 
 ## 欢迎页与平台切换

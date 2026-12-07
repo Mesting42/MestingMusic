@@ -4,8 +4,8 @@
 
 <p><img src="assets/branding/mesting-app-icon.png" width="128" alt="Mesting Music 应用图标" /></p>
 
-<p><strong>A music player for Android and Windows, built with Flutter.</strong><br />
-在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验大字歌词、液态玻璃和个性化播放器。</p>
+<p><strong>An Apple Music–inspired player for Android and Windows, built with Flutter.</strong><br />
+在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验 Apple Music 风格的播放器、大字歌词与液态玻璃界面。</p>
 
 [![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#正式版本) [![Android 1.2.5](https://img.shields.io/badge/Android-1.2.5-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) [![Windows 1.0.34](https://img.shields.io/badge/Windows-1.0.34-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258)
 
@@ -151,6 +151,12 @@ flowchart TD
   <sub>灵动岛歌词</sub>
 </p>
 
+<p align="center">
+  <a href="docs/screenshots/android/status-bar-lyrics-preview.png"><img src="docs/screenshots/android/status-bar-lyrics-preview.png" width="360" alt="Android · 状态栏歌词显示效果" /></a>
+  <br />
+  <sub>状态栏歌词</sub>
+</p>
+
 灵动岛歌词适用于兼容设备。[查看状态栏歌词的布局与颜色设置](docs/SCREENSHOTS.md#灵动岛与状态栏歌词)。
 
 ### Android · 平台切换、听歌统计与一起听
@@ -163,7 +169,7 @@ flowchart TD
   <sub>切换音乐平台 · 网易云云村听歌足迹 · 酷狗一起听房间氛围</sub>
 </p>
 
-[查看全部 23 张 Android 界面预览](docs/SCREENSHOTS.md)
+[查看全部 24 张 Android 界面预览](docs/SCREENSHOTS.md)
 
 ---
 
