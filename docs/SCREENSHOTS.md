@@ -1,6 +1,6 @@
-# Android 界面预览
+# 界面预览
 
-以下 27 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
+图集收录 Mesting Music 的 27 张 Android 截图和 7 张 Windows 截图。前面是 Android 界面，Windows 预览在[页面下方](#windows-界面预览)。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
 
 ## 发现与播放器
 
@@ -157,5 +157,53 @@
 </p>
 
 - **酷狗一起听房间氛围**　可在房间中开启聊天、查看累计时长，并选择听友空间、夏日沙滩、快乐露营或表白时刻。
+
+## Windows 界面预览
+
+### 桌面发现与右侧歌词
+
+<p align="center">
+  <a href="screenshots/windows/discover-lyrics-sidebar.png"><img src="screenshots/windows/discover-lyrics-sidebar.png" width="740" alt="Windows · 桌面发现与右侧歌词" /></a>
+  <br />
+  <sub>桌面发现与右侧歌词</sub>
+</p>
+
+- **桌面发现与右侧歌词**　左侧导航、中间推荐、右侧歌词和底部播放栏同时显示。
+
+### 一起听小窗与全屏播放器
+
+<p align="center">
+  <a href="screenshots/windows/together-popup.png"><img src="screenshots/windows/together-popup.png" width="365" alt="Windows · 一起听小窗" /></a>
+  <a href="screenshots/windows/together-fullscreen.png"><img src="screenshots/windows/together-fullscreen.png" width="365" alt="Windows · 一起听全屏播放器" /></a>
+  <br />
+  <sub>一起听小窗 · 一起听全屏播放器</sub>
+</p>
+
+- **一起听小窗**　在发现页打开房间小窗查看曲目、歌词和播放进度。
+- **一起听全屏播放器**　封面、一起听累计时长、播放控件与大字歌词同屏。
+
+### 全屏歌词特效与场景选择
+
+<p align="center">
+  <a href="screenshots/windows/immersive-lyrics.png"><img src="screenshots/windows/immersive-lyrics.png" width="365" alt="Windows · 全屏歌词特效" /></a>
+  <a href="screenshots/windows/lyric-effects-picker.png"><img src="screenshots/windows/lyric-effects-picker.png" width="365" alt="Windows · 歌词特效选择" /></a>
+  <br />
+  <sub>全屏歌词特效 · 歌词特效选择</sub>
+</p>
+
+- **全屏歌词特效**　全屏展示粒子场景与当前高亮歌词。
+- **歌词特效选择**　按场景、字体和参数配置歌词特效。
+
+### 欢迎页与个人主页
+
+<p align="center">
+  <a href="screenshots/windows/welcome-sign-in.png"><img src="screenshots/windows/welcome-sign-in.png" width="365" alt="Windows · 欢迎页与平台登录" /></a>
+  <a href="screenshots/windows/profile-library.png"><img src="screenshots/windows/profile-library.png" width="365" alt="Windows · 个人主页与音乐库" /></a>
+  <br />
+  <sub>欢迎页与平台登录 · 个人主页与音乐库</sub>
+</p>
+
+- **欢迎页与平台登录**　展示最近登录账号、三平台登录和游客入口。
+- **个人主页与音乐库**　可查看个人资料、收藏歌单、最近播放和账号服务入口。
 
 [返回项目首页](../README.md)
