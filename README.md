@@ -21,11 +21,12 @@
 </div>
 
 <p align="center">
-  <a href="docs/screenshots/android/discover-recommendations.jpg"><img src="docs/screenshots/android/discover-recommendations.jpg" width="220" alt="Android · 发现与液态玻璃导航" /></a>
-  <a href="docs/screenshots/android/now-playing-cover.jpg"><img src="docs/screenshots/android/now-playing-cover.jpg" width="220" alt="Android · 全屏封面播放器" /></a>
-  <a href="docs/screenshots/android/portrait-lyrics.jpg"><img src="docs/screenshots/android/portrait-lyrics.jpg" width="220" alt="Android · 竖屏大字歌词" /></a>
+  <a href="docs/screenshots/android/discover-recommendations.jpg"><img src="docs/screenshots/android/discover-recommendations.jpg" width="185" alt="Android · 默认主题发现页" /></a>
+  <a href="docs/screenshots/android/bikini-bottom-discover.jpg"><img src="docs/screenshots/android/bikini-bottom-discover.jpg" width="185" alt="Android · 比奇堡主题发现页" /></a>
+  <a href="docs/screenshots/android/now-playing-cover.jpg"><img src="docs/screenshots/android/now-playing-cover.jpg" width="185" alt="Android · 全屏封面播放器" /></a>
+  <a href="docs/screenshots/android/portrait-lyrics.jpg"><img src="docs/screenshots/android/portrait-lyrics.jpg" width="185" alt="Android · 竖屏大字歌词" /></a>
   <br />
-  <sub>发现与液态玻璃导航 · 全屏封面播放器 · 竖屏大字歌词</sub>
+  <sub>默认主题发现页 · 比奇堡主题发现页 · 全屏封面播放器 · 竖屏大字歌词</sub>
 </p>
 
 Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它在统一界面中接入网易云音乐、酷狗音乐和汽水音乐，按平台与账号保留各自的音乐库和播放状态，也支持导入本地音乐。两端提供各自的触屏或桌面布局。
@@ -81,6 +82,25 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 - **播放、歌词与音效**　提供汽水歌曲播放、歌词及汽水音效入口。曲目是否可播、可用音质、试听与已下载内容的可用性取决于平台返回与账号资格。
 - **听歌时长**　统计页分别显示平台返回的「官方累计」和「Mesting 本机记录」。提交状态可能显示「尚未确认」，新增时长及最近播放是否记入官方账号，以平台回读为准。
 - **当前未提供**　两个正式版本的汽水入口均未提供一起听、听歌识曲、有声书或签到奖励。播放兼容性和统计同步的限制见[汽水音乐使用说明](docs/QISHUI.md)。
+
+### 一起听与官版同步
+
+- **各自账号一起听**　两个人都使用 Mesting Music，可以分别用自己的网易云账号加入同一个网易云房间，或分别用自己的酷狗账号加入同一个酷狗房间。房间同步曲目与播放进度。
+- **网易云房间音源**　双方可完整播放官方音源时优先使用官方音源。任一方缺少会员权限或官方音源不可完整播放时，客户端按双方可用性尝试同曲备用音源。可在房间手动选源，队列中不同曲目可以使用官方或第三方音源。已登录且可用的酷狗概念版账号也可作为网易云同曲补源。
+- **酷狗房间音源**　按双方各自的概念版账号权益和曲目可用性选择播放资格。双方均可完整播放时可一起听完整版，试听曲目按对应权限播放。
+- **听歌数据上报**　网易云向当前官版账号上报符合条件的官方音源收听。**使用第三方在线音源播放时，只保留本机记录，不向网易云官版上报**。已下载文件按单独的录音匹配与官方权限规则核验。酷狗开启播放同步后可向当前账号提交符合条件的播放记录和实际收听时长；官版入账以平台回读为准。
+
+### 酷狗概念版会员与消息提醒
+
+- **自动签到与广告奖励**　可分别开启自动签到与自动广告领取。已保存有效的酷狗登录后，即使当前切换到网易云或汽水，应用启动后也可按设置为酷狗账号执行领取。奖励、每日次数和最终到账以平台回执为准。
+- **Android 后台消息提醒**　支持网易云和酷狗的消息通知，包括支持的好友邀请及消息类别。送达取决于账号状态、类别设置、系统通知权限和后台运行限制。
+
+### 音效、装扮与本地音乐
+
+- **九种音效**　网易云与酷狗播放可使用 3D 丽音、超重低音、空间音效、演唱会、声乐古风、纯净人声、5.1 全景、3D 旋转和黑胶唱片。空间音效是界面中的预设名称。实际处理链、输出与可用性取决于客户端、设备及音效适用条件。
+- **社区与明星音效**　网易云音效页可浏览社区、耳机与明星分类，应用支持的条目时会启用本地均衡器并保存对应预设。
+- **个性装扮**　提供播放器样式、启动页、分享卡片、听歌纪念卡、胶囊播放器外观、配色套装、歌词样式、头像挂件、个人主页特效、进度条角色与轨道，以及深浅色模式。Android 首屏截图展示「比奇堡奇遇」应用主题。
+- **下载与文件管理**　按曲目和账号权益核验可下载的来源及音质。可选择系统授权的下载目录、管理任务、导出已下载的音乐文件，或从文件及目录导入本地音乐。
 
 ### 两端共用与设备特色
 
@@ -169,7 +189,16 @@ flowchart TD
   <sub>切换音乐平台 · 网易云云村听歌足迹 · 酷狗一起听房间氛围</sub>
 </p>
 
-[查看全部 24 张 Android 界面预览](docs/SCREENSHOTS.md)
+### Android · 音效预设与社区音效
+
+<p align="center">
+  <a href="docs/screenshots/android/netease-sound-effects-presets.jpg"><img src="docs/screenshots/android/netease-sound-effects-presets.jpg" width="220" alt="Android · 网易云音效预设" /></a>
+  <a href="docs/screenshots/android/netease-sound-effects-community.jpg"><img src="docs/screenshots/android/netease-sound-effects-community.jpg" width="220" alt="Android · 网易云社区与明星音效" /></a>
+  <br />
+  <sub>网易云音效预设 · 社区与明星音效</sub>
+</p>
+
+[查看全部 27 张 Android 界面预览](docs/SCREENSHOTS.md)
 
 ---
 

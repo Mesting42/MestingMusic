@@ -1,6 +1,6 @@
 # Android 界面预览
 
-以下 24 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
+以下 27 张图片均为 Mesting Music 的 Android 界面，涵盖日常播放、歌词、账号、统计、通知和一起听。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
 
 ## 发现与播放器
 
@@ -15,6 +15,24 @@
 - **发现与液态玻璃导航**　网易云发现页展示推荐、排行榜、精品分类，以及私人 FM 和新碟入口。底部是悬浮胶囊播放器与玻璃标签栏。
 - **全屏封面播放器**　展示专辑封面、收藏、进度、音质、音量，以及歌词、输出设备和待播队列入口。
 - **竖屏大字歌词**　突出当前歌词，弱化前后行，并保留播放、音质和进度控制。
+
+## 比奇堡主题与音效
+
+<p align="center">
+  <a href="screenshots/android/bikini-bottom-discover.jpg"><img src="screenshots/android/bikini-bottom-discover.jpg" width="220" alt="Android · 比奇堡主题发现页" /></a>
+  <br />
+  <sub>比奇堡主题发现页</sub>
+</p>
+
+<p align="center">
+  <a href="screenshots/android/netease-sound-effects-presets.jpg"><img src="screenshots/android/netease-sound-effects-presets.jpg" width="220" alt="Android · 网易云音效预设" /></a>
+  <a href="screenshots/android/netease-sound-effects-community.jpg"><img src="screenshots/android/netease-sound-effects-community.jpg" width="220" alt="Android · 网易云社区与明星音效" /></a>
+  <br />
+  <sub>网易云音效预设 · 社区与明星音效</sub>
+</p>
+
+- **比奇堡奇遇**　在发现页应用海底主题、角色场景与玻璃导航。
+- **音效预设与社区音效**　网易云音效页展示九种预设，并提供社区、耳机和明星分类。
 
 ## 横屏歌词与歌词特效
 
