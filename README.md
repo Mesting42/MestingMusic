@@ -7,7 +7,7 @@
 <p><strong>An Apple Music–inspired player for Android and Windows, built with Flutter.</strong><br />
 在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验 Apple Music 风格的播放器、大字歌词与液态玻璃界面。</p>
 
-[![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#正式版本) [![Android 1.2.8](https://img.shields.io/badge/Android-1.2.8-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) [![Windows 1.0.37](https://img.shields.io/badge/Windows-1.0.37-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268)
+[![Flutter 3.41.9](docs/readme-badges/flutter.svg)](docs/BUILD.md) [![Platform: Android and Windows](docs/readme-badges/platform.svg)](#正式版本) [![Android 1.2.8](docs/readme-badges/android.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) [![Windows 1.0.37](docs/readme-badges/windows.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268)
 
 <p>
   <a href="docs/SOURCE.md">项目说明</a> ·
