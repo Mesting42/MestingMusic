@@ -103,6 +103,7 @@ class BetaPopupMenuButton<T> extends StatelessWidget {
           label: tooltip,
           width: width,
           height: 48,
+          themeSurface: true,
           onPressed: openMenu,
           child: icon,
         );

@@ -24,7 +24,7 @@ body:
     id: app-version
     attributes:
       label: 应用版本与构建号
-      placeholder: 例如 Android 1.2.5（233）
+      placeholder: 例如 Android 1.2.8（245）
     validations:
       required: true
   - type: input

@@ -129,6 +129,7 @@ class SearchableTabIndicator extends StatefulWidget {
     required this.isSearchActive,
     required this.onDismissSearch,
     this.indicatorColor,
+    this.performanceSelectionColor,
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
     this.backgroundKey,
@@ -156,6 +157,7 @@ class SearchableTabIndicator extends StatefulWidget {
   final Widget childUnselected;
   final Widget Function(BuildContext, double, Alignment) selectedTabBuilder;
   final Color? indicatorColor;
+  final Color? performanceSelectionColor;
   final LiquidGlassSettings? indicatorSettings;
 
   /// Maximum concave lens pinch strength. Forwarded to [AnimatedGlassIndicator].
@@ -348,10 +350,14 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
 
     // The light indicator only moves the pill. Reuse the two glyph layers and
     // base glass on each spring tick, while keeping the original paint order.
-    final simpleBackground = widget.maskingQuality == MaskingQuality.off
-        ? _buildSimpleBackground()
-        : null;
     final selectionAlignment = Alignment(targetAlignment, 0);
+    final simpleBackground = widget.maskingQuality == MaskingQuality.off
+        ? _buildSimpleBackground(
+            selectionAlignment,
+            indicatorRadius,
+            widget.visible ? widget.performanceSelectionColor : null,
+          )
+        : null;
     final simpleSelection = simpleBackground != null && widget.visible
         ? Positioned.fill(
             child: Align(
@@ -530,7 +536,12 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
     );
   }
 
-  Widget _buildSimpleBackground() => Positioned.fill(
+  Widget _buildSimpleBackground(
+    Alignment selectionAlignment,
+    double indicatorRadius,
+    Color? selectionColor,
+  ) =>
+      Positioned.fill(
         child: _wrapWithGlow(
           child: Stack(
             clipBehavior: Clip.none,
@@ -545,6 +556,27 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
                   ),
                 ),
               ),
+              // Paint under the one real row of glyphs. A flat fill has no
+              // glass samples and stays visible after the press spring settles.
+              if (selectionColor != null)
+                Align(
+                  alignment: selectionAlignment,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / widget.tabCount,
+                    heightFactor: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: DecoratedBox(
+                        key: const ValueKey('glass-tab-resting-indicator'),
+                        decoration: BoxDecoration(
+                          color: selectionColor,
+                          borderRadius:
+                              GlassDefaults.safeBorderRadius(indicatorRadius),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Positioned.fill(
                 child: Container(
                   padding: widget.tabPadding,
@@ -573,7 +605,9 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
           background,
 
           // Glass indicator — on top so it refracts the icon layer AND the glow beneath.
-          if (widget.visible && thickness > 0.05)
+          if (widget.visible &&
+              widget.performanceSelectionColor == null &&
+              thickness > 0.05)
             AnimatedGlassIndicator(
               velocity: velocity,
               itemCount: widget.tabCount,

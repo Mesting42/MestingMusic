@@ -108,11 +108,19 @@ ThemeData applyAppThemePack(ThemeData base, AppThemePack pack) {
     dialogTheme: base.dialogTheme.copyWith(backgroundColor: card),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(backgroundColor: card),
     popupMenuTheme: base.popupMenuTheme.copyWith(color: card),
+    listTileTheme: base.listTileTheme.copyWith(
+      iconColor: accent,
+      selectedColor: scheme.onPrimaryContainer,
+      selectedTileColor: scheme.primaryContainer,
+    ),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
       hintStyle: (base.inputDecorationTheme.hintStyle ?? const TextStyle())
           .copyWith(color: scheme.onSurfaceVariant),
     ),
     dividerColor: tokens.border,
+    dividerTheme: base.dividerTheme.copyWith(color: tokens.border),
+    splashColor: accent.withValues(alpha: .12),
+    highlightColor: accent.withValues(alpha: .08),
     sliderTheme: base.sliderTheme.copyWith(
       activeTrackColor: accent,
       thumbColor: accent,

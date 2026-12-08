@@ -13,6 +13,7 @@ import '../../../core/platform/distribution_channel.dart';
 import '../../../shared/widgets/beta_glass_scroll_body.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_anchored_menu.dart';
+import '../../../shared/widgets/beta_glass_popover.dart';
 import '../../music_platform/default_playback_quality.dart';
 import '../../music_platform/presentation/platform_design.dart';
 import '../../lyrics/status_bar_lyrics.dart';
@@ -97,6 +98,7 @@ class _PlaybackPreferencesPageState
                 value: preferences[_source] ?? 'auto',
                 label: '默认音质',
                 platformSelector: true,
+                showAllOptions: true,
                 options: [
                   (value: 'auto', label: '最高可用音质（自动）'),
                   for (final q in DefaultPlaybackQuality.options(_source))
@@ -232,13 +234,14 @@ class _PlaybackChoice<T extends Object> extends StatefulWidget {
     required this.options,
     required this.onChanged,
     this.platformSelector = false,
+    this.showAllOptions = false,
   });
 
   final String label;
   final T value;
   final List<({T value, String label})> options;
   final ValueChanged<T>? onChanged;
-  final bool platformSelector;
+  final bool platformSelector, showAllOptions;
 
   @override
   State<_PlaybackChoice<T>> createState() => _PlaybackChoiceState<T>();
@@ -248,33 +251,44 @@ class _PlaybackChoiceState<T extends Object> extends State<_PlaybackChoice<T>> {
   bool _opening = false;
 
   Future<void> _openMenu(BuildContext trigger, T selected) async {
-    if (_opening || widget.onChanged == null) return;
+    if (!trigger.mounted || _opening || widget.onChanged == null) return;
     _opening = true;
     try {
       final options = widget.options;
       final open = widget.platformSelector
           ? showBetaPlatformSelector<T>
           : showBetaAnchoredGlassMenu<T>;
-      final next = await open(
-        trigger: trigger,
-        label: '关闭${widget.label}选项',
-        builder: (menu) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final option in options)
-                ListTile(
-                  selected: option.value == selected,
-                  title: Text(option.label),
-                  trailing: option.value == selected
-                      ? const Icon(Icons.check_rounded)
-                      : null,
-                  onTap: () => Navigator.pop(menu, option.value),
-                ),
-            ],
-          ),
+      Widget choices(BuildContext menu) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in options)
+              ListTile(
+                dense: widget.showAllOptions,
+                selected: option.value == selected,
+                title: Text(option.label),
+                trailing: option.value == selected
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.pop(menu, option.value),
+              ),
+          ],
         ),
       );
+      final next = widget.showAllOptions
+          ? await showBetaPlatformSelector<T>(
+              trigger: trigger,
+              label: '关闭${widget.label}选项',
+              centerHorizontally: true,
+              fillAvailableHeight: true,
+              placement: BetaMenuPlacement.center,
+              builder: choices,
+            )
+          : await open(
+              trigger: trigger,
+              label: '关闭${widget.label}选项',
+              builder: choices,
+            );
       if (mounted && next != null && next != widget.value) {
         widget.onChanged?.call(next);
       }

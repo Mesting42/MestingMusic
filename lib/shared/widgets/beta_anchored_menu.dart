@@ -15,6 +15,7 @@ Future<T?> showBetaPlatformSelector<T>({
   required String label,
   required WidgetBuilder builder,
   double? width,
+  BetaMenuPlacement placement = BetaMenuPlacement.below,
   bool centerHorizontally = false,
   int extraRows = 0,
   bool fillAvailableHeight = false,
@@ -31,6 +32,7 @@ Future<T?> showBetaPlatformSelector<T>({
           ? double.infinity
           : betaPlatformSelectorHeight(trigger, extraRows: extraRows)),
   width: width,
+  placement: placement,
   centerHorizontally: centerHorizontally,
   reopenDuringClose: true,
   boundMotionToContent: true,

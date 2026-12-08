@@ -2,6 +2,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
@@ -115,6 +116,23 @@ void main() {
         );
         addTearDown(host.dispose);
         addTearDown(room.dispose);
+        // Reproduce a cold-start /player with no route underneath, then a
+        // capsule entry with a real underlay. Neither collapse may leave room.
+        final router = GoRouter(
+          initialLocation: '/player',
+          routes: [
+            GoRoute(
+              path: '/player',
+              builder: (_, _) => const KugouFriendListenPage(_owner),
+            ),
+            GoRoute(
+              path: '/music/recommend',
+              builder: (_, _) =>
+                  const Scaffold(body: Text('original music page')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -149,7 +167,8 @@ void main() {
                 ),
               ),
             ],
-            child: MaterialApp(
+            child: MaterialApp.router(
+              routerConfig: router,
               theme: theme152(dark).copyWith(
                 textTheme: theme152(
                   dark,
@@ -159,7 +178,6 @@ void main() {
                 host: host,
                 child: RepaintBoundary(key: uiFixCaptureKey, child: child!),
               ),
-              home: const KugouFriendListenPage(_owner),
             ),
           ),
         );
@@ -269,6 +287,16 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('kugou-room-back')));
+        await tester.pumpAndSettle();
+        expect(find.text('original music page'), findsOneWidget);
+        expect(room.room, isNotNull);
+        router.push<void>('/player');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('kugou-room-back')));
+        await tester.pumpAndSettle();
+        expect(find.text('original music page'), findsOneWidget);
+        expect(room.room, isNotNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

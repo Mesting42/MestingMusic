@@ -3,6 +3,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../features/experience/presentation/beta_bottom_bar.dart';
 import '../../features/themes/beta_appearance.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 import 'beta_glass_controls.dart';
 import 'beta_glass_rendering.dart';
 
@@ -51,6 +52,8 @@ class CollectionToolbarCapsule extends StatelessWidget {
                 size: 22,
                 color: onShare == null
                     ? null
+                    : hasBikiniTheme(context)
+                    ? Theme.of(context).colorScheme.primary
                     : BetaAppearance.systemRed(Theme.of(context).brightness),
               ),
             ),

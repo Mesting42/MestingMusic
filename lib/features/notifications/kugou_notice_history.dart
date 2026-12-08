@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../../core/network/music_http_client.dart';
 import '../../core/network/music_network_diagnostics.dart';
 import '../music_platform/data/kugou_short_token.dart';
+import '../music_platform/domain/platform_session.dart';
 import '../music_platform/domain/kugou_voice_message.dart';
 import '../music_platform/domain/kugou_chat_content.dart';
 import '../music_platform/domain/kugou_chat_song.dart';
@@ -17,6 +18,7 @@ class KugouNoticeChatMessage {
     required this.sender,
     required this.text,
     required this.time,
+    this.tag = '',
     this.type,
     this.voice,
     this.image,
@@ -25,6 +27,10 @@ class KugouNoticeChatMessage {
     this.friendshipEstablished = false,
   });
   final String id, sender, text;
+
+  /// Preserve the verified conversation origin when a typed invitation passes
+  /// through the private-chat view model. Concept 273 is not a gentingsys row.
+  final String tag;
   final int time;
   final int? type;
   final KugouVoiceMessage? voice;
@@ -84,14 +90,32 @@ Future<Map<String, dynamic>> readKugouNoticeHistoryPayload(
   NoticeTarget target, {
   String before = '',
   String machine = 'Android',
+}) => _readKugouMessagePayload(
+  account.identity,
+  target: target,
+  before: before,
+  machine: machine,
+);
+
+/// Official Concept friend offline messages are fetched separately from the
+/// system poll and the main-app long-chain cursor. No read receipt is sent.
+Future<Map<String, dynamic>> readKugouConceptOfflinePayload(
+  NoticeAccount account,
+) => _readKugouMessagePayload(kugouConceptMessageIdentity(account.identity));
+
+Future<Map<String, dynamic>> _readKugouMessagePayload(
+  PlatformSession identity, {
+  NoticeTarget? target,
+  String before = '',
+  String machine = 'Android',
 }) async {
-  if (target.tag.isEmpty) {
+  if (target != null && target.tag.isEmpty) {
     throw const FormatException('Missing conversation tag');
   }
   final now = DateTime.now();
   final query =
       kugouNoticeParameters(
-          account.identity,
+          identity,
           await readKugouNoticeDevice(),
           machine,
           now,
@@ -100,15 +124,19 @@ Future<Map<String, dynamic>> readKugouNoticeHistoryPayload(
         ..remove('machine')
         ..addAll({
           'token': kugouNativeToken(
-            account.identity,
+            identity,
             now.millisecondsSinceEpoch ~/ 1000,
           ),
-          'tag': target.tag,
-          'filter': '1',
-          'pagesize': '30',
-          if (NoticeTarget.identifier(before).isNotEmpty) 'maxid': before,
+          if (identity.kugouAppId == 3116) 'clientver': '11590',
+          if (target == null) 'machine': machine,
+          if (target != null) ...{
+            'tag': target.tag,
+            'filter': '1',
+            'pagesize': '30',
+            if (NoticeTarget.identifier(before).isNotEmpty) 'maxid': before,
+          },
         });
-  query['signature'] = kugouNoticeSignature(account.identity, query, '');
+  query['signature'] = kugouNoticeSignature(identity, query, '');
   final client = MusicHttpClient();
   try {
     final response = await sendMusicRequest(
@@ -118,7 +146,13 @@ Future<Map<String, dynamic>> readKugouNoticeHistoryPayload(
       maximumResponseBytes: 1024 * 1024,
       build: (abort) => http.AbortableRequest(
         'GET',
-        Uri.https('gateway.kugou.com', '/msg.mobile/v3/msgtag/history', query),
+        Uri.https(
+          'gateway.kugou.com',
+          target == null
+              ? '/msg.mobile/v3/sync/fetch'
+              : '/msg.mobile/v3/msgtag/history',
+          query,
+        ),
         abortTrigger: abort,
       )..followRedirects = false,
     );
@@ -177,12 +211,17 @@ List<KugouNoticeChatMessage> parseKugouNoticeHistory(
             ? (song == null ? '歌曲暂不可打开' : '[分享歌曲] ${song.title}')
             : (text.isEmpty ? '[消息内容]' : text),
         time: time > 0 && time < 100000000000 ? time * 1000 : time,
+        tag: NoticeTarget.messageTag(row['tag']),
         type: type,
         voice: voice,
         image: image,
         song: song,
         togetherInvitation:
-            kugouInvitationTarget({...row, 'tag': 'gentingsys'}) == null
+            kugouInvitationTarget({
+                  ...row,
+                  'tag': row['tag'] ?? 'gentingsys',
+                }) ==
+                null
             ? null
             : Map.unmodifiable(payload),
         friendshipEstablished:

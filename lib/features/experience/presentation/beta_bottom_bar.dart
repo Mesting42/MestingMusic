@@ -13,8 +13,9 @@ import '../../../shared/layout/adaptive_layout.dart';
 /// example/lib/apple_music/apple_music_demo.dart (MIT). Keep these centralized:
 /// the package owns the spring, press/drag physics and accessory morphing.
 LiquidGlassSettings betaMusicPillGlass(
-  BuildContext context,
-) => BetaGlassRendering.tune(
+  BuildContext context, {
+  bool opaquePerformance = false,
+}) => BetaGlassRendering.tune(
   context,
   LiquidGlassSettings(
     glassColor: hasBikiniTheme(context)
@@ -32,6 +33,7 @@ LiquidGlassSettings betaMusicPillGlass(
     saturation: 1.2,
     fresnelStrength: Theme.of(context).brightness == Brightness.dark ? 0 : .2,
   ),
+  minimumOpacity: opaquePerformance ? 1 : .90,
 );
 
 const betaMusicRoutes = [
@@ -112,8 +114,7 @@ class BetaMusicBottomBar extends StatelessWidget {
     final theme = Theme.of(context);
     final bikini = hasBikiniTheme(context);
     final clearTabs = !bikini && !soda && !isSearchActive;
-    // Performance glass has no sampled background. Give its tab surface a
-    // translucent backing so scrolling content stays below the chrome.
+    // In Performance mode the tabs and search use an opaque surface.
     final clearMaterial =
         clearTabs && !BetaGlassRendering.performanceOf(context);
     final surfaceTint = bikini
@@ -180,6 +181,12 @@ class BetaMusicBottomBar extends StatelessWidget {
               const Color(0x33FFFFFF),
               const Color(0x0DFFFFFF),
             ),
+      performanceSelectionColor: bikini
+          ? Color.alphaBlend(
+              theme.colorScheme.primaryContainer.withValues(alpha: .66),
+              theme.colorScheme.surfaceContainerLow,
+            )
+          : null,
       labelFontSize: 10,
       iconSize: 28,
       iconLabelSpacing: 0,
@@ -208,7 +215,7 @@ class BetaMusicBottomBar extends StatelessWidget {
           saturation: 1.2,
           specularSharpness: GlassSpecularSharpness.medium,
         ),
-        minimumOpacity: clearMaterial ? 0 : .82,
+        minimumOpacity: 1,
       ),
       searchConfig: searchConfig,
     );
@@ -228,6 +235,78 @@ class BetaMusicBottomBar extends StatelessWidget {
         key: const ValueKey('mesting-tablet-navigation-frame'),
         constraints: const BoxConstraints(maxWidth: 720),
         child: bar,
+      ),
+    );
+  }
+}
+
+/// Three-button and four-button themes use the same retained branch IDs as
+/// the portrait bar. The search action opens the shell's existing search.
+class TabletMusicNavigation extends StatelessWidget {
+  const TabletMusicNavigation({
+    required this.selected,
+    required this.soda,
+    required this.onSelected,
+    required this.onSearch,
+    super.key,
+  });
+
+  final int selected;
+  final bool soda;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final tabs = soda ? qishuiMusicTabs : betaMusicTabs;
+    final current = soda ? qishuiVisualTab(selected) : selected;
+    return SafeArea(
+      right: false,
+      child: SizedBox(
+        key: const ValueKey('mesting-landscape-tablet-navigation'),
+        width: MediaQuery.sizeOf(context).width >= 1000 ? 150 : 122,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 0, 12),
+          child: Material(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(20),
+            child: ListView(
+              padding: const EdgeInsets.all(8),
+              children: [
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  leading: const Icon(CupertinoIcons.search, size: 19),
+                  title: const Text('搜索'),
+                  onTap: onSearch,
+                ),
+                for (final (i, tab) in tabs.indexed)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    minLeadingWidth: 19,
+                    horizontalTitleGap: 8,
+                    selected: i == current,
+                    selectedColor: colors.onPrimaryContainer,
+                    selectedTileColor: colors.primaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    leading: i == current
+                        ? tab.activeIcon ?? tab.icon
+                        : tab.icon,
+                    title: Text(
+                      tab.label ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => onSelected(soda ? qishuiBranchTab(i) : i),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

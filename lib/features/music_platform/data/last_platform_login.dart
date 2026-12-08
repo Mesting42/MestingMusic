@@ -19,6 +19,7 @@ typedef LastLoginInfo = ({
   MusicPlatform platform,
   String ownerId,
   String nickname,
+  String avatarUrl,
 });
 
 /// An inactive credential stays in this slot. It is never read by cold-start
@@ -33,6 +34,7 @@ sealed class LastPlatformLogin {
     platform: identity.platform,
     ownerId: identity.ownerId,
     nickname: identity.nickname,
+    avatarUrl: identity.avatarUrl,
   );
 }
 

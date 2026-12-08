@@ -5,12 +5,74 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/features/experience/presentation/beta_bottom_bar.dart';
 import 'package:mesting_music/features/themes/glass_interaction.dart';
 import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
+import 'package:mesting_music/features/themes/theme_pack/theme_pack.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_popover.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_rendering.dart';
 import 'package:mesting_music/shared/widgets/beta_text_editing.dart';
 
 void main() {
   setUpAll(LiquidGlassWidgets.initialize);
+
+  testWidgets('Bikini uses the same palette in stationary and animated menus', (
+    tester,
+  ) async {
+    for (final brightness in Brightness.values) {
+      final theme = applyAppThemePack(
+        ThemeData(brightness: brightness),
+        AppThemePack.bikiniBottom,
+      );
+      for (final animate in [true, false]) {
+        Color? contentAccent;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Theme(
+                data: theme,
+                child: Center(
+                  child: Builder(
+                    builder: (anchor) => TextButton(
+                      onPressed: () => showBetaGlassPopover<void>(
+                        context: anchor,
+                        anchor: const Rect.fromLTWH(100, 80, 48, 48),
+                        animateGeometry: animate,
+                        builder: (menu) {
+                          contentAccent = Theme.of(menu).colorScheme.primary;
+                          return TextButton(
+                            onPressed: () => Navigator.pop(menu),
+                            child: const Text('关闭菜单'),
+                          );
+                        },
+                      ),
+                      child: const Text('打开菜单'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开菜单'));
+        await tester.pumpAndSettle();
+        final color = animate
+            ? tester
+                  .widget<easy.LiquidGlassMorph>(
+                    find.byType(easy.LiquidGlassMorph),
+                  )
+                  .style
+                  .color
+            : tester
+                  .widget<GlassContainer>(
+                    find.byKey(const ValueKey('beta13-glass-menu-surface')),
+                  )
+                  .settings!
+                  .glassColor;
+        expect(color.withAlpha(255), theme.colorScheme.surfaceContainerLow);
+        expect(contentAccent, theme.colorScheme.primary);
+        await tester.tap(find.text('关闭菜单'));
+        await tester.pumpAndSettle();
+      }
+    }
+  });
 
   testWidgets('anchored menu motion matches full glass with Lite material', (
     tester,

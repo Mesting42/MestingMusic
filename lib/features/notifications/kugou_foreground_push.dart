@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 
 import '../../core/network/music_network_diagnostics.dart';
+import '../../core/network/kugou_playback_diagnostics.dart';
 import '../music_platform/data/kugou_short_token.dart';
 import '../music_platform/domain/platform_session.dart';
 import 'notification_models.dart';
@@ -77,6 +79,7 @@ class KugouForegroundPush {
         'clienttime',
       ])
         key: base[key]!,
+      if (owner.kugouAppId == 3116) 'clientver': '11590',
     };
     query['signature'] = kugouNoticeSignature(owner, query, '');
     // The native serializer always retains '=' for blank syt. Sign exactly
@@ -101,6 +104,15 @@ class KugouForegroundPush {
 
   void _state(String value) {
     state = value;
+    if (kugouPlaybackDiagnosticsEnabled) {
+      final identity = sha256
+          .convert(utf8.encode(owner.userId))
+          .toString()
+          .substring(0, 8);
+      traceKugouPlayback(
+        'push appid=${owner.kugouAppId} owner=$identity state=$value received=$received',
+      );
+    }
     onState?.call(value, received);
   }
 

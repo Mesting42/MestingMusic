@@ -6,7 +6,6 @@ import '../../shared/widgets/artwork_image.dart';
 import '../../shared/widgets/liquid_glass_sheet.dart';
 import '../../shared/widgets/artwork_loading_motion.dart';
 import '../../shared/widgets/music_skeleton.dart';
-import '../../shared/widgets/music_activity_indicator.dart';
 import 'kugou_friend_listen_controller.dart';
 import 'together_models.dart';
 import '../queue/presentation/kugou_queue_history_view.dart';
@@ -22,6 +21,10 @@ Future<void> showKugouFriendQueueSheet(
   useRootNavigator: true,
   useSafeArea: true,
   isScrollControlled: true,
+  // Let the tab own vertical gestures even when its list is too short to scroll.
+  // The header button and system Back still close the sheet.
+  enableDrag: false,
+  retainInteractiveContent: true,
   builder: (_) => _FriendQueueSheet(controller),
 );
 
@@ -35,11 +38,15 @@ class _FriendQueueSheet extends StatefulWidget {
 class _FriendQueueSheetState extends State<_FriendQueueSheet> {
   int _tab = 0;
   bool _editing = false;
-  bool _initialRefresh = true;
+  late bool _initialRefresh;
 
   @override
   void initState() {
     super.initState();
+    _initialRefresh = widget.controller.songs.isEmpty;
+    // A confirmed queue is already observed through room polling. Reopening
+    // the sheet should not start a second request or change its scroll layout.
+    if (!_initialRefresh) return;
     // Opening the sheet builds before the underlying room has finished its
     // frame. Refresh may notify that room synchronously, so defer it a frame.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -80,14 +87,6 @@ class _FriendQueueSheetState extends State<_FriendQueueSheet> {
                 ],
               ),
             ),
-            if (controller.busy && songs.isNotEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: MusicActivityIndicator(
-                  independent: true,
-                  label: '正在更新待播列表',
-                ),
-              ),
             if (controller.error.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.all(12),

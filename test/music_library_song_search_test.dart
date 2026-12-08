@@ -12,6 +12,8 @@ import 'package:mesting_music/features/music_platform/presentation/song_actions_
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/models/track_page.dart';
 import 'package:mesting_music/shared/widgets/beta_music_chrome_scope.dart';
+import 'package:mesting_music/features/player/presentation/now_playing_route.dart';
+import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
 
 import 'support/personal_profile_fixture.dart';
 
@@ -42,14 +44,25 @@ class _Collection extends FavoriteTrackWindow {
 void main() {
   setUpAll(() => LiquidGlassWidgets.initialize());
 
-  for (final (target, platform, searchable) in [
-    (TargetPlatform.android, MusicPlatform.netease, true),
-    (TargetPlatform.android, MusicPlatform.kugou, true),
-    (TargetPlatform.android, MusicPlatform.qishui, false),
-    (TargetPlatform.windows, MusicPlatform.netease, false),
+  for (final (target, platform, searchable, mode) in [
+    for (final platform in [MusicPlatform.netease, MusicPlatform.kugou])
+      for (final mode in GlassRenderingMode.values)
+        (TargetPlatform.android, platform, true, mode),
+    (
+      TargetPlatform.android,
+      MusicPlatform.qishui,
+      false,
+      GlassRenderingMode.performance,
+    ),
+    (
+      TargetPlatform.windows,
+      MusicPlatform.netease,
+      false,
+      GlassRenderingMode.performance,
+    ),
   ]) {
     testWidgets(
-      'library song search on $target / $platform',
+      'library song search on $target / $platform / ${mode.name}',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 844);
@@ -93,6 +106,8 @@ void main() {
           UncontrolledProviderScope(
             container: fixture.container,
             child: MaterialApp(
+              builder: (context, child) =>
+                  GlassRenderingModeScope(mode: mode, child: child!),
               home: Scaffold(
                 resizeToAvoidBottomInset: false,
                 body: BetaMusicChromeScope(
@@ -109,6 +124,23 @@ void main() {
         expect(field, searchable ? findsOneWidget : findsNothing);
 
         if (searchable) {
+          // The capsule retains this exact songs tab below its player route.
+          // Rebuilding the keyboard layout during that transition must not
+          // publish an invalid inset or lose the collection on return.
+          final navigator = tester.state<NavigatorState>(
+            find.byType(Navigator),
+          );
+          navigator.push(
+            NowPlayingTransitionPage(
+              child: const Scaffold(body: Text('route playback fixture')),
+            ).createRoute(tester.element(find.byType(MusicLibraryPage).first)),
+          );
+          await tester.pumpAndSettle();
+          navigator.pop();
+          await tester.pumpAndSettle();
+          expect(find.text('预览歌曲 1'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
           // Match a track beyond the initially loaded window by artist and album.
           await tester.enterText(field, 'needle ARTIST');
           tester.view.viewInsets = const FakeViewPadding(bottom: 310);

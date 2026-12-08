@@ -17,9 +17,11 @@ class KugouFriendRoomFrame extends StatelessWidget {
   const KugouFriendRoomFrame({
     required this.background,
     required this.child,
+    this.onDismiss,
     super.key,
   });
   final Widget background, child;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +36,7 @@ class KugouFriendRoomFrame extends StatelessWidget {
     return BetaMusicChromeCover(
       child: Theme(
         data: application.copyWith(
+          brightness: Brightness.dark,
           colorScheme: scheme,
           textTheme: application.textTheme.apply(
             bodyColor: scheme.onSurface,
@@ -45,6 +48,7 @@ class KugouFriendRoomFrame extends StatelessWidget {
           child: PlatformStyle(
             artworkReadiness: false,
             child: BetaEdgeBack(
+              onBack: onDismiss,
               child: Scaffold(
                 backgroundColor: kugouFriendRoomSurface,
                 resizeToAvoidBottomInset: false,
@@ -134,7 +138,13 @@ class KugouFriendRoomStage extends StatelessWidget {
                             : entry.$1 == 6
                             ? ((t - .25) / .75).clamp(0.0, 1.0)
                             : (1 - t * 2).clamp(0.0, 1.0);
-                        return Opacity(opacity: opacity, child: child);
+                        // Opacity alone keeps hit testing active. The invisible
+                        // compact song sits over the top-left return button in
+                        // the normal stage; let touches reach the visible slot.
+                        return IgnorePointer(
+                          ignoring: opacity == 0,
+                          child: Opacity(opacity: opacity, child: child),
+                        );
                       },
                     ),
                   ),

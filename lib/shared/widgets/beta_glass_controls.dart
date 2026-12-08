@@ -33,6 +33,7 @@ class BetaGlassButton extends StatelessWidget {
     this.overArtwork = false,
     this.brandColor,
     this.castShadow = true,
+    this.themeSurface = false,
     super.key,
   });
   final Widget child;
@@ -52,6 +53,7 @@ class BetaGlassButton extends StatelessWidget {
   final bool overArtwork;
   final Color? brandColor;
   final bool castShadow;
+  final bool themeSurface;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +68,8 @@ class BetaGlassButton extends StatelessWidget {
     // remain genuinely disabled. A pending request keeps its original tint.
     final emphasized =
         (blue || red || brandColor != null) && (available || loading);
+    final bikini = hasBikiniTheme(context);
+    final themed = bikini && themeSurface && !overArtwork && !emphasized;
     final glass = emphasized
         ? brandColor != null
               ? betaBlueActionGlass.copyWith(glassColor: brandColor)
@@ -83,13 +87,19 @@ class BetaGlassButton extends StatelessWidget {
             lightIntensity: .32,
             fresnelStrength: .24,
           )
+        : themed
+        ? betaNeutralActionGlass(
+            context,
+          ).copyWith(glassColor: scheme.primaryContainer.withAlpha(228))
         : betaNeutralActionGlass(context);
     final foreground = !available && !loading
         ? scheme.onSurfaceVariant
         : emphasized
         ? Colors.white
+        : themed
+        ? scheme.onPrimaryContainer
         : accent
-        ? hasBikiniTheme(context)
+        ? bikini
               ? scheme.primary
               : BetaAppearance.accent(Theme.of(context).brightness)
         : scheme.onSurface;
@@ -258,6 +268,7 @@ class BetaGlassCircleButton extends StatelessWidget {
           width: 48,
           height: 48,
           borderRadius: 24,
+          themeSurface: true,
           overArtwork: overArtwork,
           onPressed: onPressed,
           child: IconTheme.merge(

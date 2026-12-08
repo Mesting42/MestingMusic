@@ -9,6 +9,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../features/experience/presentation/beta_bottom_bar.dart';
 import '../../core/haptics/app_haptics.dart';
 import '../../features/themes/glass_interaction.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 
 const betaMenuOpenDuration = Duration(milliseconds: 400);
 const betaMenuCloseDuration = Duration(milliseconds: 240);
@@ -35,7 +36,7 @@ final _menuAnchoredMotion = easy.LiquidGlassMorphMotion.fluid.copyWith(
 );
 
 /// Form selectors can reserve room below their trigger before opening.
-enum BetaMenuPlacement { automatic, below }
+enum BetaMenuPlacement { automatic, below, center }
 
 /// A morph can take the place of a small trigger. A persistent accessory
 /// instead launches its own menu from the edge while keeping its content live.
@@ -91,12 +92,19 @@ class BetaGlassMenuSurface extends StatelessWidget {
   final double visibility;
   final bool grouped, matchesPlayerTrigger;
 
-  /// The stationary player buttons and the morph use the same tint at the
-  /// moment the route borrows or returns the trigger.
-  static Color tint(Brightness brightness, {required bool lite}) =>
-      brightness == Brightness.dark
-      ? Color(lite ? 0xF5252528 : 0xA8252528)
-      : Color(lite ? 0xF5F7F7FA : 0x94F7F7FA);
+  /// Static and animated menu surfaces use the same palette. Keep the
+  /// lightweight fill opaque enough to separate two layers of text.
+  static Color tintOf(BuildContext context, {required bool lite}) {
+    final theme = Theme.of(context);
+    if (hasBikiniTheme(context)) {
+      return theme.colorScheme.surfaceContainerLow.withValues(
+        alpha: lite ? .985 : .94,
+      );
+    }
+    return theme.brightness == Brightness.dark
+        ? Color(lite ? 0xF5252528 : 0xA8252528)
+        : Color(lite ? 0xF5F7F7FA : 0x94F7F7FA);
+  }
 
   static const double backdropBlur = 2.5;
 
@@ -106,8 +114,8 @@ class BetaGlassMenuSurface extends StatelessWidget {
       context,
       betaMusicPillGlass(context).copyWith(
         blur: backdropBlur,
-        glassColor: tint(
-          Theme.of(context).brightness,
+        glassColor: tintOf(
+          context,
           lite:
               BetaGlassRendering.performanceOf(context) ||
               MediaQuery.highContrastOf(context),
@@ -427,10 +435,7 @@ class _BetaLiquidMenuState extends State<BetaLiquidMenu> {
                         ),
                         // Lite has no blur to separate underlying text. A stronger
                         // frost keeps labels legible without a new backdrop pass.
-                        color: BetaGlassMenuSurface.tint(
-                          brightness,
-                          lite: lite,
-                        ),
+                        color: BetaGlassMenuSurface.tintOf(context, lite: lite),
                         blur: lite
                             ? 0
                             : BetaGlassMenuSurface.backdropBlur * quality,
@@ -794,7 +799,7 @@ Future<T?> showBetaGlassPopover<T>({
       child: !animateGeometry
           ? CustomSingleChildLayout(
               delegate: layout,
-              child: BetaGlassMenuSurface(child: builder(dialog)),
+              child: BetaGlassMenuSurface(child: Builder(builder: builder)),
             )
           : Stack(
               fit: StackFit.expand,
@@ -818,7 +823,7 @@ Future<T?> showBetaGlassPopover<T>({
                   // the stationary buttons behind it to a different material.
                   child: NotificationListener<ScrollNotification>(
                     onNotification: (_) => true,
-                    child: builder(dialog),
+                    child: Builder(builder: builder),
                   ),
                 ),
                 if (canReverse)
@@ -1051,6 +1056,7 @@ class BetaMenuLayout extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final safeHeight = math.max(0.0, bottom - top);
     final availableHeight = switch (placement) {
+      BetaMenuPlacement.center => safeHeight,
       BetaMenuPlacement.below => availableBelow,
       BetaMenuPlacement.automatic => math.max(
         48.0,
@@ -1082,7 +1088,9 @@ class BetaMenuLayout extends SingleChildLayoutDelegate {
         viewportOrigin.dx +
             math.max(12, media.size.width - childSize.width - 12),
       ),
-      (above
+      (placement == BetaMenuPlacement.center
+              ? top + (bottom - top - childSize.height) / 2
+              : above
               ? (coverAnchor ? anchor.bottom : anchor.top - gap) -
                     childSize.height
               : (coverAnchor ? anchor.top : anchor.bottom + gap))

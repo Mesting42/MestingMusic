@@ -54,11 +54,37 @@ class KugouFriendInvitation {
     this.artist = '',
     this.cover = '',
     this.time = 0,
+    this.recordingId = '',
   });
   final KugouContact inviter;
   final int roomId;
   final String eventId, song, artist, cover;
   final int time;
+  final String recordingId;
+
+  KugouFriendInvitation withRecording(TogetherSong recording) =>
+      KugouFriendInvitation(
+        inviter,
+        roomId,
+        eventId,
+        recording.title.isEmpty ? song : recording.title,
+        artist: recording.artist.isEmpty ? artist : recording.artist,
+        cover: recording.cover.isEmpty ? cover : recording.cover,
+        time: time,
+        recordingId: recording.mixId.isEmpty ? recordingId : recording.mixId,
+      );
+
+  /// Chat bubbles receive a parsed message, not its original wire envelope.
+  /// Keep the verified tag so Concept invitations retain their transport.
+  static KugouFriendInvitation? fromMessage(KugouNoticeChatMessage message) {
+    final payload = message.togetherInvitation;
+    if (payload == null) return null;
+    return decode({
+      'tag': message.tag.isEmpty ? 'gentingsys' : message.tag,
+      'message': payload,
+      'addtime': message.time,
+    });
+  }
 
   static KugouFriendInvitation? fromTarget(NoticeTarget target) {
     if (target.kind != NoticeTargetKind.togetherInvitation) return null;
@@ -86,6 +112,37 @@ class KugouFriendInvitation {
       'tag': row['tag'] ?? 'gentingsys',
     });
     if (target == null) return null;
+    if (target.eventId.startsWith('concept1012:')) {
+      final nested = noticeMap(message['data']);
+      final content = nested.isEmpty ? message : nested;
+      final jump = noticeMap(content['jump']);
+      final contact = KugouContact.fromJson({
+        'userid': target.id,
+        'nickname': target.name,
+        'pic': jump['user_pic'] ?? content['cover'],
+      });
+      final id = int.tryParse(target.roomId);
+      if (contact == null || id == null || id <= 0) return null;
+      final stamp =
+          int.tryParse('${row['addtime'] ?? content['timestamp']}') ?? 0;
+      final recording = TogetherSong.fromJson(
+        noticeMap(content['song_info'] ?? jump['song_info']),
+      );
+      return KugouFriendInvitation(
+        contact,
+        id,
+        target.eventId,
+        recording.title.isEmpty
+            ? noticeText(content['title'])
+            : recording.title,
+        recordingId: NoticeTarget.identifier(recording.mixId),
+        artist: recording.artist,
+        cover: recording.cover.isEmpty
+            ? PlatformSession.picture(content['sizable_cover'])
+            : recording.cover,
+        time: stamp < 100000000000 ? stamp * 1000 : stamp,
+      );
+    }
     final room = int.tryParse(target.roomId);
     final eid = target.eventId;
     final contact = KugouContact.fromJson({
@@ -163,6 +220,11 @@ class KugouFriendListenRepository {
   });
   final KugouSocialApi api;
   final PlatformSession owner;
+
+  /// Supplemental display data never changes the trusted invitation identity.
+  Future<KugouFriendInvitation> invitationPreview(
+    KugouFriendInvitation invitation,
+  ) async => invitation;
 
   /// Existing account history is a hint source, not an active-room registry.
   /// The callback reads only accepted local rows; all candidates are checked
@@ -855,6 +917,11 @@ class KugouFriendListenRepository {
   Future<Map<String, dynamic>> snapshot(KugouFriendRoom room) =>
       _post(KugouSocialRoute.playerSnapshot, {'roomid': room.id, 'frm': 2});
 
+  /// Transport-specific room authorization runs inside the normal guarded
+  /// audio resolver. Main-app v4 keeps its existing account-owned resolution.
+  Future<Track?> resolveRoomTrack(KugouFriendRoom room, Track track) async =>
+      null;
+
   /// Native el1.e.I pages by the last recording. A live room may return more
   /// ordered rows than its quantity counter. Keep the full page and use that
   /// counter only to detect an unexpectedly short result.
@@ -994,6 +1061,14 @@ class KugouFriendListenRepository {
       ),
     );
   }
+
+  /// Append recommendations under the confirmed shared list version.
+  Future<String> appendRecommendedSongs(
+    KugouFriendRoom room,
+    List<TogetherSong> songs,
+    String version, {
+    required Map<String, dynamic> snapshot,
+  }) => addSongs(room, songs, version, snapshot: snapshot);
 
   /// Replace the first batch, then append remaining songs against the returned
   /// versions. The last batch publishes the playback origin for the new queue.

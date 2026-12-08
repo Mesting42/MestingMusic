@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+import '../../../shared/widgets/beta_glass_popover.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 import '../qishui/qishui_providers.dart';
 import '../qishui/qishui_account_page.dart';
 import 'dart:typed_data';
@@ -164,53 +167,76 @@ class _PlatformProfileEditPageState
       if (await image.length() > PlatformProfileRepository.maximumAvatarBytes) {
         throw StateError('请选择小于 2 MB 的头像图片');
       }
-      final bytes = await image.readAsBytes();
+      final bytes = await _squareAvatar(await image.readAsBytes());
       if (!mounted) return;
-      final confirmed = await showLiquidGlassBottomSheet<bool>(
+      final colors = Theme.of(context).colorScheme;
+      final surface = hasBikiniTheme(context)
+          ? colors.surfaceContainerLow
+          : colors.surface;
+      final confirmed = await showBetaGlassDialog<bool>(
         context: context,
-        useRootNavigator: true,
-        useSafeArea: true,
-        builder: (context) => Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                '更换头像',
-                style: TextStyle(
-                  fontSize: MusicTypography.sectionTitleSize,
-                  fontWeight: MusicTypography.titleWeight,
+        builder: (dialog) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+            child: Align(
+              alignment: const Alignment(0, .64),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 350),
+                child: Material(
+                  color: surface,
+                  elevation: 12,
+                  borderRadius: BorderRadius.circular(26),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '更换头像',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(dialog).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 20),
+                        Center(
+                          child: ClipOval(
+                            child: Image.memory(
+                              bytes,
+                              width: 128,
+                              height: 128,
+                              fit: BoxFit.cover,
+                              semanticLabel: '新头像预览',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        BetaGlassButton(
+                          blue: true,
+                          onPressed: () => Navigator.pop(dialog, true),
+                          child: const Text('使用这张头像'),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: const Text('取消'),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 24),
-              ClipOval(
-                child: Image.memory(
-                  bytes,
-                  width: 150,
-                  height: 150,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              const SizedBox(height: 24),
-              BetaGlassButton(
-                blue: true,
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('使用这张头像'),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-            ],
+            ),
           ),
         ),
       );
       if (confirmed != true || !mounted) return;
+      final previous = ref.read(platformAccountAvatarProvider(_owner.ownerId));
+      final readback = ref.read(platformAvatarReadbackProvider);
       await ref
           .read(platformProfileRepositoryProvider)
           .uploadAvatar(_owner, bytes);
-      ref.invalidate(platformProfileProvider);
+      readback.start(_owner, previous);
       if (!mounted) return;
       setState(() => _pendingAvatar = bytes);
       showMusicNotice(
@@ -563,4 +589,51 @@ class _PlatformProfileEditPageState
           ],
         ),
       );
+}
+
+/// Encode one center crop, then use the same bytes for preview and submission.
+Future<Uint8List> _squareAvatar(Uint8List bytes) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  try {
+    final image = (await codec.getNextFrame()).image;
+    try {
+      final source = image.width < image.height ? image.width : image.height;
+      final edge = source < 512 ? source : 512;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(
+          (image.width - source) / 2,
+          (image.height - source) / 2,
+          source.toDouble(),
+          source.toDouble(),
+        ),
+        Rect.fromLTWH(0, 0, edge.toDouble(), edge.toDouble()),
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      final picture = recorder.endRecording();
+      try {
+        final cropped = await picture.toImage(edge, edge);
+        try {
+          final encoded = await cropped.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (encoded == null) throw StateError('暂时无法处理这张头像');
+          return encoded.buffer.asUint8List(
+            encoded.offsetInBytes,
+            encoded.lengthInBytes,
+          );
+        } finally {
+          cropped.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    codec.dispose();
+  }
 }

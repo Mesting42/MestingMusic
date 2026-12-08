@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/audio/playback_providers.dart';
 import 'package:mesting_music/features/experience/presentation/beta_music_shell.dart';
@@ -145,13 +146,6 @@ void main() {
         return (handler, fixture);
       }))!;
       final (handler, fixture) = dependencies;
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.runAsync(() async {
-          await fixture.dispose();
-          await handler.debugDispose();
-        });
-      });
       final player = surface.startsWith('player');
       final profile = surface.startsWith('profile');
       final page = player
@@ -163,10 +157,22 @@ void main() {
                   : const MusicLandingPage(),
             );
       final boundary = GlobalKey();
+      final router = GoRouter(
+        routes: [GoRoute(path: '/', builder: (_, _) => page)],
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        router.dispose();
+        await tester.runAsync(() async {
+          await fixture.dispose();
+          await handler.debugDispose();
+        });
+      });
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: fixture.container,
-          child: MaterialApp(
+          child: MaterialApp.router(
+            routerConfig: router,
             theme: applyAppThemePack(
               theme145(false),
               AppThemePack.bikiniBottom,
@@ -178,9 +184,8 @@ void main() {
                   surface.endsWith('large') ? 1.6 : 1,
                 ),
               ),
-              child: child!,
+              child: RepaintBoundary(key: boundary, child: child!),
             ),
-            home: RepaintBoundary(key: boundary, child: page),
           ),
         ),
       );
@@ -227,6 +232,14 @@ void main() {
       }
       if (!player) {
         expect(find.byType(BikiniHeading), findsOneWidget);
+      }
+      if (profile) {
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is BikiniSceneView && w.layout == BikiniSceneLayout.footer,
+          ),
+          findsNothing,
+        );
       }
       expect(find.byType(BikiniSceneHeader), findsNothing);
       if (surface == 'player-motion') {

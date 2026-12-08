@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
 import '../../core/platform/distribution_channel.dart';
 import '../../features/themes/glass_rendering_mode.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 
 /// Pages keep typed values (platforms, filters, scales); only the visual
 /// segments and their material are translated to the upstream component.
@@ -37,13 +38,20 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bikini = hasBikiniTheme(context);
+    final trackColor = bikini
+        ? colors.surfaceContainerHighest
+        : backgroundColor;
+    final selectionColor = bikini ? colors.primaryContainer : thumbColor;
     if (!DistributionChannel.isBeta) {
       return CupertinoSlidingSegmentedControl<T>(
         groupValue: groupValue,
         children: children,
         onValueChanged: onValueChanged,
-        thumbColor: thumbColor,
-        backgroundColor: backgroundColor ?? CupertinoColors.tertiarySystemFill,
+        thumbColor: selectionColor,
+        backgroundColor: trackColor ?? CupertinoColors.tertiarySystemFill,
         padding: padding,
         proportionalWidth: proportionalWidth,
       );
@@ -52,7 +60,6 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
     if (keys.length < 2) {
       return children.values.firstOrNull ?? const SizedBox.shrink();
     }
-    final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final textStyle = DefaultTextStyle.of(context).style;
     var cell = 48.0;
@@ -93,7 +100,7 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
           liteGlass: lite,
           blur: lite ? 0 : 2,
           color:
-              backgroundColor ??
+              trackColor ??
               (dark ? const Color(0xC42C2C2E) : const Color(0xB3F2F2F7)),
           shape: const easy.LiquidGlassShape.continuousRoundedRectangle(
             cornerRadius: 12,
@@ -107,19 +114,19 @@ class MusicGlassSegments<T extends Object> extends StatelessWidget {
                   insideGlass: false,
                 ),
         ),
-        selectionColor: thumbColor,
-        foregroundColor: theme.colorScheme.onSurface,
+        selectionColor: selectionColor,
+        foregroundColor: colors.onSurface,
         selectionDuration: PlayerMotionPolicy.durationOf(
           context,
           const Duration(milliseconds: 220),
         ),
         segmentBuilder: (_, index, selected, color) => DefaultTextStyle.merge(
           style: TextStyle(
-            // The selected pill stays light in a dark theme too.
-            color:
-                selected &&
-                    ThemeData.estimateBrightnessForColor(thumbColor) ==
-                        Brightness.light
+            color: selected && bikini
+                ? colors.onPrimaryContainer
+                : selected &&
+                      ThemeData.estimateBrightnessForColor(selectionColor) ==
+                          Brightness.light
                 ? const Color(0xFF1C1C1E)
                 : color,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

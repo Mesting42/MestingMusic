@@ -99,7 +99,7 @@ class MusicFunctionsPage extends ConsumerWidget {
           () => context.push('/music/audiobooks'),
         ),
         _FunctionEntry(
-          '一起听',
+          '多人一起听',
           CupertinoIcons.person_2,
           () => context.push('/music/together'),
           loginRequired: true,

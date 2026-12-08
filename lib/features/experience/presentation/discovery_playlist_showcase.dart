@@ -1,3 +1,9 @@
+import '../../themes/theme_pack/theme_pack.dart';
+import '../../themes/theme_pack/bikini_character_badge.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../shared/layout/adaptive_layout.dart';
+import '../../music_platform/platform_explore_providers.dart';
+import '../../music_platform/platform_recommendation_providers.dart';
 import 'package:flutter/cupertino.dart';
 import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
@@ -277,28 +283,60 @@ class DiscoveryPlaylistShowcase extends StatelessWidget {
       (item) => item.cover.isNotEmpty,
       orElse: () => playlists.first,
     );
+    final tablet = mestingIsLandscapeTablet(MediaQuery.sizeOf(context));
     final cards = playlists
         .where((item) => !identical(item, featured))
         .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
-          child: DiscoveryCoverCard(
-            item: featured,
-            featured: true,
-            playButtonOffset: const Offset(0, 4),
+        if (tablet)
+          _TabletDiscoveryFeatures(featured: featured)
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+            child: DiscoveryCoverCard(
+              item: featured,
+              featured: true,
+              playButtonOffset: const Offset(0, 4),
+            ),
           ),
-        ),
-        const DiscoveryQuickLinks(),
+        if (!tablet) const DiscoveryQuickLinks(),
         if (cards.isNotEmpty) ...[
-          EditorialSection('更多推荐', onTap: openPlaylists),
+          EditorialSection(
+            '更多推荐',
+            onTap: openPlaylists,
+            decoration: hasBikiniTheme(context)
+                ? const BikiniCharacterBadge(
+                    BikiniCharacter.recliningPatrick,
+                    size: 48,
+                  )
+                : null,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 const gap = 12.0;
+                if (tablet) {
+                  final columns = (constraints.maxWidth / 170).floor().clamp(
+                    3,
+                    5,
+                  );
+                  final width =
+                      (constraints.maxWidth - gap * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: 14,
+                    children: [
+                      for (final item in cards.take(columns * 2))
+                        SizedBox(
+                          width: width,
+                          child: DiscoveryCoverCard(item: item),
+                        ),
+                    ],
+                  );
+                }
                 final width = (constraints.maxWidth - gap) / 2;
                 // The first viewport fits exactly two covers. All remaining
                 // recommendations continue in the same horizontal viewport.
@@ -334,23 +372,27 @@ class DiscoveryPlaylistShowcase extends StatelessWidget {
 class DiscoveryQuickLinks extends StatelessWidget {
   const DiscoveryQuickLinks({super.key});
 
+  static void openFm(BuildContext context) => Navigator.of(context).push(
+    MestingPageRoute<void>(
+      builder: (_) => const PlatformRecommendationDetail(
+        title: '私人 FM',
+        kind: PlatformRecommendationKind.fm,
+      ),
+    ),
+  );
   @override
   Widget build(BuildContext context) {
     final accent = BetaAppearance.systemRed(Theme.of(context).brightness);
-    void openFm() => Navigator.of(context).push(
-      MestingPageRoute<void>(
-        builder: (_) => const PlatformRecommendationDetail(
-          title: '私人 FM',
-          kind: PlatformRecommendationKind.fm,
-        ),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 4, 22, 4),
       child: Row(
         children: [
           for (final (label, icon, open) in [
-            ('私人 FM', CupertinoIcons.antenna_radiowaves_left_right, openFm),
+            (
+              '私人 FM',
+              CupertinoIcons.antenna_radiowaves_left_right,
+              () => openFm(context),
+            ),
             (
               '新碟上架',
               CupertinoIcons.music_note_2,
@@ -523,4 +565,134 @@ class DiscoveryCoverCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Mirrors the desktop discovery hierarchy with real catalogue artwork.
+/// Fixed card ratios preserve the source art in a bounded tablet viewport.
+class _TabletDiscoveryFeatures extends ConsumerWidget {
+  const _TabletDiscoveryFeatures({required this.featured});
+  final DiscoveryPlaylistCard featured;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fm = ref.watch(platformFmProvider).value;
+    final albums = ref
+        .watch(platformExploreProvider(PlatformExploreKind.album))
+        .value;
+    return Padding(
+      key: const ValueKey('tablet-discovery-features'),
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Expanded(child: DiscoveryCoverCard(item: featured, featured: true)),
+          Expanded(
+            child: _TabletDiscoveryLink(
+              title: '私人 FM',
+              artwork:
+                  fm
+                      ?.map((track) => track.coverAsset)
+                      .where((cover) => cover.isNotEmpty)
+                      .firstOrNull ??
+                  '',
+              icon: CupertinoIcons.antenna_radiowaves_left_right,
+              onTap: () => DiscoveryQuickLinks.openFm(context),
+            ),
+          ),
+          Expanded(
+            child: _TabletDiscoveryLink(
+              title: '新碟上架',
+              artwork:
+                  albums
+                      ?.where(isMusicHomeCatalogueItem)
+                      .map((album) => album.cover)
+                      .where((cover) => cover.isNotEmpty)
+                      .firstOrNull ??
+                  '',
+              icon: CupertinoIcons.music_note_2,
+              onTap: () =>
+                  openMusicHomeCatalogue(context, PlatformExploreKind.album),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabletDiscoveryLink extends StatelessWidget {
+  const _TabletDiscoveryLink({
+    required this.title,
+    required this.artwork,
+    required this.icon,
+    required this.onTap,
+  });
+  final String title, artwork;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 1.52,
+    child: Material(
+      color: const Color(0xFF292E40),
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (artwork.isNotEmpty)
+              ArtworkImage(
+                uri: artwork,
+                fit: BoxFit.contain,
+                featherContainedEdges: true,
+              ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x20202835), Color(0xEA121520)],
+                ),
+              ),
+            ),
+            Positioned(
+              top: 14,
+              left: 14,
+              child: Icon(icon, color: Colors.white70),
+            ),
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    CupertinoIcons.chevron_right,
+                    size: 15,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

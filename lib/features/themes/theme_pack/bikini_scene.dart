@@ -571,12 +571,20 @@ class _SceneBackdrop extends CustomPainter {
         if (atlas != null) {
           // The left-hand house leaves room for a character on the right.
           final src = _cell(atlas, heading ? BikiniScene.discover : scene);
-          final fitted = applyBoxFit(BoxFit.cover, src.size, size);
+          // The discover masthead reserves clear water behind its title.
+          final clearTitle =
+              heading &&
+              (scene == BikiniScene.discover || scene == BikiniScene.profile);
+          final water = clearTitle
+              ? Rect.fromLTRB(0, size.height * .18, size.width, size.height)
+              : bounds;
+          final fit = clearTitle ? BoxFit.fill : BoxFit.cover;
+          final fitted = applyBoxFit(fit, src.size, water.size);
           final align = heading ? Alignment.bottomCenter : Alignment.center;
           canvas.drawImageRect(
             atlas,
             align.inscribe(fitted.source, src),
-            bounds,
+            water,
             Paint()..filterQuality = FilterQuality.low,
           );
         }

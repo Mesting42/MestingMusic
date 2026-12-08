@@ -13,11 +13,20 @@ class KeyboardOverlayLayout extends StatelessWidget {
       builder: (context, constraints) {
         final view = View.of(context);
         final inset = view.viewInsets.bottom / view.devicePixelRatio;
+        // Opening/returning from the capsule player can lay out this retained
+        // tab before the route's fractional translation has a size. Without
+        // an IME there is no overlap to measure, so never walk that transform.
+        if (inset <= 0) return builder(context, 0, keyboard);
         final height = view.physicalSize.height / view.devicePixelRatio;
         final render = context.findRenderObject();
-        final top = render is RenderBox && render.hasSize
-            ? render.localToGlobal(Offset.zero).dy
-            : MediaQuery.paddingOf(context).top;
+        var top = MediaQuery.paddingOf(context).top;
+        // During an IME/route transition our own box can still have an old
+        // size while a newly inserted ancestor does not. Check the complete
+        // transform chain rather than treating render.hasSize as sufficient.
+        if (render is RenderBox && _ancestorsHaveSize(render)) {
+          final measured = render.localToGlobal(Offset.zero).dy;
+          if (measured.isFinite) top = measured;
+        }
         final lift = (top + constraints.maxHeight - (height - inset)).clamp(
           0.0,
           inset,
@@ -26,4 +35,13 @@ class KeyboardOverlayLayout extends StatelessWidget {
       },
     ),
   );
+
+  static bool _ancestorsHaveSize(RenderObject render) {
+    RenderObject? current = render;
+    while (current != null) {
+      if (current is RenderBox && !current.hasSize) return false;
+      current = current.parent;
+    }
+    return true;
+  }
 }

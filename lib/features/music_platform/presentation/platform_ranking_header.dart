@@ -1,7 +1,9 @@
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../../shared/widgets/collection_header_chrome.dart';
 import '../../../shared/widgets/beta_popup_menu_button.dart';
 import 'dart:async';
 import '../../themes/beta_appearance.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 import '../../player/sharing/song_share_sheet.dart';
 import '../../../core/audio/playback_mode.dart';
 import 'package:flutter/material.dart';
@@ -488,7 +490,9 @@ class PlatformCollectionMasthead extends StatelessWidget {
             width: share == null ? 48 : CollectionHeaderMetrics.actionWidth,
             icon: Icon(
               Icons.more_horiz_rounded,
-              color: platform == MusicPlatform.netease
+              color: hasBikiniTheme(context)
+                  ? theme.colorScheme.primary
+                  : platform == MusicPlatform.netease
                   ? BetaAppearance.neteaseMenuDots
                   : BetaAppearance.systemRed(theme.brightness),
             ),
@@ -649,64 +653,79 @@ class PlatformRankingScrollShell extends StatefulWidget {
     required this.title,
     required this.child,
     this.enabled = true,
+    this.softEdges = false,
     this.onBack,
     super.key,
   });
   final String title;
   final Widget child;
-  final bool enabled;
+  final bool enabled, softEdges;
   final VoidCallback? onBack;
   @override
   State<PlatformRankingScrollShell> createState() => _RankingScrollShellState();
 }
 
 class _RankingScrollShellState extends State<PlatformRankingScrollShell> {
-  bool _collapsed = false;
+  double _titleProgress = 0;
   @override
   Widget build(BuildContext context) => !widget.enabled
       ? widget.child
       : NotificationListener<ScrollNotification>(
           onNotification: (scroll) {
             if (scroll.depth == 0 && scroll.metrics.axis == Axis.vertical) {
-              final next = scroll.metrics.pixels > 110;
-              if (next != _collapsed) setState(() => _collapsed = next);
+              final next = ((scroll.metrics.pixels - 100) / 36).clamp(0.0, 1.0);
+              if (next != _titleProgress) setState(() => _titleProgress = next);
             }
             return false;
           },
           child: Stack(
             fit: StackFit.expand,
             children: [
-              widget.child,
-              if (_collapsed)
+              if (widget.softEdges)
+                ScrollViewportEdges(child: widget.child)
+              else
+                widget.child,
+              if (_titleProgress > 0)
                 Positioned(
                   left: 0,
                   top: 0,
                   right: 0,
-                  child: ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                        child: Row(
-                          children: [
-                            BetaGlassBackButton(
-                              key: const ValueKey('ranking-collapsed-back'),
-                              onPressed: widget.onBack,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Text(
-                                widget.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: MusicTypography.headingSize,
-                                  fontWeight: MusicTypography.titleWeight,
-                                ),
+                  child: IgnorePointer(
+                    ignoring: _titleProgress < .65,
+                    child: Opacity(
+                      opacity: Curves.easeOut.transform(_titleProgress),
+                      child: Transform.translate(
+                        offset: Offset(0, -6 * (1 - _titleProgress)),
+                        child: ColoredBox(
+                          color: Theme.of(context).colorScheme.surface,
+                          child: SafeArea(
+                            bottom: false,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                              child: Row(
+                                children: [
+                                  BetaGlassBackButton(
+                                    key: const ValueKey(
+                                      'ranking-collapsed-back',
+                                    ),
+                                    onPressed: widget.onBack,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      widget.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: MusicTypography.headingSize,
+                                        fontWeight: MusicTypography.titleWeight,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

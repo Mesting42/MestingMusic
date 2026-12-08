@@ -1,6 +1,4 @@
 import '../../../shared/widgets/collection_track_search.dart';
-import '../../themes/theme_pack/bikini_scene.dart';
-import '../../themes/theme_pack/theme_pack.dart';
 import '../../themes/glass_interaction.dart';
 import '../../music_platform/qishui/qishui_providers.dart';
 import '../../music_platform/presentation/platform_home_visit.dart';
@@ -561,14 +559,33 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         hideQishuiAccessory &&
         !searching &&
         ref.watch(qishuiMusicLyricsProvider);
-    final root = _rootTab(widget.location);
-    final showShore =
-        hasBikiniTheme(context) &&
-        widget.chromeVisible &&
-        !searching &&
-        !_keyboardVisible &&
-        (root == 0 || root == 3) &&
-        !_tabNavigation.hasSecondaryPages(selected);
+    final landscapeTablet = mestingIsLandscapeTablet(
+      MediaQuery.sizeOf(context),
+    );
+    void selectTab(int index) {
+      appHaptic(context, AppHapticEvent.selection);
+      if (index == selected &&
+          _mini &&
+          !_tabNavigation.hasSecondaryPages(index) &&
+          !searching &&
+          _rootTab(widget.location) != null) {
+        _mini = false;
+        return;
+      }
+      if (index != selected) glassActivity?.expectMotion();
+      _endSearch();
+      _tabNavigation.request(
+        index: index,
+        currentIndex: _rootTab(widget.location) ?? -1,
+        navigate: (destination) {
+          if (!mounted) return;
+          _selected = destination;
+          _prepareAfterNavigation(destination);
+          context.go(betaMusicRoutes[destination]);
+        },
+      );
+    }
+
     final backDestination = betaMusicBackDestination(
       widget.location,
       tabRoot: betaMusicRoutes[selected],
@@ -590,7 +607,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         key: const ValueKey('beta6-official-glass-shell'),
         background: const MusicThemeBackground(child: SizedBox.expand()),
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        settings: betaMusicPillGlass(context),
+        settings: betaMusicPillGlass(context, opaquePerformance: true),
         edgeFade: false,
         resizeToAvoidBottomInset: false,
         body: Material(
@@ -605,112 +622,99 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
             },
             child: NotificationListener<ScrollNotification>(
               onNotification: _scroll,
-              child: Stack(
+              child: Row(
                 children: [
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: _searching,
-                      child: Offstage(
-                        // Keep the source mounted for its scroll state, but
-                        // stop painting once the opaque search page has landed.
-                        offstage: _searching && _searchMotion.isCompleted,
-                        child: ExcludeSemantics(
-                          excluding: _searching,
-                          child: TickerMode(
-                            enabled: !_searching,
-                            child: MestingAdaptiveContentFrame(
-                              child: QishuiLyricsNavigationHost(
-                                route: ModalRoute.of(context),
-                                child: Builder(
-                                  builder: (context) {
-                                    if (!showShore) return widget.child;
-                                    return BetaContentInsets(
-                                      bottom:
-                                          BetaContentInsets.bottomOf(context) +
-                                          42,
+                  if (landscapeTablet &&
+                      widget.chromeVisible &&
+                      !hideQishuiLyricsChrome)
+                    TabletMusicNavigation(
+                      selected: selected,
+                      soda: qishui,
+                      onSelected: selectTab,
+                      onSearch: () => _search(true),
+                    ),
+                  Expanded(
+                    key: const ValueKey('beta-music-content-pane'),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: _searching,
+                            child: Offstage(
+                              // Keep the source mounted for its scroll state, but
+                              // stop painting once the opaque search page has landed.
+                              offstage: _searching && _searchMotion.isCompleted,
+                              child: ExcludeSemantics(
+                                excluding: _searching,
+                                child: TickerMode(
+                                  enabled: !_searching,
+                                  child: MestingAdaptiveContentFrame(
+                                    child: QishuiLyricsNavigationHost(
+                                      route: ModalRoute.of(context),
                                       child: widget.child,
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (showShore)
-                    Builder(
-                      builder: (context) => Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: (BetaContentInsets.bottomOf(context) - 46)
-                            .clamp(0.0, double.infinity),
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 760),
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: 100,
-                              child: BikiniSceneView(
-                                scene: root == 3
-                                    ? BikiniScene.profile
-                                    : BikiniScene.discover,
-                                layout: BikiniSceneLayout.footer,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (_hasOpenedSearch)
-                    Positioned.fill(
-                      child: ExcludeFocus(
-                        excluding: !_searching,
-                        child: Offstage(
-                          offstage: !_searching && _searchMotion.isDismissed,
-                          child: TickerMode(
-                            enabled: !_searchMotion.isDismissed,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: (_) => !_searching,
-                              child: SlideTransition(
-                                position: _searchMotion.drive(
-                                  Tween<Offset>(
-                                    begin: const Offset(1, 0),
-                                    end: Offset.zero,
-                                  ).chain(
-                                    CurveTween(curve: Curves.easeOutCubic),
+                                    ),
                                   ),
                                 ),
-                                child: RepaintBoundary(
-                                  child: ColoredBox(
-                                    key: const ValueKey(
-                                      'beta10-search-surface',
-                                    ),
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.surface,
-                                    child: _SearchKeyboardInsets(
-                                      child: BetaEntranceReadiness(
-                                        ready: _searchMotion.isCompleted,
-                                        child: BetaEdgeBack(
-                                          onBack: _backSearch,
-                                          child: MusicSearchResultsBody(
-                                            key: _resultsKey,
-                                            onSearch: _submit,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_hasOpenedSearch)
+                          Positioned.fill(
+                            child: ExcludeFocus(
+                              excluding: !_searching,
+                              child: Offstage(
+                                offstage:
+                                    !_searching && _searchMotion.isDismissed,
+                                child: TickerMode(
+                                  enabled: !_searchMotion.isDismissed,
+                                  child:
+                                      NotificationListener<ScrollNotification>(
+                                        onNotification: (_) => !_searching,
+                                        child: SlideTransition(
+                                          position: _searchMotion.drive(
+                                            Tween<Offset>(
+                                              begin: const Offset(1, 0),
+                                              end: Offset.zero,
+                                            ).chain(
+                                              CurveTween(
+                                                curve: Curves.easeOutCubic,
+                                              ),
+                                            ),
+                                          ),
+                                          child: RepaintBoundary(
+                                            child: ColoredBox(
+                                              key: const ValueKey(
+                                                'beta10-search-surface',
+                                              ),
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.surface,
+                                              child: _SearchKeyboardInsets(
+                                                child: BetaEntranceReadiness(
+                                                  ready:
+                                                      _searchMotion.isCompleted,
+                                                  child: BetaEdgeBack(
+                                                    onBack: _backSearch,
+                                                    child:
+                                                        MusicSearchResultsBody(
+                                                          key: _resultsKey,
+                                                          onSearch: _submit,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                      ],
                     ),
+                  ),
                 ],
               ),
             ),
@@ -731,84 +735,88 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
                     type: MaterialType.transparency,
                     child: ValueListenableBuilder<bool>(
                       valueListenable: _compact,
-                      builder: (context, compact, _) => BetaMusicBottomBar(
-                        selectedIndex: selected,
-                        soda: qishui,
-                        isSearchActive: compact || searching,
-                        inline: compact && !searching,
-                        // Tab selection changes independently of the accessory.
-                        // Keep its widget identity until the placement changes.
-                        accessory: !hasTrack || hideQishuiAccessory
-                            ? null
-                            : compact && !searching
-                            ? const FloatingPlaybackPill(compact: true)
-                            : const FloatingPlaybackPill(),
-                        accessoryEnabled: !_keyboardVisible && !_searchFocused,
-                        onTouchStart: glassActivity?.expectMotion,
-                        onTabSelected: (index) {
-                          appHaptic(context, AppHapticEvent.selection);
-                          if (index == selected &&
-                              _mini &&
-                              !_tabNavigation.hasSecondaryPages(index) &&
-                              !searching &&
-                              _rootTab(widget.location) != null) {
-                            _mini = false;
-                            return;
-                          }
-                          if (index != selected) {
-                            glassActivity?.expectMotion();
-                          }
-                          _endSearch();
-                          _tabNavigation.request(
-                            index: index,
-                            currentIndex: _rootTab(widget.location) ?? -1,
-                            navigate: (destination) {
-                              if (!mounted) return;
-                              _selected = destination;
-                              _prepareAfterNavigation(destination);
-                              context.go(betaMusicRoutes[destination]);
-                            },
-                          );
-                        },
-                        searchConfig: GlassSearchBarConfig(
-                          searchIcon: const Icon(musicSearchIcon),
-                          contextMenuBuilder: buildBetaEditingMenu,
-                          selectionControls: betaTextSelectionControls,
-                          cursorColor: betaEditingBlue(context),
-                          controller: pageSearch?.text ?? _searchText,
-                          focusNode: pageSearch?.focus ?? _focus,
-                          textInputAction: TextInputAction.search,
-                          // Compact navigation shares the field's shape, but only
-                          // an explicit search session may open the system keyboard.
-                          autoFocusOnExpand: searching,
-                          onSearchFocusChanged: _searchFocusChanged,
-                          showsCancelButton: true,
-                          expandWhenActive: !compact || searching,
-                          hintText: pageSearch?.hintText ?? '搜索歌曲、歌手',
-                          onSearchToggle: (active) {
-                            appHaptic(context, AppHapticEvent.selection);
-                            _search(active);
-                          },
+                      builder: (context, compact, _) =>
+                          landscapeTablet && !searching
+                          ? hasTrack &&
+                                    !hideQishuiAccessory &&
+                                    !_keyboardVisible
+                                ? SafeArea(
+                                    top: false,
+                                    minimum: const EdgeInsets.fromLTRB(
+                                      18,
+                                      0,
+                                      18,
+                                      12,
+                                    ),
+                                    child: Center(
+                                      heightFactor: 1,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 660,
+                                        ),
+                                        child: const FloatingPlaybackPill(),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink()
+                          : BetaMusicBottomBar(
+                              selectedIndex: selected,
+                              soda: qishui,
+                              isSearchActive: compact || searching,
+                              inline: compact && !searching,
+                              // Tab selection changes independently of the accessory.
+                              // Keep its widget identity until the placement changes.
+                              accessory: !hasTrack || hideQishuiAccessory
+                                  ? null
+                                  : compact && !searching
+                                  ? const FloatingPlaybackPill(compact: true)
+                                  : const FloatingPlaybackPill(),
+                              accessoryEnabled:
+                                  !_keyboardVisible && !_searchFocused,
+                              onTouchStart: glassActivity?.expectMotion,
+                              onTabSelected: selectTab,
+                              searchConfig: GlassSearchBarConfig(
+                                searchIcon: const Icon(musicSearchIcon),
+                                contextMenuBuilder: buildBetaEditingMenu,
+                                selectionControls: betaTextSelectionControls,
+                                cursorColor: betaEditingBlue(context),
+                                controller: pageSearch?.text ?? _searchText,
+                                focusNode: pageSearch?.focus ?? _focus,
+                                textInputAction: TextInputAction.search,
+                                // Compact navigation shares the field's shape, but only
+                                // an explicit search session may open the system keyboard.
+                                autoFocusOnExpand: searching,
+                                onSearchFocusChanged: _searchFocusChanged,
+                                showsCancelButton: true,
+                                expandWhenActive: !compact || searching,
+                                hintText: pageSearch?.hintText ?? '搜索歌曲、歌手',
+                                onSearchToggle: (active) {
+                                  appHaptic(context, AppHapticEvent.selection);
+                                  _search(active);
+                                },
 
-                          onChanged:
-                              pageSearch?.changed ??
-                              (text) => ref
-                                  .read(musicSearchControllerProvider.notifier)
-                                  .setQuery(text),
-                          onSubmitted: pageSearch?.submit ?? _submit,
-                          trailingBuilder: (context) => BetaGlassAction(
-                            label: '搜索',
-                            compact: true,
-                            icon: Icons.arrow_upward_rounded,
-                            blue: true,
-                            onPressed: () => pageSearch != null
-                                ? pageSearch.submit(pageSearch.text.text)
-                                : _submit(_searchText.text),
-                          ),
-                          cancelButtonSemanticLabel: '关闭搜索',
-                          clearButtonSemanticLabel: '清空搜索',
-                        ),
-                      ),
+                                onChanged:
+                                    pageSearch?.changed ??
+                                    (text) => ref
+                                        .read(
+                                          musicSearchControllerProvider
+                                              .notifier,
+                                        )
+                                        .setQuery(text),
+                                onSubmitted: pageSearch?.submit ?? _submit,
+                                trailingBuilder: (context) => BetaGlassAction(
+                                  label: '搜索',
+                                  compact: true,
+                                  icon: Icons.arrow_upward_rounded,
+                                  blue: true,
+                                  onPressed: () => pageSearch != null
+                                      ? pageSearch.submit(pageSearch.text.text)
+                                      : _submit(_searchText.text),
+                                ),
+                                cancelButtonSemanticLabel: '关闭搜索',
+                                clearButtonSemanticLabel: '清空搜索',
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -858,6 +866,9 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
           builder: (context, compact, child) => BetaContentInsets(
             bottom: !widget.chromeVisible || hideQishuiLyricsChrome
                 ? 0
+                : landscapeTablet && !searching
+                ? (hasTrack && !hideQishuiAccessory ? 78 : 12) +
+                      MediaQuery.viewPaddingOf(context).bottom
                 : (compact && !_anySearch) || hideQishuiAccessory
                 ? BetaContentInsets.compactMusicBottomOf(context)
                 : BetaContentInsets.musicChromeBottomOf(context),

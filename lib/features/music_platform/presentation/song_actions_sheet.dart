@@ -32,6 +32,7 @@ import 'platform_comments_page.dart';
 import '../../audiobooks/audiobook_models.dart';
 import 'platform_feedback.dart';
 import '../../themes/music_typography.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 
 class SongMenuExtraAction {
   const SongMenuExtraAction(
@@ -59,38 +60,48 @@ class SongActionsButton extends ConsumerWidget {
   final bool favorites, enabled, playable;
   final List<SongMenuExtraAction> extras;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Semantics(
-    label: defaultTargetPlatform == TargetPlatform.android ? '歌曲操作' : null,
-    child: IconButton(
-      key: ValueKey('song-actions-${track.id}'),
-      tooltip: defaultTargetPlatform == TargetPlatform.android ? null : '歌曲操作',
-      onPressed: enabled
-          ? () => showSongActions(
-              context,
-              ref,
-              track,
-              favorites: favorites,
-              playable: playable,
-              extras: extras,
-            )
-          : null,
-      icon: Icon(
-        Icons.more_vert_rounded,
-        size: 23,
-        color:
-            enabled &&
-                (track.source == TrackSource.netease ||
-                    ref.watch(
-                          platformAccountProvider.select(
-                            (s) => s.value?.platform,
-                          ),
-                        ) ==
-                        MusicPlatform.netease)
-            ? BetaAppearance.neteaseMenuDots
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bikini = hasBikiniTheme(context);
+    final colors = Theme.of(context).colorScheme;
+    final netease =
+        !bikini &&
+        enabled &&
+        (track.source == TrackSource.netease ||
+            ref.watch(
+                  platformAccountProvider.select((s) => s.value?.platform),
+                ) ==
+                MusicPlatform.netease);
+    return Semantics(
+      label: defaultTargetPlatform == TargetPlatform.android ? '歌曲操作' : null,
+      child: IconButton(
+        key: ValueKey('song-actions-${track.id}'),
+        tooltip: defaultTargetPlatform == TargetPlatform.android
+            ? null
+            : '歌曲操作',
+        style: bikini
+            ? IconButton.styleFrom(
+                backgroundColor: colors.surfaceContainerHighest,
+                foregroundColor: colors.onSurface,
+              )
             : null,
+        onPressed: enabled
+            ? () => showSongActions(
+                context,
+                ref,
+                track,
+                favorites: favorites,
+                playable: playable,
+                extras: extras,
+              )
+            : null,
+        icon: Icon(
+          Icons.more_vert_rounded,
+          size: 23,
+          color: netease ? BetaAppearance.neteaseMenuDots : null,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Return an intent from the sheet and perform it through the original audio,

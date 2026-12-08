@@ -1,3 +1,4 @@
+import '../../music_platform/presentation/platform_avatar.dart';
 import '../../music_platform/presentation/platform_app_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,7 @@ class _BetaWelcomePageState extends ConsumerState<BetaWelcomePage> {
     ref.read(sharedPreferencesProvider),
   );
   bool _opening = false;
+  bool _restoringLastLogin = false;
   Future<bool> _consent() async {
     if (!_accepted) {
       showMusicNotice(
@@ -68,7 +70,10 @@ class _BetaWelcomePageState extends ConsumerState<BetaWelcomePage> {
 
   Future<void> _lastLogin(LastLoginInfo login, {bool forget = false}) async {
     if (_opening) return;
-    setState(() => _opening = true);
+    setState(() {
+      _opening = true;
+      _restoringLastLogin = !forget;
+    });
     try {
       final account = ref.read(platformAccountProvider.notifier);
       if (forget) {
@@ -95,7 +100,12 @@ class _BetaWelcomePageState extends ConsumerState<BetaWelcomePage> {
         _lastLoginNotice(forget ? '忘记账号未完成，请重试' : '暂时无法恢复登录，请重试或使用普通登录');
       }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) {
+        setState(() {
+          _opening = false;
+          _restoringLastLogin = false;
+        });
+      }
     }
   }
 
@@ -218,27 +228,37 @@ class _BetaWelcomePageState extends ConsumerState<BetaWelcomePage> {
                   subtitle: last.nickname.isEmpty
                       ? last.platform.label
                       : '${last.platform.label} · ${last.nickname}',
-                  leading: PlatformAppIcon(last.platform),
+                  leading: last.avatarUrl.isEmpty
+                      ? PlatformAppIcon(last.platform)
+                      : PlatformAvatar(url: last.avatarUrl, size: 44),
                   highlight: true,
                   onTap: _opening ? null : () => _lastLogin(last),
                   // Keep the menu in the card, with its own hit target.
-                  trailing: PopupMenuButton<bool>(
-                    key: const ValueKey('welcome-last-login-menu'),
-                    icon: const Icon(Icons.more_horiz_rounded),
-                    tooltip: '上次登录账号选项',
-                    enabled: !_opening,
-                    onSelected: (_) => _lastLogin(last, forget: true),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        key: ValueKey('welcome-forget-last-login'),
-                        value: true,
-                        child: Text('忘记此账号'),
-                      ),
-                    ],
-                  ),
+                  trailing: _restoringLastLogin
+                      ? Semantics(
+                          label: '正在恢复上次登录',
+                          child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: BetaActivityIndicator(),
+                          ),
+                        )
+                      : PopupMenuButton<bool>(
+                          key: const ValueKey('welcome-last-login-menu'),
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          tooltip: '上次登录账号选项',
+                          enabled: !_opening,
+                          onSelected: (_) => _lastLogin(last, forget: true),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              key: ValueKey('welcome-forget-last-login'),
+                              value: true,
+                              child: Text('忘记此账号'),
+                            ),
+                          ],
+                        ),
                 ),
                 const SizedBox(height: 10),
               ],

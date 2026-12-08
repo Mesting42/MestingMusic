@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../music_platform/platform_profile_provider.dart';
 import '../music_platform/presentation/platform_avatar.dart';
 import 'kugou_friend_listen_controller.dart';
 
@@ -15,6 +16,8 @@ class KugouPairPlaybackStatus extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.watch(kugouFriendListenControllerProvider);
     if (controller == null) return fallback;
+    final owner = controller.repository.owner;
+    final avatar = ref.watch(platformAccountAvatarProvider(owner.ownerId));
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -28,10 +31,7 @@ class KugouPairPlaybackStatus extends ConsumerWidget {
               height: 16,
               child: Stack(
                 children: [
-                  PlatformAvatar(
-                    url: controller.repository.owner.avatarUrl,
-                    size: 16,
-                  ),
+                  PlatformAvatar(url: avatar, size: 16),
                   Positioned(
                     left: 10,
                     child: PlatformAvatar(url: peer.avatar, size: 16),

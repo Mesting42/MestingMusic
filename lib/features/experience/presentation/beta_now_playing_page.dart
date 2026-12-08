@@ -1,3 +1,5 @@
+import '../../music_platform/data/linked_music_mvs.dart';
+import '../../music_platform/linked_music_providers.dart';
 import '../../music_platform/domain/platform_session.dart';
 import '../../themes/beta_appearance.dart';
 import 'dart:math' as math;
@@ -68,6 +70,18 @@ import '../../themes/music_typography.dart';
 /// GEOMETRY: One bounded column, generous artwork, compact song identity.
 /// BEHAVIOR: One audio handler; short windows scroll without squeezing controls.
 /// ACCESS: TextScaler, native button targets, reduced motion, semantic actions.
+// Use the same recording rules as the detail page. Pending or failed
+// lookups leave the direct route available so its normal retry UI can work.
+final _playerMvAvailability = StreamProvider.autoDispose
+    .family<LinkedMusicMvs, Track>((ref, track) {
+      return discoverLinkedMusicMvs(
+        track,
+        isCurrent: () => ref.mounted,
+        repositories: (source) =>
+            ref.read(linkedMvSourceProvider(source).future),
+      );
+    });
+
 class BetaNowPlayingPage extends ConsumerStatefulWidget {
   const BetaNowPlayingPage({
     this.lyricsInitially = false,
@@ -403,14 +417,21 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     // follows the full screen's center while the two panes stay inside it.
     final handleOffset = (padding.right - padding.left) / 2;
     final detail = !landscape && (_lyrics || _queue);
-    final milkTea = style == PlayerVisualStyle.milkTea && !detail && !landscape;
+    final milkTeaCover =
+        style == PlayerVisualStyle.milkTea && !detail && !landscape;
     final classic = style == PlayerVisualStyle.classic && !detail && !landscape;
     final theme = Theme.of(context);
-    final bikini = hasBikiniTheme(context) && !milkTea && !landscape;
+    final bikini = hasBikiniTheme(context) && !landscape;
+    // The art transition keeps the selected cover style. The active theme
+    // owns the surrounding surface, navigation, and transport.
+    final milkTea = milkTeaCover && !bikini;
     // Lyrics and queue keep their established high-contrast reading surface.
     final brightWater =
         milkTea || (bikini && !detail && theme.brightness == Brightness.light);
-    final navigationInk = milkTea
+    // Both header buttons sit on the same theme accent surface.
+    final navigationInk = bikini
+        ? theme.colorScheme.onPrimaryContainer
+        : milkTea
         ? const Color(0xFF172F4D)
         : brightWater
         ? theme.colorScheme.onSurface
@@ -1007,15 +1028,27 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     final recommendation = ref.read(platformRecommendationSessionProvider);
     final track = ref.read(currentTrackProvider);
     final landscape = _isLandscape(context);
+    final canHaveMv =
+        track.source == TrackSource.netease ||
+        track.source == TrackSource.kugou;
+    final mv = canHaveMv ? ref.watch(_playerMvAvailability(track)).value : null;
+    final showMv =
+        canHaveMv &&
+        (mv == null ||
+            mv.discovering ||
+            mv.choices.isNotEmpty ||
+            mv.warnings.isNotEmpty);
     return PlayerMoreMenu(
-      foreground:
-          track.source == TrackSource.netease ||
-              ref.watch(
-                    platformAccountProvider.select(
-                      (state) => state.value?.platform,
-                    ),
-                  ) ==
-                  MusicPlatform.netease
+      track: track,
+      foreground: hasBikiniTheme(context)
+          ? foreground
+          : track.source == TrackSource.netease ||
+                ref.watch(
+                      platformAccountProvider.select(
+                        (state) => state.value?.platform,
+                      ),
+                    ) ==
+                    MusicPlatform.netease
           ? BetaAppearance.neteaseMenuDots
           : foreground,
       triggerGlassTint: landscape ? PlayerGlassButton.landscapeGlassTint : null,
@@ -1220,7 +1253,12 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
             ),
         ],
         [
-          const PlayerMenuAction('mv', '观看 MV', CupertinoIcons.play_rectangle),
+          if (showMv)
+            const PlayerMenuAction(
+              'mv',
+              '观看 MV',
+              CupertinoIcons.play_rectangle,
+            ),
           const PlayerMenuAction(
             'sleep-timer',
             '定时关闭',

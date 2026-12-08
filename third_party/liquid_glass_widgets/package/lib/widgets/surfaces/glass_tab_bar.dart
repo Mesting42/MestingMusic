@@ -476,6 +476,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     LiquidGlassSettings? settings,
     bool showIndicator = true,
     Color? indicatorColor,
+    Color? performanceSelectionColor,
     LiquidGlassSettings? indicatorSettings,
     double indicatorPinchStrength = 0.4,
     Color? selectedIconColor,
@@ -547,6 +548,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
           settings: settings,
           showIndicator: showIndicator,
           indicatorColor: indicatorColor,
+          performanceSelectionColor: performanceSelectionColor,
           indicatorSettings: indicatorSettings,
           indicatorPinchStrength: indicatorPinchStrength,
           selectedIconColor: selectedIconColor,
@@ -804,6 +806,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
       super.key,
       // Shared styling
       this.indicatorColor,
+      this.performanceSelectionColor,
       this.selectedIconColor,
       this.unselectedIconColor,
       this.selectedLabelColor,
@@ -903,6 +906,10 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
 
   /// Color of the pill indicator.
   final Color? indicatorColor;
+
+  /// Optional flat fill behind the selected searchable tab in Performance
+  /// mode. It follows selection even while the bar is idle.
+  final Color? performanceSelectionColor;
 
   /// Icon color for selected tab.
   final Color? selectedIconColor;
@@ -1543,6 +1550,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       settings: widget.settings,
       showIndicator: widget.showIndicator,
       indicatorColor: widget.indicatorColor,
+      performanceSelectionColor: widget.performanceSelectionColor,
       indicatorSettings: widget.indicatorSettings,
       indicatorPinchStrength: widget.indicatorPinchStrength,
       selectedIconColor: widget.selectedIconColor,

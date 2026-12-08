@@ -1,3 +1,7 @@
+import '../../themes/theme_pack/bikini_chat.dart';
+import '../../themes/theme_pack/bikini_character_badge.dart';
+import '../../themes/theme_pack/theme_pack.dart';
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -16,9 +20,12 @@ import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/models/track.dart';
 import '../../kugou_together/kugou_friend_listen_page.dart';
 import '../../kugou_together/kugou_friend_listen_repository.dart';
+import '../../kugou_together/kugou_invitation_card.dart';
 import '../../notifications/kugou_notice_history.dart';
 import '../../notifications/kugou_conversation_history.dart';
 import '../../notifications/notification_models.dart';
+import '../../notifications/notification_sources.dart'
+    show parseKugouNoticePoll;
 import '../../notifications/notification_target.dart';
 import '../data/kugou_official_api.dart';
 import '../data/kugou_message_center_store.dart';
@@ -30,6 +37,7 @@ import '../domain/kugou_private_message.dart';
 import '../domain/platform_session.dart';
 import '../domain/kugou_profile_background.dart';
 import '../music_platform_providers.dart';
+import '../platform_profile_provider.dart';
 import '../platform_artwork_providers.dart';
 import '../../themes/beta_appearance.dart';
 import 'platform_avatar.dart';
@@ -39,7 +47,6 @@ import 'kugou_voice_playback_button.dart';
 import 'kugou_chat_message_body.dart';
 import 'kugou_social_failure.dart';
 import 'kugou_message_history_widgets.dart';
-import 'together_invitation_card.dart';
 import 'kugou_profile_masthead.dart';
 import 'platform_design.dart';
 
@@ -136,7 +143,9 @@ class KugouSocialShortcuts extends StatelessWidget {
       horizontalTitleGap: 12,
       leading: Icon(
         icon,
-        color: BetaAppearance.accent(theme.brightness),
+        color: hasBikiniTheme(context)
+            ? theme.colorScheme.primary
+            : BetaAppearance.accent(theme.brightness),
         size: 22,
       ),
       title: Text(title),
@@ -1206,20 +1215,15 @@ class _KugouMessageCenterState extends ConsumerState<KugouMessageCenter> {
     }
     final ordered = _notices.values.toList()
       ..sort((a, b) => b.time.compareTo(a.time));
-    final seenTags = <String>{};
-    final conversations = _history.conversations;
-    final historyTags = conversations.map((row) => row.tag).toSet();
-    final peers = conversations
-        .where((row) => row.isPrivate)
-        .map((row) => row.peerId)
-        .toSet();
+    final conversations = _history.conversations.where((row) => row.isPrivate);
+    final peers = conversations.map((row) => row.peerId).toSet();
     final rows = [
       for (final event in ordered)
-        if (!historyTags.contains(event.target?.tag) &&
-            (event.target?.kind != NoticeTargetKind.conversation ||
-                (event.target!.id.isNotEmpty
-                    ? peers.add(event.target!.id)
-                    : seenTags.add(event.target!.tag))))
+        if (event.target case final target?
+            when target.kind == NoticeTargetKind.conversation &&
+                target.id.isNotEmpty &&
+                target.tag.startsWith('chat:') &&
+                peers.add(target.id))
           event,
     ];
     // Sort live preview rows and durable conversations on the same timeline.
@@ -1237,44 +1241,51 @@ class _KugouMessageCenterState extends ConsumerState<KugouMessageCenter> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceAround,
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    _shortcut(
-                      '点赞',
-                      CupertinoIcons.hand_thumbsup,
-                      () => _openNotices('点赞', 'likes'),
-                    ),
-                    _shortcut(
-                      '评论和@',
-                      CupertinoIcons.chat_bubble,
-                      () => _openNotices('评论和@', 'comments'),
-                    ),
-                    _shortcut(
-                      '新增粉丝',
-                      CupertinoIcons.person_add,
-                      () => openKugouSocialPage(
-                        context,
-                        KugouContactsScreen(
-                          owner: widget.owner,
-                          initial: KugouContacts.fans,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      _shortcut(
+                        '点赞',
+                        CupertinoIcons.hand_thumbsup,
+                        () => _openNotices('点赞', 'likes'),
+                        unread: _history.sectionUnread('likes'),
+                      ),
+                      _shortcut(
+                        '评论和@',
+                        CupertinoIcons.chat_bubble,
+                        () => _openNotices('评论和@', 'comments'),
+                        unread:
+                            _history.sectionUnread('comments') +
+                            _history.sectionUnread('mentions'),
+                      ),
+                      _shortcut(
+                        '新增粉丝',
+                        CupertinoIcons.person_add,
+                        () => openKugouSocialPage(
+                          context,
+                          KugouContactsScreen(
+                            owner: widget.owner,
+                            initial: KugouContacts.fans,
+                          ),
                         ),
                       ),
-                    ),
-                    _shortcut(
-                      '新增访客',
-                      CupertinoIcons.person_2,
-                      () => openKugouSocialPage(
-                        context,
-                        KugouContactsScreen(
-                          owner: widget.owner,
-                          initial: KugouContacts.visitors,
+                      _shortcut(
+                        '新增访客',
+                        CupertinoIcons.person_2,
+                        () => openKugouSocialPage(
+                          context,
+                          KugouContactsScreen(
+                            owner: widget.owner,
+                            initial: KugouContacts.visitors,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1292,15 +1303,31 @@ class _KugouMessageCenterState extends ConsumerState<KugouMessageCenter> {
                     ),
                     title: const Text('一起听邀请'),
                     subtitle: const Text('查看好友发来的历史邀请'),
-                    trailing: const Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 16,
-                    ),
-                    onTap: () => openKugouSocialPage(
-                      context,
-                      KugouFriendListenInvitesPage(widget.owner),
-                    ),
+                    trailing: _history.sectionUnread('invites') > 0
+                        ? KugouUnreadBadge(_history.sectionUnread('invites'))
+                        : const Icon(CupertinoIcons.chevron_right, size: 16),
+                    onTap: () {
+                      unawaited(_history.markSectionOpened('invites'));
+                      openKugouSocialPage(
+                        context,
+                        KugouFriendListenInvitesPage(widget.owner),
+                      );
+                    },
                   ),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(CupertinoIcons.bell)),
+                  title: const Text('系统消息'),
+                  subtitle: const Text('平台通知与酷狗听歌报告'),
+                  trailing: _history.sectionUnread('system') > 0
+                      ? KugouUnreadBadge(_history.sectionUnread('system'))
+                      : const Icon(CupertinoIcons.chevron_right, size: 16),
+                  onTap: () => _openNotices('系统消息', 'system'),
                 ),
               ),
             ),
@@ -1363,45 +1390,18 @@ class _KugouMessageCenterState extends ConsumerState<KugouMessageCenter> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  onTap: () {
-                    if (target?.kind == NoticeTargetKind.conversation) {
-                      openKugouSocialPage(
-                        context,
-                        KugouPrivateChat(
-                          widget.owner,
-                          KugouContact(
-                            id: target!.id,
-                            name: target.name,
-                            avatar: avatar,
-                          ),
-                          target: target,
-                        ),
-                      );
-                    } else if (target != null &&
-                        target.kind == NoticeTargetKind.togetherInvitation) {
-                      final invite = KugouFriendInvitation.fromTarget(target);
-                      if (invite != null) {
-                        openKugouSocialPage(
-                          context,
-                          KugouFriendListenInvitesPage(
-                            widget.owner,
-                            invitation: invite,
-                          ),
-                        );
-                      }
-                    } else if (target != null &&
-                        target.kind == NoticeTargetKind.user) {
-                      openKugouSocialPage(
-                        context,
-                        KugouUserProfilePage(
-                          widget.owner,
-                          KugouContact(id: target.id, name: target.name),
-                        ),
-                      );
-                    } else {
-                      _showNotice(item);
-                    }
-                  },
+                  onTap: () => openKugouSocialPage(
+                    context,
+                    KugouPrivateChat(
+                      widget.owner,
+                      KugouContact(
+                        id: target!.id,
+                        name: target.name,
+                        avatar: avatar,
+                      ),
+                      target: target,
+                    ),
+                  ),
                 );
               },
             ),
@@ -1429,27 +1429,79 @@ class _KugouMessageCenterState extends ConsumerState<KugouMessageCenter> {
     );
   }
 
-  Widget _shortcut(String label, IconData icon, VoidCallback action) =>
-      TextButton(
-        onPressed: action,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(radius: 22, child: Icon(icon, size: 21)),
-            const SizedBox(height: 5),
-            Text(label),
-          ],
-        ),
-      );
+  Widget _shortcut(
+    String label,
+    IconData icon,
+    VoidCallback action, {
+    int unread = 0,
+  }) => Expanded(
+    child: TextButton(
+      onPressed: action,
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              SizedBox(width: 32, height: 32, child: Icon(icon, size: 25)),
+              if (unread > 0)
+                Positioned(
+                  right: -10,
+                  top: -5,
+                  child: KugouUnreadBadge(unread),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    ),
+  );
 
   void _openNotices(String label, String section) {
-    final rows = _notices.values
-        .where(
-          (event) =>
-              event.target?.section == section ||
-              (section == 'comments' && event.target?.section == 'mentions'),
-        )
-        .toList();
+    final accepted = parseKugouNoticePoll(
+      {
+        'status': 1,
+        'list': [
+          ..._history.sectionMessages(section),
+          if (section == 'comments') ..._history.sectionMessages('mentions'),
+        ],
+      },
+      MusicPlatform.kugou,
+      ownerId: widget.owner.userId,
+    ).events;
+    bool inSection(MusicNotice event) {
+      final target = event.target;
+      if (section == 'system') {
+        return target?.kind != NoticeTargetKind.togetherInvitation &&
+            target?.kind != NoticeTargetKind.conversation &&
+            !const {'likes', 'comments', 'mentions'}.contains(target?.section);
+      }
+      return target?.section == section ||
+          (section == 'comments' && target?.section == 'mentions');
+    }
+
+    final combined = {
+      for (final event in _notices.values.where(inSection)) event.id: event,
+      for (final event in accepted) event.id: event,
+    };
+    final rows = combined.values.toList();
+    rows.sort((a, b) => b.time.compareTo(a.time));
+    unawaited(_history.markSectionOpened(section));
+    if (section == 'comments') {
+      unawaited(_history.markSectionOpened('mentions'));
+    }
     openKugouSocialPage(
       context,
       PlatformPageFrame(
@@ -1539,6 +1591,8 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
   bool _loadedHistory = false, _restoringCache = false;
   int? _relation;
   Timer? _updates;
+  String? _latestPeerAvatar;
+  DateTime _nextPeerProfileRead = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -1551,6 +1605,9 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
           (ModalRoute.of(context)?.isCurrent ?? true) &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(_load());
+        if (DateTime.now().isAfter(_nextPeerProfileRead)) {
+          unawaited(_loadRelation());
+        }
       }
     });
   }
@@ -1559,6 +1616,9 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
       _messages.values.toList()..sort((a, b) => a.time.compareTo(b.time));
 
   Future<void> _loadRelation() async {
+    // The relation response already contains the peer's current profile.
+    // Reuse it on visible chats without adding a second request per poll.
+    _nextPeerProfileRead = DateTime.now().add(const Duration(minutes: 1));
     try {
       final user = await ref
           .read(kugouSocialRepositoryProvider)
@@ -1567,7 +1627,16 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
       ref
           .read(kugouSocialRelationsProvider.notifier)
           .confirm(user.id, user.relation);
-      setState(() => _relation = user.relation);
+      setState(() {
+        _relation = user.relation;
+        if (user.avatar.isNotEmpty) _latestPeerAvatar = user.avatar;
+      });
+      await _history.restore();
+      if (!mounted) return;
+      final summary = _history.conversations
+          .where((row) => row.isPrivate && row.peerId == user.id)
+          .firstOrNull;
+      if (summary != null) await _history.confirmSender(summary, user);
     } on Object {
       // The chat remains usable when its optional relation subtitle is unknown.
     }
@@ -1895,9 +1964,11 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
   Widget build(BuildContext context) {
     final current = kugouSocialOwnerIsCurrent(ref, widget.owner);
     final theme = Theme.of(context).colorScheme;
+    final bikini = hasBikiniTheme(context);
     final rows = _ordered.reversed.toList(growable: false);
     final peerAvatar = current
-        ? _peerAvatar(ref, widget.owner, widget.user.id, widget.user.avatar)
+        ? _latestPeerAvatar ??
+              _peerAvatar(ref, widget.owner, widget.user.id, widget.user.avatar)
         : '';
     final confirmedRelation = ref.watch(
       kugouSocialRelationsProvider,
@@ -1911,6 +1982,8 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
       subtitle: days == null ? '' : '已互相关注$days天',
       musicChrome: false,
       actions: [
+        if (bikini && MediaQuery.sizeOf(context).width >= 330)
+          const BikiniCharacterBadge(BikiniCharacter.squidward, size: 38),
         TextButton(
           onPressed: current
               ? () => openKugouSocialPage(
@@ -1923,179 +1996,205 @@ class _KugouPrivateChatState extends ConsumerState<KugouPrivateChat> {
       ],
       child: !current
           ? const Center(child: Text('酷狗账号已变化'))
-          : Column(
-              children: [
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView.builder(
-                      reverse: true,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
-                      itemCount: rows.length + 1,
-                      itemBuilder: (context, index) {
-                        if (index == rows.length) {
-                          if (_error.isNotEmpty) return _Retry(_error, _load);
-                          if (_busy && rows.isEmpty) {
-                            return const Center(
-                              child: CupertinoActivityIndicator(),
+          : BikiniChatBackdrop(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ScrollViewportEdges(
+                        top: false,
+                        child: ListView.builder(
+                          reverse: true,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                          itemCount: rows.length + 1,
+                          itemBuilder: (context, index) {
+                            if (index == rows.length) {
+                              if (_error.isNotEmpty) {
+                                return _Retry(_error, _load);
+                              }
+                              if (_busy && rows.isEmpty) {
+                                return const Center(
+                                  child: CupertinoActivityIndicator(),
+                                );
+                              }
+                              if (_older) {
+                                return Center(
+                                  child: TextButton(
+                                    onPressed: () => _load(older: true),
+                                    child: const Text('查看更早消息'),
+                                  ),
+                                );
+                              }
+                              return const SizedBox.shrink();
+                            }
+                            final row = rows[index];
+                            final own = row.sender == widget.owner.userId;
+                            final time = kugouChatTime(
+                              row.time,
+                              index + 1 < rows.length
+                                  ? rows[index + 1].time
+                                  : null,
                             );
-                          }
-                          if (_older) {
-                            return Center(
-                              child: TextButton(
-                                onPressed: () => _load(older: true),
-                                child: const Text('查看更早消息'),
-                              ),
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        }
-                        final row = rows[index];
-                        final own = row.sender == widget.owner.userId;
-                        final time = kugouChatTime(
-                          row.time,
-                          index + 1 < rows.length ? rows[index + 1].time : null,
-                        );
-                        if (row.isFriendship) {
-                          return Column(
-                            key: ValueKey(row.id),
-                            children: [
-                              if (time.isNotEmpty) KugouChatTimeSeparator(time),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  18,
-                                  8,
-                                  18,
-                                  8,
-                                ),
-                                child: Text(
-                                  row.text,
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: theme.onSurfaceVariant),
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        final invite = row.togetherInvitation == null
-                            ? null
-                            : KugouFriendInvitation.decode({
-                                'message': row.togetherInvitation,
-                                'addtime': row.time,
-                              });
-                        final bubble = Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Row(
-                            mainAxisAlignment: own
-                                ? MainAxisAlignment.end
-                                : MainAxisAlignment.start,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (!own) ...[
-                                GestureDetector(
-                                  onTap: () => openKugouSocialPage(
-                                    context,
-                                    KugouUserProfilePage(
-                                      widget.owner,
-                                      widget.user,
+                            if (row.isFriendship) {
+                              return Column(
+                                key: ValueKey(row.id),
+                                children: [
+                                  if (time.isNotEmpty)
+                                    KugouChatTimeSeparator(time),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      18,
+                                      8,
+                                      18,
+                                      8,
+                                    ),
+                                    child: Text(
+                                      row.text,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: theme.onSurfaceVariant,
+                                          ),
                                     ),
                                   ),
-                                  child: PlatformAvatar(
-                                    url: peerAvatar,
-                                    size: 34,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Flexible(
-                                child: invite != null
-                                    ? TogetherInvitationCard(
-                                        title: invite.song,
-                                        artist: invite.artist,
-                                        cover: invite.cover,
-                                        onJoin: () => openKugouSocialPage(
-                                          context,
-                                          KugouFriendListenInvitesPage(
-                                            widget.owner,
-                                            invitation: invite,
-                                          ),
+                                ],
+                              );
+                            }
+                            final invite = KugouFriendInvitation.fromMessage(
+                              row,
+                            );
+                            final bubbleInk = own
+                                ? theme.onPrimary
+                                : theme.onSurface;
+                            final message = row.voice != null
+                                ? Builder(
+                                    builder: (context) =>
+                                        KugouVoicePlaybackButton(
+                                          voice: row.voice!,
+                                          id: row.id,
+                                          active: _activeVoice,
+                                          color: bikini
+                                              ? DefaultTextStyle.of(
+                                                      context,
+                                                    ).style.color ??
+                                                    bubbleInk
+                                              : bubbleInk,
                                         ),
-                                      )
-                                    : DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: own
-                                              ? theme.primary
-                                              : theme.surfaceContainerHigh,
-                                          borderRadius: BorderRadius.circular(
-                                            17,
-                                          ),
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 13,
-                                            vertical: 10,
-                                          ),
-                                          child: row.voice != null
-                                              ? KugouVoicePlaybackButton(
-                                                  voice: row.voice!,
-                                                  id: row.id,
-                                                  active: _activeVoice,
-                                                  color: own
-                                                      ? theme.onPrimary
-                                                      : theme.onSurface,
-                                                )
-                                              : KugouChatMessageBody(
-                                                  text: row.text,
-                                                  image: row.image,
-                                                  song: row.song,
-                                                  style: TextStyle(
-                                                    color: own
-                                                        ? theme.onPrimary
-                                                        : theme.onSurface,
-                                                  ),
-                                                ),
+                                  )
+                                : KugouChatMessageBody(
+                                    text: row.text,
+                                    image: row.image,
+                                    song: row.song,
+                                    style: bikini
+                                        ? null
+                                        : TextStyle(color: bubbleInk),
+                                  );
+                            final bubble = Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                mainAxisAlignment: own
+                                    ? MainAxisAlignment.end
+                                    : MainAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (!own) ...[
+                                    GestureDetector(
+                                      onTap: () => openKugouSocialPage(
+                                        context,
+                                        KugouUserProfilePage(
+                                          widget.owner,
+                                          widget.user,
                                         ),
                                       ),
+                                      child: PlatformAvatar(
+                                        url: peerAvatar,
+                                        size: 34,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Flexible(
+                                    child: invite != null
+                                        ? KugouInvitationCard(
+                                            owner: widget.owner,
+                                            invitation: invite,
+                                          )
+                                        : bikini
+                                        ? ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 300,
+                                            ),
+                                            child: BikiniChatBubble(
+                                              mine: own,
+                                              child: message,
+                                            ),
+                                          )
+                                        : DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: own
+                                                  ? theme.primary
+                                                  : theme.surfaceContainerHigh,
+                                              borderRadius:
+                                                  BorderRadius.circular(17),
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 13,
+                                                    vertical: 10,
+                                                  ),
+                                              child: message,
+                                            ),
+                                          ),
+                                  ),
+                                  if (own) ...[
+                                    const SizedBox(width: 8),
+                                    PlatformAvatar(
+                                      url: ref.watch(
+                                        platformAccountAvatarProvider(
+                                          widget.owner.ownerId,
+                                        ),
+                                      ),
+                                      size: 34,
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (own) ...[
-                                const SizedBox(width: 8),
-                                PlatformAvatar(
-                                  url: widget.owner.avatarUrl,
-                                  size: 34,
-                                ),
+                            );
+                            return Column(
+                              key: ValueKey(row.id),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (time.isNotEmpty)
+                                  KugouChatTimeSeparator(time),
+                                bubble,
                               ],
-                            ],
-                          ),
-                        );
-                        return Column(
-                          key: ValueKey(row.id),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (time.isNotEmpty) KugouChatTimeSeparator(time),
-                            bubble,
-                          ],
-                        );
-                      },
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                if (_target != null)
-                  KugouChatComposer(
-                    key: ValueKey(widget.user.id),
-                    controller: _input,
-                    sending: _sending,
-                    keyboardVisible:
-                        MediaQuery.viewInsetsOf(context).bottom > 0,
-                    onSend: _send,
-                    hintText: '发私信',
-                    onVoice: _sendVoice,
-                    onPrepareVoice: _prepareVoice,
-                    onImage: _sendImage,
-                    onSong: _sendSong,
-                  ),
-              ],
+                  if (_target != null)
+                    KugouChatComposer(
+                      key: ValueKey(widget.user.id),
+                      controller: _input,
+                      sending: _sending,
+                      keyboardVisible:
+                          MediaQuery.viewInsetsOf(context).bottom > 0,
+                      onSend: _send,
+                      hintText: '发私信',
+                      onVoice: _sendVoice,
+                      onPrepareVoice: _prepareVoice,
+                      onImage: _sendImage,
+                      onSong: _sendSong,
+                    ),
+                ],
+              ),
             ),
     );
   }

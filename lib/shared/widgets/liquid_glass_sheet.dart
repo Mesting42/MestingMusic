@@ -8,6 +8,7 @@ import '../../features/themes/glass_interaction.dart';
 
 import '../../core/platform/distribution_channel.dart';
 import '../../features/themes/music_theme_tokens.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 import '../layout/adaptive_layout.dart';
 import 'beta_content_insets.dart';
 import 'beta_glass_rendering.dart';
@@ -32,6 +33,7 @@ Future<T?> showLiquidGlassBottomSheet<T>({
   bool showTopHighlight = true,
   bool showShadow = true,
   bool showDecorativeGlow = true,
+  bool retainInteractiveContent = false,
   double blurSigma = 24,
   BorderRadius? borderRadius,
   Color? surfaceColor,
@@ -161,6 +163,7 @@ Future<T?> showLiquidGlassBottomSheet<T>({
           showTopHighlight: showTopHighlight,
           showShadow: showShadow,
           showDecorativeGlow: showDecorativeGlow,
+          retainInteractiveContent: retainInteractiveContent,
           blurSigma: blurSigma,
           lightweightFrost:
               lightweightFrost ||
@@ -221,6 +224,7 @@ class LiquidGlassSurface extends StatelessWidget {
     this.showDecorativeGlow = true,
     this.blurSigma = 24,
     this.lightweightFrost = false,
+    this.retainInteractiveContent = false,
     this.surfaceColor,
     this.surfaceColorBuilder,
     super.key,
@@ -234,6 +238,7 @@ class LiquidGlassSurface extends StatelessWidget {
   final bool showDecorativeGlow;
   final double blurSigma;
   final bool lightweightFrost;
+  final bool retainInteractiveContent;
   final Color? surfaceColor;
   final Color Function(BuildContext context)? surfaceColorBuilder;
 
@@ -256,7 +261,7 @@ class LiquidGlassSurface extends StatelessWidget {
       showDragHandle: showDragHandle,
       showTopHighlight: showTopHighlight,
       showDecorativeGlow: showDecorativeGlow,
-      content: content,
+      content: retainInteractiveContent ? const SizedBox.expand() : content,
       tokens: tokens,
       scheme: scheme,
       dark: dark,
@@ -293,7 +298,19 @@ class LiquidGlassSurface extends StatelessWidget {
                 ]
               : null,
         ),
-        child: ClipRRect(borderRadius: borderRadius, child: material),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          // Adaptive glass swaps the backdrop when scrolling begins. Layer the
+          // interactive child alongside it so the active gesture survives.
+          child: retainInteractiveContent
+              ? Stack(
+                  children: [
+                    Positioned.fill(child: IgnorePointer(child: material)),
+                    content,
+                  ],
+                )
+              : material,
+        ),
       ),
     );
   }
@@ -328,10 +345,12 @@ class _LiquidGlassSurfaceBody extends StatelessWidget {
   Widget build(BuildContext context) {
     // The old blur included the dimmed page behind the sheet. Mix some of that
     // tone into the gradient while keeping underlying text from bleeding through.
-    final glass = lightweightFrost && !dark
+    // Theme packs already choose a readable surface for the dense frost.
+    final shadeFrost = lightweightFrost && !dark && !hasBikiniTheme(context);
+    final glass = shadeFrost
         ? Color.lerp(tokens.glass, scheme.scrim, .16)!
         : tokens.glass;
-    final strongGlass = lightweightFrost && !dark
+    final strongGlass = shadeFrost
         ? Color.lerp(tokens.glassStrong, scheme.scrim, .18)!
         : tokens.glassStrong;
     const frostOpacity = .985;

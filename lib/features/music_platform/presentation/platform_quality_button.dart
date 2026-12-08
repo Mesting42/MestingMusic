@@ -1,3 +1,4 @@
+import '../../themes/theme_pack/theme_pack.dart';
 import '../../../shared/widgets/playback_rhythm_glyph.dart';
 import '../../../shared/widgets/beta_glass_popover.dart';
 import '../../../shared/widgets/beta_content_reveal.dart';
@@ -202,8 +203,14 @@ class _QualityDialog extends ConsumerWidget {
     final actual = PlatformAudioQuality.fromCode(track.playbackQuality);
     final origin = playbackAudioOrigin(track);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final ink = dark ? Colors.white : const Color(0xFF202024);
-    final accent = BetaAppearance.accent(Theme.of(context).brightness);
+    final colors = Theme.of(context).colorScheme;
+    final bikini = hasBikiniTheme(context);
+    final ink = bikini
+        ? colors.onSurface
+        : (dark ? Colors.white : const Color(0xFF202024));
+    final accent = bikini
+        ? colors.primary
+        : BetaAppearance.accent(colors.brightness);
     final qualities = supported && !limited
         ? ref.watch(platformPlaybackQualitiesProvider(track))
         : null;
@@ -491,10 +498,11 @@ class PlatformQualityButton extends ConsumerWidget {
       return BetaGlassButton(
         key: const ValueKey('player-actual-quality-badge'),
         label: '音质，$label',
+        themeSurface: true,
         height: 34,
         horizontalPadding: 10,
         borderRadius: 10,
-        overArtwork: badgeOverArtwork,
+        overArtwork: badgeOverArtwork && !hasBikiniTheme(context),
         onPressed: switching
             ? null
             : () => showPlatformQualityPicker(context, ref),

@@ -6,6 +6,7 @@ import '../../auth/presentation/beta_welcome_page.dart';
 import '../../auth/presentation/entry_glass.dart';
 import '../domain/platform_session.dart';
 import '../music_platform_providers.dart';
+import '../platform_profile_provider.dart';
 import 'platform_avatar.dart';
 import 'platform_home_visit.dart';
 import 'platform_login_options_page.dart';
@@ -85,7 +86,14 @@ class _NeteaseAccountsState extends ConsumerState<NeteaseAccountsPage> {
                       EntryChoiceTile(
                         key: ValueKey('netease-account-${row.userId}'),
                         title: row.nickname.isEmpty ? '网易云账号' : row.nickname,
-                        leading: PlatformAvatar(url: row.avatarUrl, size: 42),
+                        leading: PlatformAvatar(
+                          url: row.ownerId == active?.ownerId
+                              ? ref.watch(
+                                  platformAccountAvatarProvider(row.ownerId),
+                                )
+                              : row.avatarUrl,
+                          size: 42,
+                        ),
                         selected: row.ownerId == active?.ownerId,
                         busy: _switching == row.userId,
                         onTap:

@@ -7,7 +7,7 @@
 <p><strong>An Apple Music–inspired player for Android and Windows, built with Flutter.</strong><br />
 在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验 Apple Music 风格的播放器、大字歌词与液态玻璃界面。</p>
 
-[![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#正式版本) [![Android 1.2.5](https://img.shields.io/badge/Android-1.2.5-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) [![Windows 1.0.34](https://img.shields.io/badge/Windows-1.0.34-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258)
+[![Flutter 3.41.9](https://img.shields.io/badge/Flutter-3.41.9-02569B?logo=flutter)](docs/BUILD.md) [![Platform: Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-green)](#正式版本) [![Android 1.2.8](https://img.shields.io/badge/Android-1.2.8-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) [![Windows 1.0.37](https://img.shields.io/badge/Windows-1.0.37-blue)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268)
 
 <p>
   <a href="docs/SOURCE.md">项目说明</a> ·
@@ -47,15 +47,15 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 | 系统 | 当前正式版 | Release 附件 |
 | --- | --- | --- |
-| Android ARM64 | 1.2.5（233） | [APK 与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) |
-| Windows 10/11 x64 | 1.0.34（258） | [安装版、便携版与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258) |
+| Android ARM64 | 1.2.8（245） | [APK 与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) |
+| Windows 10/11 x64 | 1.0.37（268） | [安装版、便携版与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268) |
 
 安装、覆盖升级、便携包解压及校验方法见[下载与安装](docs/DOWNLOAD.md)。
 
 ## <img src="docs/readme-icons/history.png" width="23" height="20" alt="" />版本历史
 
-- **Android 1.2.5**支持按歌名、歌手或专辑在网易云和酷狗音乐库中筛选歌曲，修复标签栏玻璃胶囊裁切，改善网易云遇到不可用音源时的自动续播。
-- **Windows 1.0.34**更新蓝白粒子鲸与五彩琉璃神凤歌词特效，调整音源和下载音质弹窗，修正网易云一起听累计时长的读取与刷新。
+- **Android 1.2.8**　改进头像同步，补齐比奇堡菜单、音乐库、搜索和底部导航配色，调整「我的」页装饰。
+- **Windows 1.0.37**　修复酷狗授权二维码，改进代理连接、好友资料和私信同步，并调整私聊输入区。
 
 [查看各版本的完整更新记录](CHANGELOG.md)
 
@@ -63,20 +63,20 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 ## <img src="docs/readme-icons/features.png" width="23" height="20" alt="" />功能特性
 
-本节对应 Android **1.2.5（233）** 和 Windows **1.0.34（258）**。账号、地区、曲目权益及平台服务状态会影响实际可用性。
+本节对应 Android **1.2.8（245）** 和 Windows **1.0.37（268）**。账号、地区、曲目权益及平台服务状态会影响实际可用性。
 
 ### 网易云音乐
 
 - **发现与搜索**　浏览推荐、排行榜、精品歌单、新碟与私人 FM。可搜索歌曲、专辑、歌手等内容，并查看可用的歌曲评论和 MV。
-- **音乐库与云盘**　查看喜欢的音乐、创建或收藏的歌单、最近播放和音乐云盘。云盘支持通过文件选择器上传，Android 1.2.5 可在音乐库歌曲页按歌名、歌手或专辑筛选收藏。
+- **音乐库与云盘**　查看喜欢的音乐、创建或收藏的歌单、最近播放和音乐云盘。云盘支持通过文件选择器上传，Android 1.2.8 可在音乐库歌曲页按歌名、歌手或专辑筛选收藏。
 - **播放与下载**　查看实际音源和可用音质。会员下载按曲目核验官方档位资格，下载音质和来源可独立选择。Android 自动续播遇到不可用音源或音频打开失败时会尝试下一首。
-- **账号与互动**　支持多账号切换、个人资料、状态、消息、签到和会员服务入口，以及听歌识曲。可邀请好友一起听、通过私信卡片加入房间，并在播放器查看房间状态。Windows 1.0.34 修正了按好友读取和刷新官方一起听累计时长的逻辑。
+- **账号与互动**　支持多账号切换、个人资料、状态、消息、签到和会员服务入口，以及听歌识曲。可邀请好友一起听、通过私信卡片加入房间，并在播放器查看房间状态。Windows 可按好友读取和刷新官方一起听累计时长。
 - **听歌足迹**　云村听歌足迹支持按周、月、年查看平台统计和可用的唱片墙。符合条件的实际播放可提交官方统计，入账以平台读回结果为准。
 
 ### 酷狗音乐
 
 - **发现与搜索**　查看推荐、榜单、歌单、歌曲、歌手、专辑与可用的 MV，也可打开有声书和听歌识曲。
-- **音乐库与播放**　管理喜欢的音乐、歌单、收藏与最近播放，查看已下载内容，按资源与账号权限选择可用音质。Android 1.2.5 支持按歌名、歌手或专辑筛选收藏歌曲。
+- **音乐库与播放**　管理喜欢的音乐、歌单、收藏与最近播放，查看已下载内容，按资源与账号权限选择可用音质。Android 1.2.8 支持按歌名、歌手或专辑筛选收藏歌曲。
 - **个人中心**　支持多账号切换，提供听歌统计、乐龄、听歌等级、徽章、好友、访客、消息中心、签到和会员入口。部分官方统计需要为同一账号补充官方授权。
 - **一起听**　支持好友邀请、房间播放及房间氛围。房间内的完整播放、试听与续播取决于账号和曲目权限。Android 可在房间允许时使用语音对讲，需麦克风授权。
 - **音效与歌词**　提供酷狗音效入口、歌词与播放设置。Windows 提供桌面音效、输出设备选择和独立桌面歌词窗口。
@@ -144,8 +144,8 @@ flowchart TD
 
 | 平台 | 源码分支 | 当前发布标签 | 构建产物 |
 | --- | --- | --- | --- |
-| Android | [`main`](https://github.com/Mesting42/MestingMusic/tree/main) | [`v1.2.5`](https://github.com/Mesting42/MestingMusic/tree/v1.2.5) | ARM64 APK |
-| Windows | [`windows`](https://github.com/Mesting42/MestingMusic/tree/windows) | [`windows-v1.0.34-258`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.34-258) | x64 安装程序和便携 ZIP |
+| Android | [`main`](https://github.com/Mesting42/MestingMusic/tree/main) | [`v1.2.8`](https://github.com/Mesting42/MestingMusic/tree/v1.2.8) | ARM64 APK |
+| Windows | [`windows`](https://github.com/Mesting42/MestingMusic/tree/windows) | [`windows-v1.0.37-268`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.37-268) | x64 安装程序和便携 ZIP |
 
 维护者从对应平台构建产物，经签名或打包并核对校验值后上传 GitHub Releases。Release 页面源码归档来自同版本标签。 [源码与发布标签](docs/SOURCE.md)
 
@@ -204,7 +204,7 @@ flowchart TD
   <sub>网易云音效预设 · 社区与明星音效</sub>
 </p>
 
-[查看全部 27 张 Android 界面预览](docs/SCREENSHOTS.md)
+[查看全部 30 张 Android 界面预览](docs/SCREENSHOTS.md)
 
 ### Windows 界面预览
 
@@ -265,13 +265,13 @@ git fetch --tags
 
 ### 2. 检出版本与安装依赖
 
-Android 使用 `git switch --detach v1.2.5`。Windows 使用 `git switch --detach windows-v1.0.34-258`。选好平台后执行 `flutter pub get`。
+Android 使用 `git switch --detach v1.2.8`。Windows 使用 `git switch --detach windows-v1.0.37-268`。选好平台后执行 `flutter pub get`。
 
 ### 3. 构建目标平台
 
 ```powershell
 # Android：将 SDK 路径替换为本机目录
-powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.5 -VersionCode 233 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
+powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.8 -VersionCode 245 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
 
 # Windows：在 Windows 发布标签中运行
 powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1

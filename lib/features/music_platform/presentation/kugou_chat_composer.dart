@@ -10,7 +10,7 @@ import '../../../shared/widgets/music_notice.dart';
 import '../domain/kugou_voice_message.dart';
 import 'kugou_chat_emoji_panel.dart';
 import 'kugou_room_emoji_panel.dart';
-import 'platform_comment_composer.dart';
+import '../../../shared/widgets/chat_message_input.dart';
 
 typedef KugouVoiceSend =
     Future<bool> Function(File file, int seconds, Future<void> abort);
@@ -265,6 +265,10 @@ class _KugouChatComposerState extends State<KugouChatComposer>
     final emojiButton = IconButton(
       tooltip: '表情',
       isSelected: _emojis,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        foregroundColor: _emojis ? Theme.of(context).colorScheme.primary : null,
+      ),
       onPressed: disabled
           ? null
           : () {
@@ -285,62 +289,79 @@ class _KugouChatComposerState extends State<KugouChatComposer>
           else
             KugouChatEmojiPanel(onSelected: disabled ? null : _insert),
         if (_attachments)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Wrap(
-              spacing: 20,
-              children: [
-                if (widget.onImage != null)
-                  TextButton.icon(
-                    onPressed: disabled ? null : widget.onImage,
-                    icon: const Icon(CupertinoIcons.photo),
-                    label: const Text('图片'),
-                  ),
-                if (widget.onSong != null)
-                  TextButton.icon(
-                    onPressed: disabled ? null : widget.onSong,
-                    icon: const Icon(CupertinoIcons.music_note_2),
-                    label: const Text('分享歌曲'),
-                  ),
-              ],
-            ),
+          ChatAttachmentPanel(
+            actions: [
+              if (widget.onVoice != null)
+                ChatAttachmentAction(
+                  '录制语音',
+                  CupertinoIcons.mic,
+                  disabled ? null : _start,
+                ),
+              if (widget.onImage != null)
+                ChatAttachmentAction(
+                  '图片',
+                  CupertinoIcons.photo,
+                  disabled
+                      ? null
+                      : () {
+                          setState(() => _attachments = false);
+                          widget.onImage!();
+                        },
+                ),
+              if (widget.onSong != null)
+                ChatAttachmentAction(
+                  '分享歌曲',
+                  CupertinoIcons.music_note_2,
+                  disabled
+                      ? null
+                      : () {
+                          setState(() => _attachments = false);
+                          widget.onSong!();
+                        },
+                ),
+            ],
           ),
-        Row(
-          children: [
-            if (!widget.roomStyle) ...[const SizedBox(width: 8), emojiButton],
-            Expanded(
-              child: PlatformCommentComposer(
-                controller: widget.controller,
-                sending: disabled,
-                keyboardVisible: widget.keyboardVisible,
-                onSend: widget.onSend,
-                sendLabel: '发送消息',
-                hintText: widget.hintText,
-                leading: widget.roomStyle ? emojiButton : null,
-                singleLine: true,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: ChatMessageInput(
+                  key: const ValueKey('kugou-message-input'),
+                  controller: widget.controller,
+                  hintText: widget.hintText,
+                  disabled: disabled,
+                  sending: widget.sending,
+                  emojiButton: emojiButton,
+                  onSend: widget.onSend,
+                ),
               ),
-            ),
-            if (widget.onVoice != null)
-              IconButton(
-                tooltip: '录制语音',
-                onPressed: disabled ? null : _start,
-                icon: const Icon(CupertinoIcons.mic),
-              ),
-            if (widget.onImage != null || widget.onSong != null)
-              IconButton(
-                tooltip: '更多消息',
-                onPressed: disabled
-                    ? null
-                    : () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        setState(() {
-                          _attachments = !_attachments;
-                          _emojis = false;
-                        });
-                      },
-                icon: const Icon(CupertinoIcons.add_circled),
-              ),
-          ],
+              if (widget.onVoice != null ||
+                  widget.onImage != null ||
+                  widget.onSong != null)
+                IconButton(
+                  tooltip: _attachments ? '收起更多消息' : '更多消息',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                  ),
+                  onPressed: disabled
+                      ? null
+                      : () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          setState(() {
+                            _attachments = !_attachments;
+                            _emojis = false;
+                          });
+                        },
+                  icon: Icon(
+                    _attachments
+                        ? CupertinoIcons.xmark_circle
+                        : CupertinoIcons.add_circled,
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     );

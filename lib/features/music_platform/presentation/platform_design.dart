@@ -1,3 +1,4 @@
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../../shared/widgets/apple_settings.dart';
 import '../../../core/platform/distribution_channel.dart';
 import 'package:flutter/material.dart';
@@ -292,11 +293,23 @@ class PlatformPageFrame extends StatelessWidget {
                             // and their own overlay. Never show the legacy
                             // frame bookmark over a second collection.
                             child: childOwnsSongList
-                                ? ArtworkRevealBoundary(child: child)
+                                ? ArtworkRevealBoundary(
+                                    child: ScrollViewportEdges(
+                                      top: !headerInScroll,
+                                      bottom: false,
+                                      child: child,
+                                    ),
+                                  )
                                 : SongListTools(
                                     listId:
                                         'platform-frame:$title:${pageKey ?? ''}',
-                                    child: ArtworkRevealBoundary(child: child),
+                                    child: ArtworkRevealBoundary(
+                                      child: ScrollViewportEdges(
+                                        top: !headerInScroll,
+                                        bottom: false,
+                                        child: child,
+                                      ),
+                                    ),
                                   ),
                           ),
                         ),

@@ -83,6 +83,7 @@ class TabBarSearchableLayout extends StatefulWidget {
     this.settings,
     this.showIndicator = true,
     this.indicatorColor,
+    this.performanceSelectionColor,
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
     this.selectedIconColor,
@@ -174,6 +175,7 @@ class TabBarSearchableLayout extends StatefulWidget {
   final LiquidGlassSettings? settings;
   final bool showIndicator;
   final Color? indicatorColor;
+  final Color? performanceSelectionColor;
   final LiquidGlassSettings? indicatorSettings;
   final double indicatorPinchStrength;
   final Color? selectedIconColor;
@@ -955,6 +957,10 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                           magnification: widget.magnification,
                           innerBlur: widget.innerBlur,
                           indicatorColor: widget.indicatorColor,
+                          performanceSelectionColor:
+                              GlassRendererScope.performanceOf(context)
+                                  ? widget.performanceSelectionColor
+                                  : null,
                           indicatorExpansion: widget.indicatorExpansion,
                           indicatorSettings: widget.indicatorSettings,
                           indicatorPinchStrength: widget.indicatorPinchStrength,

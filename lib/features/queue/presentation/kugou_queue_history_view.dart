@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/track.dart';
 import '../../../shared/widgets/artwork_image.dart';
+import '../../../shared/widgets/artwork_loading_motion.dart';
+import '../../../shared/widgets/music_skeleton.dart';
 import '../../../shared/widgets/liquid_glass_sheet.dart';
 import '../../../shared/widgets/music_glass_segments.dart';
 import '../../../shared/widgets/music_notice.dart';
@@ -162,7 +164,17 @@ class KugouQueueHistoryView extends ConsumerWidget {
     final ownerId = ref.watch(platformAccountProvider).value?.ownerId;
     final history = ref.watch(kugouQueueSongHistoryProvider);
     return history.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => LayoutBuilder(
+        builder: (context, constraints) => MusicSkeletonLoading(
+          label: '单曲足迹',
+          onRetry: () => ref.invalidate(kugouQueueSongHistoryProvider),
+          child: ArtworkLoadingScope(
+            child: MusicSkeletonRows(
+              count: (constraints.maxHeight / 74).floor().clamp(0, 6),
+            ),
+          ),
+        ),
+      ),
       error: (error, _) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

@@ -32,6 +32,18 @@ class NoticeAccount {
   MusicPlatform get platform => identity.platform;
 }
 
+/// A transport view of the same account, never a stored login or account
+/// selection. Concept rooms receive messages on app 3116 even when the user
+/// also authorized the main client. The main client remains independently live.
+PlatformSession kugouConceptMessageIdentity(PlatformSession owner) =>
+    PlatformSession(
+      userId: owner.userId,
+      token: owner.token,
+      vipToken: owner.vipToken,
+      nickname: owner.nickname,
+      avatarUrl: owner.avatarUrl,
+    );
+
 /// Never selects a visible platform or migrates/writes the secure store. Each
 /// call reopens durable storage, including the final check before publication.
 Future<NoticeAccount?> readNoticeAccount(MusicPlatform platform) async {
@@ -487,12 +499,35 @@ Future<Map<String, dynamic>> readKugouNoticeDevice() async {
 /// Public schema boundaries only: typed resource fields can route a notice;
 /// text, marketing links and arbitrary jump URLs cannot drive navigation.
 Future<NoticeFeed> readKugouInvitationFeed(NoticeAccount account) async {
-  const tag = 'gentingsys';
-  final payload = await readKugouNoticeHistoryPayload(
-    account,
-    const NoticeTarget(kind: NoticeTargetKind.conversation, tag: tag),
-  );
-  return parseKugouInvitationFeed(payload, account.identity.userId);
+  final rows = <Map<String, dynamic>>[];
+  var completed = false;
+  Future<void> read(Future<Map<String, dynamic>> request) async {
+    try {
+      final payload = await request;
+      completed = true;
+      rows.addAll(noticeRows(payload['list']));
+    } on Object {
+      // Each service has its own availability. A failed legacy history cannot
+      // hide a confirmed Concept invitation, and vice versa.
+    }
+  }
+
+  await Future.wait([
+    read(
+      readKugouNoticeHistoryPayload(
+        account,
+        const NoticeTarget(
+          kind: NoticeTargetKind.conversation,
+          tag: 'gentingsys',
+        ),
+      ),
+    ),
+    read(readKugouConceptOfflinePayload(account)),
+  ]);
+  if (!completed) {
+    throw const FormatException('Invitation channels unavailable');
+  }
+  return parseKugouInvitationFeed({'list': rows}, account.identity.userId);
 }
 
 /// Foreground invitations arrive on the ordinary message channel. The separate
@@ -513,11 +548,28 @@ Future<NoticeFeed> readKugouForegroundMessages(
   }
 }
 
-/// Only the official 3011 system message can become a pair-room invitation.
+/// Main-app pair invitations are 3011 on gentingsys. Concept 5.2.9 uses
+/// private-message type 273 with a structured jump payload (yd.l).
 /// Prefer the actual message's type over transport-envelope metadata, just as
 /// the history codec does for private messages.
 NoticeTarget? kugouInvitationTarget(Map<String, dynamic> row) {
   final message = noticeMap(row['message']);
+  if ('${row['tag']}'.startsWith('chat:') &&
+      '${message['msgtype'] ?? row['msgtype']}' == '273') {
+    final content = noticeMap(message['data']);
+    final jump = noticeMap((content.isEmpty ? message : content)['jump']);
+    final room = NoticeTarget.identifier(jump['room_id']);
+    final inviter = NoticeTarget.identifier(jump['uid']);
+    if (room.isEmpty || inviter.isEmpty) return null;
+    return NoticeTarget.fromJson({
+      'kind': 'togetherInvitation',
+      'id': inviter,
+      'name': jump['nick_name'],
+      'roomId': room,
+      'eventId': 'concept1012:$room',
+      'category': 'interaction',
+    });
+  }
   if ('${row['tag']}'.toLowerCase() != 'gentingsys' ||
       '${message['msgtype'] ?? row['msgtype']}' != '3011' ||
       '${message['live_mode']}' != '1') {
@@ -549,7 +601,7 @@ NoticeFeed parseKugouInvitationFeed(
     if (target == null || target.id == ownerId) {
       continue;
     }
-    accepted.add({...row, 'tag': tag, 'message': message});
+    accepted.add({...row, 'tag': row['tag'] ?? tag, 'message': message});
     // The same message can arrive through pull, poll and history. A later
     // invitation to the same still-open room has a new message ID and must be
     // eligible to alert again after an earlier invitation was dismissed.
@@ -624,12 +676,7 @@ NoticeTarget kugouNoticeTarget(
   final comment = NoticeTarget.identifier(
     message['comment_id'] ?? content['comment_id'],
   );
-  final section = switch ('${message['category'] ?? row['category'] ?? ''}') {
-    'like' || 'likes' => 'likes',
-    'comment' || 'comments' => 'comments',
-    'mention' || 'mentions' => 'mentions',
-    _ => comment.isEmpty ? '' : 'comments',
-  };
+  final section = kugouMessageSection(row);
   if (comment.isNotEmpty &&
       NoticeTarget.resourceKinds.contains(rawKind) &&
       id.isNotEmpty) {
@@ -658,6 +705,33 @@ NoticeTarget kugouNoticeTarget(
     'category': kind.name,
     'section': section,
   });
+}
+
+/// Official MsgCommentEntity uses 504 for both replies and likes. Its
+/// comment_id identifies the target, so its presence cannot classify a like
+/// as a reply. Keep this decoder shared by notification routing and the inbox.
+String kugouMessageSection(Map<String, dynamic> row) {
+  final message = noticeMap(row['message']);
+  final explicit = switch ('${message['category'] ?? row['category'] ?? ''}') {
+    'like' || 'likes' => 'likes',
+    'comment' || 'comments' => 'comments',
+    'mention' || 'mentions' => 'mentions',
+    _ => '',
+  };
+  if (explicit.isNotEmpty) return explicit;
+  if ('${message['msgtype'] ?? row['msgtype']}' == '504') {
+    return switch ('${message['opt_type']}') {
+      '1' => 'comments',
+      '2' => 'likes',
+      _ => '',
+    };
+  }
+  final content = noticeMap(message['content']);
+  return NoticeTarget.identifier(
+        message['comment_id'] ?? content['comment_id'],
+      ).isEmpty
+      ? ''
+      : 'comments';
 }
 
 String kugouNoticeMessageBody(Object? value) => _messageBody(value);

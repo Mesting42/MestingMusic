@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../features/experience/presentation/beta_bottom_bar.dart';
 import '../../features/themes/music_theme_tokens.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 import '../../core/haptics/app_haptics.dart';
 import 'beta_control_material.dart';
 import 'beta_glass_rendering.dart';
@@ -15,10 +16,14 @@ import 'beta_glass_rendering.dart';
 LiquidGlassSettings betaNeutralActionGlass(BuildContext context) =>
     betaMusicPillGlass(context).copyWith(
       bodyMode: GlassBodyMode.clear,
-      glassColor: context.musicThemeTokens.appearanceColor(
-        const Color(0xB3FFFFFF),
-        const Color(0xC42C2C2E),
-      ),
+      // Supporting controls such as search and resume use the theme's tray
+      // colour even when the pane behind them is painted by another route.
+      glassColor: hasBikiniTheme(context)
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : context.musicThemeTokens.appearanceColor(
+              const Color(0xB3FFFFFF),
+              const Color(0xC42C2C2E),
+            ),
     );
 
 /// Stable blue action glass. Adaptive body tint preserves background luminance,

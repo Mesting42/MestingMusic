@@ -1,7 +1,7 @@
 {
   "platform": "android",
-  "version": "1.2.5",
-  "versionCode": 233,
+  "version": "1.2.8",
+  "versionCode": 245,
   "snapshotMode": "product-files-without-history",
   "productFiles": [
     {
@@ -931,8 +931,8 @@
     },
     {
       "path": "assets/data/release-notes.json",
-      "bytes": 856,
-      "sha256": "6720fecb795c4e4700ee1408c772d48549bd73624c0676e21a3766ac644eb881"
+      "bytes": 768,
+      "sha256": "8ce2d68a58062054e1d04bde41d554db73aafca66dc811f27d93f4e0f742ac9e"
     },
     {
       "path": "assets/images/kugou-chat-emoji/PROVENANCE.json",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "lib/app/mesting_music_app.dart",
-      "bytes": 31437,
-      "sha256": "f3f823955a336a74f96964165418df88e343e4a07d5ddfce7cdc1f0c19871f23"
+      "bytes": 31949,
+      "sha256": "1a33bd3624d111bd01a0231b9dcb38ae29e1c6a273a407b82d7042cfd95af1d4"
     },
     {
       "path": "lib/app/router/app_router.dart",
@@ -2626,8 +2626,8 @@
     },
     {
       "path": "lib/core/audio/mesting_audio_handler.dart",
-      "bytes": 157597,
-      "sha256": "73df4a791b10543e240c7017758fa6fd31207df09f2f550242e50d8859abbe16"
+      "bytes": 158196,
+      "sha256": "53cc348963ecc67e0b76e5efb9c24a9df5a96e529a567d4ceafee08a0af45454"
     },
     {
       "path": "lib/core/audio/music_equalizer.dart",
@@ -2871,8 +2871,8 @@
     },
     {
       "path": "lib/core/persistence/playback_persistence_controller.dart",
-      "bytes": 15845,
-      "sha256": "464566aafd15262915497c26f19f2d1c2798863f01495ffda742115dcc338918"
+      "bytes": 16490,
+      "sha256": "cacd7983957f6fb3d7893f53847e67befefedb15c283cca56f6e26955d8cea3c"
     },
     {
       "path": "lib/core/platform/avatar_media_bridge.dart",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "lib/features/app_update/domain/release_history.dart",
-      "bytes": 117291,
-      "sha256": "e858a3f487ac597817b8286615485a91a6b0e55a2f6989f277107130231ad245"
+      "bytes": 121238,
+      "sha256": "d8b160c56864bb30b770ab4b1079be02612ddf5d1cb85522648559b8964f766b"
     },
     {
       "path": "lib/features/app_update/presentation/app_update_coordinator.dart",
@@ -3136,8 +3136,8 @@
     },
     {
       "path": "lib/features/auth/presentation/beta_welcome_page.dart",
-      "bytes": 11076,
-      "sha256": "7836398a5c3120a7e5d63bf5976ebffe20d10d2f3707c59d4f26f6027d216aff"
+      "bytes": 11890,
+      "sha256": "d093c4186137307180f224a588c1f04754aaef4dd7f49ed3baf0f0f3db61c8be"
     },
     {
       "path": "lib/features/auth/presentation/companion_motion.dart",
@@ -3281,23 +3281,23 @@
     },
     {
       "path": "lib/features/experience/presentation/apple_player_controls.dart",
-      "bytes": 30193,
-      "sha256": "4c9abf51864a1c99898ead59b08e98285c661ee8e609858276dc92712096b50e"
+      "bytes": 30630,
+      "sha256": "68fe36e4ecc2c8903d851385be0c9150a956125216c424e8c4b173ccfe4d9029"
     },
     {
       "path": "lib/features/experience/presentation/beta_bottom_bar.dart",
-      "bytes": 9103,
-      "sha256": "c36ff1d58af7c3fbf40f6405f936118cffc12f56daa76d62e19ac6fa18e5c773"
+      "bytes": 12008,
+      "sha256": "98ee9f99aad044ddef5b48f21242cf39e469266483d427ca373bf4dd188963c0"
     },
     {
       "path": "lib/features/experience/presentation/beta_music_shell.dart",
-      "bytes": 38154,
-      "sha256": "0a5b2782d30f575708a987b0a2e0322652e7926825f0ca9660c93ead8c8f1a08"
+      "bytes": 39082,
+      "sha256": "8581aca24ea5d2eda90ba7b165bcc9c4c95e87687a52e387e4ba9ec9d8af9a3f"
     },
     {
       "path": "lib/features/experience/presentation/beta_now_playing_page.dart",
-      "bytes": 60591,
-      "sha256": "67495990a9fea93e18ce381b147968ea691f0e94a45ff01f550726c527d23965"
+      "bytes": 62039,
+      "sha256": "ec0f6b6bf05fbcac98a8108d8b8a2ae3a841c081b25843abcb5f12683588226e"
     },
     {
       "path": "lib/features/experience/presentation/beta_search_back_history.dart",
@@ -3321,23 +3321,23 @@
     },
     {
       "path": "lib/features/experience/presentation/discovery_playlist_showcase.dart",
-      "bytes": 18124,
-      "sha256": "6900baab4926e8256fa66ca27948b3eb96afcdb2f2c0f8049310e0aee7fa8b6f"
+      "bytes": 23840,
+      "sha256": "d8ab4fe720a4f98f33d47f175584d3e44bcc14e8fb1e1ad28d050ef7c7496978"
     },
     {
       "path": "lib/features/experience/presentation/editorial_widgets.dart",
-      "bytes": 26589,
-      "sha256": "0a1f45939800f605ebea6f4d83d9cbbd8d3f57543df041b978a2faf37cfbaaee"
+      "bytes": 26714,
+      "sha256": "9fa509fedc20e5d1459db5a96663a3a2caf71ee9cbf9ff2a61936e9a963b3eed"
     },
     {
       "path": "lib/features/experience/presentation/favorite_tracks_search.dart",
-      "bytes": 17766,
-      "sha256": "602cf9463a15af6bb687900d4a6a4f7c41b4750f6db0f3ee0d1dfb21cc6f5fc4"
+      "bytes": 18056,
+      "sha256": "03aa0682a821872db138b2e32a5366b7ba9d42f033c71a153c9abfcebc00c203"
     },
     {
       "path": "lib/features/experience/presentation/floating_playback_pill.dart",
-      "bytes": 12367,
-      "sha256": "f8a6ec03d66d017bfdb82c49e53deeaf8e47b5c284b797ab7589d9100ee63c98"
+      "bytes": 12402,
+      "sha256": "ce815bfb43ff2326ce1189863dc7e5b4e20bdee482ba365b7187d49d934393c8"
     },
     {
       "path": "lib/features/experience/presentation/fullscreen_lyrics_stage.dart",
@@ -3361,8 +3361,8 @@
     },
     {
       "path": "lib/features/experience/presentation/music_functions_page.dart",
-      "bytes": 11739,
-      "sha256": "e77c3580402b70b66b697c26e4b1bdfc6b9819c4b44d8c2cc5bb618ccf8a29b1"
+      "bytes": 11745,
+      "sha256": "caf7e671fcfc38c03e2543cff424d760e6e7262c1cfc06e251c481bc2bea40d6"
     },
     {
       "path": "lib/features/experience/presentation/music_home_catalogues.dart",
@@ -3376,8 +3376,8 @@
     },
     {
       "path": "lib/features/experience/presentation/music_library_page.dart",
-      "bytes": 28421,
-      "sha256": "0cd877516ab9cbe8ac049a4765fc21081022881fa4da5825605fe771516bec11"
+      "bytes": 28696,
+      "sha256": "017eae2e6dfb7645eedb6cdd9815f8b8aaf8dcf0ad86c861dc6f58c32e0077b2"
     },
     {
       "path": "lib/features/experience/presentation/playback_pill_artwork.dart",
@@ -3410,6 +3410,11 @@
       "sha256": "b3a07051ec79a46a3247f25895a4490630ebf4464c69f8ea0b32ddc8755ed3be"
     },
     {
+      "path": "lib/features/experience/presentation/player_compact_menu.dart",
+      "bytes": 10564,
+      "sha256": "28ea4cd21c1f5405d5d0f9ebc71560b117f273110628fe0b26681b61a4e56126"
+    },
+    {
       "path": "lib/features/experience/presentation/player_content_transition.dart",
       "bytes": 8320,
       "sha256": "d1b66992ea43e0cd8c344e4967141b5fe5ea2d572724009403f157b9f8ab258f"
@@ -3421,8 +3426,8 @@
     },
     {
       "path": "lib/features/experience/presentation/player_glass_button.dart",
-      "bytes": 3106,
-      "sha256": "df9b2b680eca7437dbf091ac99e13484c647e2b25941d28a2a596ef188996517"
+      "bytes": 3283,
+      "sha256": "c61142893ef5c29569f036275fd907b658973db7c70334f623f423bb241408c6"
     },
     {
       "path": "lib/features/experience/presentation/player_light_sweep.dart",
@@ -3430,9 +3435,14 @@
       "sha256": "1ad00959f985d25c4b8780133fcf9cf98344ecab42c02e74ad30ef1374bf4685"
     },
     {
+      "path": "lib/features/experience/presentation/player_menu_model.dart",
+      "bytes": 550,
+      "sha256": "5c389d0b6c2050789960bacdc38a50f16f7f36bf0f9dc0b8b42c01d08d15bfb4"
+    },
+    {
       "path": "lib/features/experience/presentation/player_more_menu.dart",
-      "bytes": 11025,
-      "sha256": "d2e8c5504f65bc86e634db1050e2d475302b8b1a783c4e0b119fca3bd7cbbb20"
+      "bytes": 11512,
+      "sha256": "df600b58afd1ab60668db5c93efa8a7165e961c2f8f77b4b410398e5fb91ac4e"
     },
     {
       "path": "lib/features/experience/presentation/player_orientation_transition.dart",
@@ -3495,29 +3505,39 @@
       "sha256": "759d4af7871277665bb7f673ca45eccf012c351806d0c05bd0c17c111c0ad32f"
     },
     {
+      "path": "lib/features/kugou_together/kugou_concept_pair_api.dart",
+      "bytes": 6402,
+      "sha256": "361a372be3221a9634c27ab8c8294b560b3c02c420f3018f25e40bdcfee399d4"
+    },
+    {
+      "path": "lib/features/kugou_together/kugou_concept_pair_repository.dart",
+      "bytes": 29666,
+      "sha256": "dde27a5bdba1462ddad95f757b90b71d372ec8211aaa7bb600f80edb84d1e8c8"
+    },
+    {
       "path": "lib/features/kugou_together/kugou_friend_invite_actions.dart",
       "bytes": 3117,
       "sha256": "5064091025286349ce2b63d079d6572d35bdea6fa6219967f17accd3261fa2cb"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_listen_controller.dart",
-      "bytes": 96783,
-      "sha256": "a52bcece3dc433cc0f9e194afc8ae32a7a8d0462e2615892d2d8c78f07aea54e"
+      "bytes": 103421,
+      "sha256": "2c6519e922bfdf75b008d9db107fb4734be3934e41723385f6ccf009f8ad1f59"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_listen_page.dart",
-      "bytes": 65293,
-      "sha256": "ea8d8c893d3f351dc7c00e39e65ec62e51c95bfc755b29135ba5d43bc4c2ac0d"
+      "bytes": 67610,
+      "sha256": "a31f4edd177af18b9de06f8882903d70273386bc4cb6a3d16675b19cc878c02d"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_listen_report.dart",
-      "bytes": 10376,
-      "sha256": "fa51f4a3b9bb4217636c683f87dd40b6d69931bcc880bef03ee7c290ee86019e"
+      "bytes": 11021,
+      "sha256": "0e4b406658c6ecd371429b4f3d77c99683d59cf21b85763803f03e6ee2780fe8"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_listen_repository.dart",
-      "bytes": 45345,
-      "sha256": "75bd0fd3238e1efe08872de86b46bfe013a21ac2c5d106d8eed402cca923458b"
+      "bytes": 48323,
+      "sha256": "fafc4df699a9f234ad591b20fa6654f0a9dc4b03c4e13e2db26007e47cb358cd"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_lyric_particles.dart",
@@ -3526,8 +3546,8 @@
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_queue_sheet.dart",
-      "bytes": 12731,
-      "sha256": "40b0bcc2d35de7a8af26e5016a411fee01a4629e07950959e5c66d52e117305e"
+      "bytes": 12797,
+      "sha256": "0d9a97f1fe389be4910e8d2523564f0ffac36d435bf6f0b2cfe58815a904dd29"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_room_layout.dart",
@@ -3541,8 +3561,8 @@
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_room_stage.dart",
-      "bytes": 8871,
-      "sha256": "55d42acec29e9dd4bda9e7a2405787bc00a4b9c3e0617fe4cbf334167412108f"
+      "bytes": 9363,
+      "sha256": "f00646e20d8bec025f2bd0d843f450f5a604f5dcca3d8eba64db9e484c743f68"
     },
     {
       "path": "lib/features/kugou_together/kugou_friend_room_store.dart",
@@ -3560,9 +3580,14 @@
       "sha256": "6b3616879ee77ec0c7207c1056785ffba62485cd1d88253a9b868cfb60a879e6"
     },
     {
+      "path": "lib/features/kugou_together/kugou_invitation_card.dart",
+      "bytes": 2689,
+      "sha256": "a421936f64b28cad40cc967cb7481c02707d2ceeadbb25a0e3edadc2cf187121"
+    },
+    {
       "path": "lib/features/kugou_together/kugou_pair_playback_status.dart",
-      "bytes": 1980,
-      "sha256": "d945e7583f7f1a8a51e79abc96b65923fedb89236bf159c839aa1d9cf16f44dd"
+      "bytes": 2070,
+      "sha256": "23ca2ca105e85089a596754079210e79e3df52b85895ad1130cc916ad7113a72"
     },
     {
       "path": "lib/features/kugou_together/kugou_room_initial_queue.dart",
@@ -3573,6 +3598,11 @@
       "path": "lib/features/kugou_together/kugou_room_invitation_view.dart",
       "bytes": 8572,
       "sha256": "79483cdee9f0dca1b6a34ac1ef14a7ee59516e4a82b86031f0855fef78ca8112"
+    },
+    {
+      "path": "lib/features/kugou_together/kugou_room_personal_playback.dart",
+      "bytes": 3868,
+      "sha256": "524def545b0bf6a2a5a272cb75039f6f0203bd12146285144c2b8bb0b049e9f5"
     },
     {
       "path": "lib/features/kugou_together/kugou_room_playback_policy.dart",
@@ -3611,8 +3641,8 @@
     },
     {
       "path": "lib/features/kugou_together/together_page.dart",
-      "bytes": 26377,
-      "sha256": "fb65ec3c0097602ea33ece7263d0c74e89f005db695b76ad8c84e7f7bc21e93f"
+      "bytes": 26675,
+      "sha256": "a0b083e792cb736fb9842568f03f54368e08f9c97d3070bd5cb5ea86b6f94aac"
     },
     {
       "path": "lib/features/kugou_together/together_repository.dart",
@@ -3991,8 +4021,8 @@
     },
     {
       "path": "lib/features/music_platform/data/kugou_message_center_store.dart",
-      "bytes": 14876,
-      "sha256": "e4fe93dfe4ed132b24c5211f0a49ea8a59f3385f3d4be289e6df2bee4f818ebc"
+      "bytes": 18508,
+      "sha256": "65fd3692affbd446622b82e493feebf30b46438b585db1fdb56d0720a3e82428"
     },
     {
       "path": "lib/features/music_platform/data/kugou_official_api.dart",
@@ -4066,8 +4096,8 @@
     },
     {
       "path": "lib/features/music_platform/data/last_platform_login.dart",
-      "bytes": 7281,
-      "sha256": "27ba6d65ba5ed53bc4e6489e6f4806f2280c173179a4caba1689a147de234daf"
+      "bytes": 7336,
+      "sha256": "fcc0cc014d2e5a0d6cdefcc2e2a67dea28c2cce9fade4b024f25277ac2fb7183"
     },
     {
       "path": "lib/features/music_platform/data/linked_music_mvs.dart",
@@ -4670,6 +4700,11 @@
       "sha256": "38c60de579e0f308f258b2fa004534077510793ff03103f41f86024c748bace4"
     },
     {
+      "path": "lib/features/music_platform/netease/messages/netease_conversation_visibility.dart",
+      "bytes": 1171,
+      "sha256": "b0e69e3422190aa9714504aeccaec1c9f44efba51f9e5345bb7a8a16f6509bd5"
+    },
+    {
       "path": "lib/features/music_platform/netease/messages/netease_emojis.dart",
       "bytes": 4112,
       "sha256": "4a87af18ad4fc86d6c51b1a3134c18952c6fc32ee0541164807c3bfd6742a987"
@@ -4711,13 +4746,13 @@
     },
     {
       "path": "lib/features/music_platform/netease/messages/netease_messages_page.dart",
-      "bytes": 62209,
-      "sha256": "afa54470e4933757026ea745ac2c5b24cfec73f98432b693796ab35ce6091c5d"
+      "bytes": 71597,
+      "sha256": "2622b72106d41a393b89af18f47870c25d00f997d2513080d36b6318263fa12a"
     },
     {
       "path": "lib/features/music_platform/netease/messages/netease_messages_repository.dart",
-      "bytes": 24185,
-      "sha256": "35570feeae7efc8f85b1949ec6814636eca3260f59187e17ad5727a7f5101030"
+      "bytes": 25881,
+      "sha256": "e36be2bf66856f0401dc3511a1d2fbf60cf7a1f67ee8464f47898b7af8578fc3"
     },
     {
       "path": "lib/features/music_platform/netease/messages/netease_unread.dart",
@@ -5186,8 +5221,8 @@
     },
     {
       "path": "lib/features/music_platform/platform_profile_provider.dart",
-      "bytes": 1974,
-      "sha256": "a0c5ad493a4778d0a051e0c4c30092badbd0b54709469dff4761f320416de26b"
+      "bytes": 5445,
+      "sha256": "541e786a7fcb6ae482e53edcffbb7178b8c39dfdc8b14fadb22078c76fae9393"
     },
     {
       "path": "lib/features/music_platform/platform_quality_providers.dart",
@@ -5221,8 +5256,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/beta_personal_profile.dart",
-      "bytes": 25618,
-      "sha256": "bf7c5836e14657e28d30f534defd6e39ed3e9c9d437d78f00357c2fe03d962a4"
+      "bytes": 25781,
+      "sha256": "8272e8d0a8fa602027376e8a720df14188317b88453c96a3c059a4519234dd80"
     },
     {
       "path": "lib/features/music_platform/presentation/current_platform_account_page.dart",
@@ -5241,8 +5276,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_accounts_page.dart",
-      "bytes": 8949,
-      "sha256": "878152e5268cd1fcdb33e1301cc3c38f7ba4ea39f5c857f5da2a99ace97c6a1a"
+      "bytes": 9123,
+      "sha256": "8e8617528d3866fc135376483ce213329b7f46e82f3aab8ddc99d5b38c50508d"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_artist_portrait.dart",
@@ -5251,13 +5286,13 @@
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_chat_composer.dart",
-      "bytes": 10319,
-      "sha256": "2c439df332ed10bc1b837d5fc308b6898bc7528e1986cc86b6023994495d3dcd"
+      "bytes": 10987,
+      "sha256": "26cd0f0790744657adba50b505b1c98b7dc2af5fafa3181b330faf1cfee77711"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_chat_emoji_panel.dart",
-      "bytes": 5031,
-      "sha256": "ec7b7bbcb5a022cfe482f6276df402c4bf6b0c8b35e9a59dde89231a31ebf9f4"
+      "bytes": 5174,
+      "sha256": "4a5f3a2809bac010b827a0777bed844f8586265619ebfb77bc553a11b8705081"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_chat_image_page.dart",
@@ -5301,8 +5336,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_message_history_widgets.dart",
-      "bytes": 13907,
-      "sha256": "841a2547706f09c67a03174bff0f4c1663f745c5122af769aabc28099ee0f625"
+      "bytes": 14043,
+      "sha256": "a04b4c38e6406857c6098b24edbbb363eb490f0481a35fc2c86be4a5d45b9bf2"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_official_effect_catalog_page.dart",
@@ -5336,8 +5371,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_room_emoji_panel.dart",
-      "bytes": 9220,
-      "sha256": "9bb384f57f371d8ae4e055c7ab323424d05418a0978e05ce6d62d21a2ab0dd36"
+      "bytes": 595,
+      "sha256": "6bb9c22c0b824fabbfadd0aab67c711633ff0cea405a31a77b47e87e607aa12f"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_social_failure.dart",
@@ -5346,8 +5381,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_social_pages.dart",
-      "bytes": 76888,
-      "sha256": "a90eca71f2708a9a6b7468970d2e1dd5b9267443ace473cd19d78197718fa01e"
+      "bytes": 81468,
+      "sha256": "fc622fbb7680a519e89748fc2da6bcba7a3eb8d36992a621d97bf342a9e3de09"
     },
     {
       "path": "lib/features/music_platform/presentation/kugou_song_artist_follow.dart",
@@ -5411,8 +5446,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/netease_accounts_page.dart",
-      "bytes": 4439,
-      "sha256": "9281dd47ce9297fef0cef2f4698c044c34c631ee11b46b2e853d772585d04507"
+      "bytes": 4780,
+      "sha256": "782723ad7321acfaa85def2e724f65e4ebfdcb634fbd9bb615fa299bb0e446ea"
     },
     {
       "path": "lib/features/music_platform/presentation/netease_personal_statistics.dart",
@@ -5451,8 +5486,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_catalog_detail_page.dart",
-      "bytes": 22494,
-      "sha256": "dfb02c726cc0528cbfa5fa5f6839df0de0451622a7f1d61d145ffe8ffe906629"
+      "bytes": 22563,
+      "sha256": "ea0dbb9c8d11420d202b132cc9a982758788848fce6fea531886b1c88ab888f0"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_collection_play.dart",
@@ -5476,8 +5511,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_design.dart",
-      "bytes": 16578,
-      "sha256": "b12cc7e6d6165f72be1bcb3063fbdb27e6bed9bc6ee6b3bf7badddd147e74797"
+      "bytes": 17233,
+      "sha256": "aef088d3c483c97f2d1e50704d5e843205cfdf9108cf8d1b561096e4c7fd7caf"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_discovery_page.dart",
@@ -5506,8 +5541,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_library_page.dart",
-      "bytes": 18187,
-      "sha256": "90eb34beb90b78eeb52dec024ee4083fb7537bc26316a3f24e41d18cc71a6261"
+      "bytes": 18497,
+      "sha256": "4917417a152f0fd41fe04f2128d81e09096d40838150b8f7afcb7c9c501d6ccd"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_login_options_page.dart",
@@ -5531,8 +5566,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_profile_edit_page.dart",
-      "bytes": 21260,
-      "sha256": "efe45712f51be334b1cb082baea5f073d0e2ba68eefe656ada7c2787a14c63c7"
+      "bytes": 24264,
+      "sha256": "dcd7e184ec55d2a9f2accdf98d4216ea0089c2403b5d2b88e3238395541285f5"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_public_playlist_header.dart",
@@ -5541,13 +5576,13 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_quality_button.dart",
-      "bytes": 23725,
-      "sha256": "3c3e844cadfd34705ae87c5f63848988c39ebcf89050e04d4969639404119354"
+      "bytes": 24002,
+      "sha256": "3e82df9dc021e20d8b0054d24bc3c5ea627e3f293929d0d41ad1387affc102e0"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_ranking_header.dart",
-      "bytes": 24991,
-      "sha256": "953886c901fb4e9a0db566f504ce15c9b83475acb596366746bfa791f817e3a9"
+      "bytes": 26029,
+      "sha256": "2cc21693847c35167ccb4682d152492ab76de426581cad68a4120eee727960b6"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_recommendations_page.dart",
@@ -5606,8 +5641,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/song_actions_sheet.dart",
-      "bytes": 25714,
-      "sha256": "8a49907d8e0d46a683b33c9950c4583bb77f25bb5fb313cbda7fb283ff58e884"
+      "bytes": 26071,
+      "sha256": "dfca055a38ba4c68e149798ddec161cf3b664ee25c6d89e3e882757de63ec24b"
     },
     {
       "path": "lib/features/music_platform/presentation/song_comments_route.dart",
@@ -5631,8 +5666,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/together_invitation_card.dart",
-      "bytes": 10089,
-      "sha256": "37abd02228d62c9d9b462429b196dde10c93ddf7903181815c135882dd33b9d6"
+      "bytes": 10226,
+      "sha256": "bc5ca1d47bec61d13248dbf5ab6ea3c27c34913030a3d890116ca31cf81c4627"
     },
     {
       "path": "lib/features/music_platform/presentation/unified_reward_page.dart",
@@ -5936,8 +5971,8 @@
     },
     {
       "path": "lib/features/music_platform/qishui/qishui_playlist_page.dart",
-      "bytes": 30684,
-      "sha256": "df59caac61e02ad66dea816d76602ef79bfe91af70fa1abe4e81a98c72f760f0"
+      "bytes": 33743,
+      "sha256": "76ab8f1f3f42290278c121517f61f627885ce8c790faf0591e93c55576ed4065"
     },
     {
       "path": "lib/features/music_platform/qishui/qishui_playlist_paging.dart",
@@ -6086,13 +6121,13 @@
     },
     {
       "path": "lib/features/notifications/kugou_foreground_push.dart",
-      "bytes": 10229,
-      "sha256": "319427b5627116c943b6b9ec46bbb62e00a7d456db2276d9c0f55240219048cd"
+      "bytes": 10685,
+      "sha256": "4a5fccbc8478dd8c38a4698080460dca26c4cb50ff115ceb776cccb4a270a090"
     },
     {
       "path": "lib/features/notifications/kugou_notice_history.dart",
-      "bytes": 7036,
-      "sha256": "35d42b658f6e58cc004ea3bbd20ec70dbc11eb86785fb1da8704b7955a61b5ee"
+      "bytes": 8300,
+      "sha256": "68664131898a9e62350f3ef47928e6ceb91bf4e89ecb988f71352b82308bac1d"
     },
     {
       "path": "lib/features/notifications/music_entry_dispatcher.dart",
@@ -6116,8 +6151,8 @@
     },
     {
       "path": "lib/features/notifications/notification_coordinator.dart",
-      "bytes": 29092,
-      "sha256": "40ba5557b1365ca50c408b9f38760c4eea626c64dd2207eb588d3e205abb669b"
+      "bytes": 29736,
+      "sha256": "6692863252b268dc805cee0b17c632fe529e3ac97f1599da201a8a86aec9555c"
     },
     {
       "path": "lib/features/notifications/notification_models.dart",
@@ -6136,8 +6171,8 @@
     },
     {
       "path": "lib/features/notifications/notification_sources.dart",
-      "bytes": 25321,
-      "sha256": "58a40a2018c8f549ae8aa6b664f367f3560a134ca27cbe2a4aebed98902a9586"
+      "bytes": 27962,
+      "sha256": "e043914e57498e04687066f29171f9a6039922b334eddde0fa70a01c16d3c3e1"
     },
     {
       "path": "lib/features/notifications/notification_target.dart",
@@ -6311,8 +6346,8 @@
     },
     {
       "path": "lib/features/playlists/presentation/playlist_detail_page.dart",
-      "bytes": 50284,
-      "sha256": "4187ce39688c230365e0a29057edf04b37e439bf4380cb70358cb960e02ec5c7"
+      "bytes": 50307,
+      "sha256": "f508b23037a3389cc08c59a9204d7fbdc8424b374bb44e591404ca553c2f34c3"
     },
     {
       "path": "lib/features/playlists/presentation/playlist_editor_dialog.dart",
@@ -6351,8 +6386,8 @@
     },
     {
       "path": "lib/features/queue/presentation/kugou_queue_history_view.dart",
-      "bytes": 15512,
-      "sha256": "f037547099ee5d8abfeda96af56a363ae0334d9cf568b6d8198776d4b6420d08"
+      "bytes": 15958,
+      "sha256": "e55c5717f11182ddd75c5c6c783e6db8cf32a1043eecef7b8f278be24746c85c"
     },
     {
       "path": "lib/features/queue/presentation/playback_mode_button.dart",
@@ -6571,8 +6606,8 @@
     },
     {
       "path": "lib/features/settings/presentation/playback_preferences_page.dart",
-      "bytes": 13691,
-      "sha256": "151177e650bbfd7e1a705ab9c7396040a004f2fd188c5815703602943c620ec7"
+      "bytes": 14295,
+      "sha256": "b5781d22e9900c417f29fe2eee1bcc92b0a6785a801df87814a02329087a606c"
     },
     {
       "path": "lib/features/settings/presentation/playback_settings_page.dart",
@@ -6745,6 +6780,11 @@
       "sha256": "0f4ef8455b195ba27c28f7b7a07afb48a9400873546d6f4acb02b647168181ba"
     },
     {
+      "path": "lib/features/themes/theme_pack/bikini_character_badge.dart",
+      "bytes": 1435,
+      "sha256": "bc327316099a91abb19e96d76ebb0cdc3badf8d14e4c262fd43046ec5039def7"
+    },
+    {
       "path": "lib/features/themes/theme_pack/bikini_chat.dart",
       "bytes": 9003,
       "sha256": "1c0e466ef0911c0f6547e06cbec58698d2e000ec69ef565e384064f8c14eca4d"
@@ -6761,13 +6801,13 @@
     },
     {
       "path": "lib/features/themes/theme_pack/bikini_scene.dart",
-      "bytes": 27710,
-      "sha256": "dd5f9a1e9919b1a2a230339c1cb5a8dfb82886b1c30d719eee9de46d7fed0b52"
+      "bytes": 28120,
+      "sha256": "b0d6c065dfbc4a1bace8b14c6864c8b27201d89719263ace889fce2b118c7f59"
     },
     {
       "path": "lib/features/themes/theme_pack/theme_pack.dart",
-      "bytes": 4899,
-      "sha256": "0d2c028c5c09037f20299a4045f9864d43ce70cffbf8fa33120ef2bbfb4bfb1e"
+      "bytes": 5244,
+      "sha256": "5e9c00817eaaff6713822cac3848da9d1314187e2a81aad71396801c92d2f29f"
     },
     {
       "path": "lib/features/themes/theme_pack/theme_pack_host.dart",
@@ -6791,8 +6831,8 @@
     },
     {
       "path": "lib/shared/layout/adaptive_layout.dart",
-      "bytes": 2646,
-      "sha256": "06060cfc84b507a545b65dc284c2ee7bc74869788e6bb905ab11d34162e1a97d"
+      "bytes": 2963,
+      "sha256": "2c9c5cce3a2b93b18aae284960c1d0416b2316d5afb55a42147b61e6aa97ecc6"
     },
     {
       "path": "lib/shared/media/artwork_network_image.dart",
@@ -6911,8 +6951,8 @@
     },
     {
       "path": "lib/shared/widgets/beta_anchored_menu.dart",
-      "bytes": 10647,
-      "sha256": "3e4118a97a9929e9fa19fa56ce24d86ff1bd8a7ef0c90011f2ebd65370cf07b8"
+      "bytes": 10728,
+      "sha256": "d1d52290fe9fd7808d6279303b42eeddbbc5e80b219b159d5dfe14651852ba82"
     },
     {
       "path": "lib/shared/widgets/beta_back_state_changes.dart",
@@ -6971,23 +7011,23 @@
     },
     {
       "path": "lib/shared/widgets/beta_glass_action.dart",
-      "bytes": 5326,
-      "sha256": "97ad0faccdbbfaa45427bd268933f8c6ff827c089cecd4c75568cbbf8703af83"
+      "bytes": 5662,
+      "sha256": "d8f3de28e49f0e40be5c35857877343ab2b55d33503627658c5a7ad5bc0b8648"
     },
     {
       "path": "lib/shared/widgets/beta_glass_controls.dart",
-      "bytes": 12216,
-      "sha256": "7c726ca527d7fc620781a0b72603420e7a96bda7b4731374cb691bd0b4a7e0de"
+      "bytes": 12614,
+      "sha256": "fd9f416c3d4fc238787a839ec06c601647fb52e9e49444b99a3616af8d65e26b"
     },
     {
       "path": "lib/shared/widgets/beta_glass_menu_item.dart",
-      "bytes": 4223,
-      "sha256": "8cab17edefed18f804864c43c94a465bc7a865fc4f4fc5ed5621c60a4768af50"
+      "bytes": 4385,
+      "sha256": "01317601d6fca8ca1a87549b529f4c2f0abb8eeac191a8101dd27a0cb6e29da0"
     },
     {
       "path": "lib/shared/widgets/beta_glass_popover.dart",
-      "bytes": 41023,
-      "sha256": "ebf5fa0836f4aa72529ce96445e956de46e9e884f5b0dd97b79bfa2d9689587a"
+      "bytes": 41384,
+      "sha256": "7df0fc9fce47c7015bcb69396a0a6b8b32ff4e26d05c1c7eac9e41a0e1a5f6cc"
     },
     {
       "path": "lib/shared/widgets/beta_glass_rendering.dart",
@@ -7031,8 +7071,8 @@
     },
     {
       "path": "lib/shared/widgets/beta_popup_menu_button.dart",
-      "bytes": 3958,
-      "sha256": "c4a39a7fc5cada61b59ad6c836132528f51fe8e393a9ec446d42c2b560d1c2f0"
+      "bytes": 3989,
+      "sha256": "408b628c6a7044181cee411893f5b40a12e619ae972684070590986eb7747b86"
     },
     {
       "path": "lib/shared/widgets/beta_press_surface.dart",
@@ -7095,19 +7135,24 @@
       "sha256": "3759d4e5233c28bce39a7e6c32474225d65bbe06e0957d318b091c048a6db0a2"
     },
     {
+      "path": "lib/shared/widgets/chat_message_input.dart",
+      "bytes": 5022,
+      "sha256": "8aec70a0350c7a64d8c3f8389635fc53ebc71ddea4d6738187704f067761858c"
+    },
+    {
       "path": "lib/shared/widgets/collection_header_chrome.dart",
-      "bytes": 3582,
-      "sha256": "0ba5c2e15f80c0208ec65cedf0c92fae19fe74ad44124a8e06facb168c5d5ee3"
+      "bytes": 3747,
+      "sha256": "ae01cc03485b45e52530c13c67b126960dafcaf858bd8aab2ba56bfdd52f1711"
     },
     {
       "path": "lib/shared/widgets/collection_play_all_button.dart",
-      "bytes": 11369,
-      "sha256": "2fbed3be780b88e88b9d057d860b7893e3d2b6c87ea8828700ad4091df4bc0b8"
+      "bytes": 11636,
+      "sha256": "5fdf53397aa02f4372fac39cc000e33eebc398459f5fad9bebdabcf12255e4c7"
     },
     {
       "path": "lib/shared/widgets/collection_track_search.dart",
-      "bytes": 16420,
-      "sha256": "bd3290ba0546e09ac6c6dab3a8aa497fb2cec6139d2d428a9e38052187cef86d"
+      "bytes": 18210,
+      "sha256": "dd63e44744f1b2fb455689989738aae24d55d50310d8d746a1900f6dea1c752a"
     },
     {
       "path": "lib/shared/widgets/glass_card.dart",
@@ -7116,8 +7161,8 @@
     },
     {
       "path": "lib/shared/widgets/keyboard_overlay_layout.dart",
-      "bytes": 1273,
-      "sha256": "9a348c729d42f0eb1a3d05a4d3990b476eda7a3a58810bdb6256c7cface399d9"
+      "bytes": 2152,
+      "sha256": "07267807b65ffa6b95fb206a58b7daa38b29b4d47274d16ba2c24e9552223da1"
     },
     {
       "path": "lib/shared/widgets/keyboard_visibility_builder.dart",
@@ -7126,8 +7171,8 @@
     },
     {
       "path": "lib/shared/widgets/liquid_glass_sheet.dart",
-      "bytes": 18591,
-      "sha256": "e973433fdb94605bf637ca6d36b5b3d7b8a3acdfc01e5f79c0adb61d3fe63867"
+      "bytes": 19435,
+      "sha256": "4afeb9c29d540ded46d26f8caac69a059263e40cee103ff84fbb9cef563857f1"
     },
     {
       "path": "lib/shared/widgets/mesting_glass.dart",
@@ -7171,8 +7216,8 @@
     },
     {
       "path": "lib/shared/widgets/music_glass_segments.dart",
-      "bytes": 4911,
-      "sha256": "a45817e2c42293c2dd613ed9e482ab4616387dd798eabb91bbc4704d59771375"
+      "bytes": 5218,
+      "sha256": "4e5eecba6c4b4fee15dea18bf2beffb7676278c77a902b49f476ccd566ed11de"
     },
     {
       "path": "lib/shared/widgets/music_list_footer.dart",
@@ -7275,6 +7320,11 @@
       "sha256": "b3266f08d0489eac22bfcf6d85f1645ebebdd2c3a759068dd8fe75a62a6cff86"
     },
     {
+      "path": "lib/shared/widgets/scroll_viewport_edges.dart",
+      "bytes": 3907,
+      "sha256": "525aed6cbc75994f2a1b4a0a8ef9412521f0200ac92cc7918509d83094988044"
+    },
+    {
       "path": "lib/shared/widgets/song_list_bookmark_capsule.dart",
       "bytes": 3035,
       "sha256": "fc44809710948af855340164d31e9719d294bf7daed66aea9e1aac1bbdd24b7f"
@@ -7312,7 +7362,7 @@
     {
       "path": "pubspec.yaml",
       "bytes": 16248,
-      "sha256": "8dbed85c1c8390c87184684c4be0c152bb34051ff739caac481e4431395fb02c"
+      "sha256": "78eda1bb0786e937cec23845db4339c666dcea55ce8b1c3371cacc7de9e26ef5"
     },
     {
       "path": "test/accounts184_order_test.dart",
@@ -7531,8 +7581,8 @@
     },
     {
       "path": "test/beta_glass_popover_test.dart",
-      "bytes": 18271,
-      "sha256": "44255ba1c9edd28091a1ef7b1345c238efe1e0d304c528de9f4fa60e0cf9134b"
+      "bytes": 20587,
+      "sha256": "95fd6790ef2ed5f31cce9c988b718573840d86129b6b6c78c7e37948bf76c997"
     },
     {
       "path": "test/beta_login_entry_test.dart",
@@ -7556,8 +7606,8 @@
     },
     {
       "path": "test/bikini_theme_readability_test.dart",
-      "bytes": 15630,
-      "sha256": "b57fa9d8e1c472d4d7919f81412ce247623bda6602d4a2deaaba1af30bd54a43"
+      "bytes": 18147,
+      "sha256": "ae21b9e3561cded9a3bfdf23f4c5697597d7e643aab27e8b5b6de7713c165e82"
     },
     {
       "path": "test/branded_launch_screen_test.dart",
@@ -7835,6 +7885,11 @@
       "sha256": "32f3d8a454bfd399d22a62f3328427defdb099f3335a7d4d08d4f54ce0fa047e"
     },
     {
+      "path": "test/kugou_concept_pair_test.dart",
+      "bytes": 14795,
+      "sha256": "2f078459d028b26e46d1bc6379fe6f2e778145bd8b6b51f2dfd5b5f19efc4b32"
+    },
+    {
       "path": "test/kugou_effect_cloud_test.dart",
       "bytes": 3535,
       "sha256": "f6f2b14f06f52ce5a7709418b5ac8a6af3cfce95f1e3a8ad7ce846e197862a6a"
@@ -7885,6 +7940,11 @@
       "sha256": "9a0a0dd40b3dbefe779c4f6ca22c476af284cfa1b613f003c57348ad592ac789"
     },
     {
+      "path": "test/kugou_like_sections_test.dart",
+      "bytes": 4149,
+      "sha256": "668dcf7200ede0fc349cf090b8ba7fe634a670a89ae5a7e9f76d22a63bcd3308"
+    },
+    {
       "path": "test/kugou_official_pcm_controller_test.dart",
       "bytes": 8734,
       "sha256": "47d669a6507f1dc21eaefa7e36b1ea826a63d3d5fb7cf069d26d57fcd6f83fc0"
@@ -7898,6 +7958,11 @@
       "path": "test/kugou_queue_history_test.dart",
       "bytes": 2632,
       "sha256": "294a1ac181e1d9d0408ff6d118476438bb7c5cf8b45d1f4e33ff4b04b412a2a1"
+    },
+    {
+      "path": "test/kugou_room_personal_playback_test.dart",
+      "bytes": 3144,
+      "sha256": "a52e669aad240b9ca46360326067141ff1148b1ae3cd36876594b1427b885d90"
     },
     {
       "path": "test/kugou_singer_follow_test.dart",
@@ -8081,8 +8146,8 @@
     },
     {
       "path": "test/music_library_song_search_test.dart",
-      "bytes": 5929,
-      "sha256": "6fa228f6b5a65519c9a5b80d18a1421055abe208c3d15014f3f9a54c9058697d"
+      "bytes": 7198,
+      "sha256": "b2682d2d0e6b15a301f012ffd492ad90439a16e51c7f9981e00aafa7205929be"
     },
     {
       "path": "test/music_navigation_test.dart",
@@ -8383,6 +8448,11 @@
       "path": "test/netease_ad_probe182_test.dart",
       "bytes": 14454,
       "sha256": "dd6f08d9aa20d9283df626f496925ec8d2eac66cabf299b7c63648d9d16fd124"
+    },
+    {
+      "path": "test/netease_conversation_management_test.dart",
+      "bytes": 4040,
+      "sha256": "26c46e28a629f14f3ae7df3f2d8e5dbec55e5003a40cb577c77c08997a423bff"
     },
     {
       "path": "test/netease_data_adapters_test.dart",
@@ -8736,8 +8806,8 @@
     },
     {
       "path": "test/playback227_transport_test.dart",
-      "bytes": 5854,
-      "sha256": "d3aae7bf66dc2dd6f2de60e6ca37366858b012f203d03fc270d35f38f1d61b1c"
+      "bytes": 6596,
+      "sha256": "895c3562c00e642383122b330044d270657fc3d4cf36db86776343d4de663c62"
     },
     {
       "path": "test/playback227_ui_test.dart",
@@ -8783,6 +8853,11 @@
       "path": "test/player_comments_route_test.dart",
       "bytes": 4445,
       "sha256": "292522fffb21632d61235ee4904d37caeca3b57c8c4ffde363fe40cb78a9cc3c"
+    },
+    {
+      "path": "test/player_compact_menu_direct_action_test.dart",
+      "bytes": 2324,
+      "sha256": "6fa1f268935f458218b916d91fbba5abb2ef0706865b55ae5ad099ece0bd0464"
     },
     {
       "path": "test/player_favorite_badge_test.dart",
@@ -10191,13 +10266,13 @@
     },
     {
       "path": "test/repair278_shared_queue_test.dart",
-      "bytes": 54248,
-      "sha256": "4ac9c554d2aa90891f5866a5e1781c1a539c99ad18e5bd8aa57cde77b2c2d744"
+      "bytes": 60604,
+      "sha256": "5187c53144d4685e5b760e18a205c1b044de39b96609d921f2b643a150998c73"
     },
     {
       "path": "test/repair279_room_page_test.dart",
-      "bytes": 11337,
-      "sha256": "f23127149dbaf9bf91994607231cdfc8c9fe215085b22890998aad6a257fe4ef"
+      "bytes": 12522,
+      "sha256": "0776172952810162f3e462c0ea524590db424929f2e8b785f211bb896a8be40e"
     },
     {
       "path": "test/repair279_room_transition_test.dart",
@@ -10261,8 +10336,8 @@
     },
     {
       "path": "test/social142_private_chat_ui_test.dart",
-      "bytes": 14810,
-      "sha256": "8ef10cb0f70475637d3b92d6ae19068c23cac328e6d93cc0486b2b11010f785d"
+      "bytes": 16522,
+      "sha256": "41aac178f2ddcc3a2e29622ed85dac63c84ca1466e9ec838de2fca24a19f7dc2"
     },
     {
       "path": "test/social142_private_media_test.dart",
@@ -10426,8 +10501,8 @@
     },
     {
       "path": "test/theme237_ui_test.dart",
-      "bytes": 17384,
-      "sha256": "54eb9b94b6f1d97cd89eba5c47c10806002e7749990d0e473da680597fc422bb"
+      "bytes": 17794,
+      "sha256": "33af9911a282af7ec2fb5a932688bb008654e4b4b5646200d9a8dae1ac8324e5"
     },
     {
       "path": "test/theme_controller_test.dart",
@@ -10488,6 +10563,11 @@
       "path": "test/ui249_dressing_test.dart",
       "bytes": 15414,
       "sha256": "2285b9b0be0c3bc1e0bf54a57fed20df3fcc8f2c14bd6ea0b38bcb704ee23094"
+    },
+    {
+      "path": "test/ui_126_followup_test.dart",
+      "bytes": 12040,
+      "sha256": "39256d55f3c407e89bc3326d83d71c149bbb574e243996c2c8b0815557dc72be"
     },
     {
       "path": "test/update_download_ui_test.dart",
@@ -12036,13 +12116,13 @@
     },
     {
       "path": "third_party/liquid_glass_widgets/package/lib/src/widgets/surfaces/tab_bar_searchable_internal.dart",
-      "bytes": 67277,
-      "sha256": "955d27bc7831ff49cb48b96fa45a07365804f618d9712f8cd90ff1c88da1e7aa"
+      "bytes": 68655,
+      "sha256": "5198dc1dd4956f629ce2f94b4f18f0592ab01c44ccdd8f09e023bfd7258215d6"
     },
     {
       "path": "third_party/liquid_glass_widgets/package/lib/src/widgets/surfaces/tab_bar_searchable_layout.dart",
-      "bytes": 65913,
-      "sha256": "8448d4346e285ecf3e9e65315828f96375efba70bbb3a27ec5c5a2c7c550005f"
+      "bytes": 66233,
+      "sha256": "5d117778923b12dccce1263c9de8269123c2f6bcb08ada8cd6555a3ee43066b5"
     },
     {
       "path": "third_party/liquid_glass_widgets/package/lib/src/widgets/surfaces/tab_bar_vertical_layout.dart",
@@ -12541,8 +12621,8 @@
     },
     {
       "path": "third_party/liquid_glass_widgets/package/lib/widgets/surfaces/glass_tab_bar.dart",
-      "bytes": 81610,
-      "sha256": "36c9fe5798ec5e5c2ddbe18b1e34a82d54d6536ec9b06c621c6ac971b6b58996"
+      "bytes": 82004,
+      "sha256": "d11f1723854d5cf2fc2f56aafa8679b21587e723975a66b84fbf0a6ca4e59211"
     },
     {
       "path": "third_party/liquid_glass_widgets/package/lib/widgets/surfaces/glass_toolbar.dart",

@@ -32,19 +32,7 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
   TogetherController? _loadedController;
   @override
   Widget build(BuildContext context) {
-    final pair = ref.read(kugouFriendListenControllerProvider);
-    if (pair?.room != null) {
-      return PlatformPageFrame(
-        title: '一起听',
-        child: Center(
-          child: TextButton(
-            onPressed: () =>
-                openKugouFriendRoom(context, pair!.repository.owner),
-            child: const Text('管理当前双人一起听'),
-          ),
-        ),
-      );
-    }
+    final pair = ref.watch(kugouFriendListenControllerProvider);
     final controller = ref.watch(togetherControllerProvider);
     if (_loadedController != controller) {
       _loadedController = controller;
@@ -55,13 +43,13 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
       });
     }
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, pair]),
       builder: (context, _) => PlatformPageFrame(
-        title: '一起听',
+        title: '多人一起听',
         subtitle: controller.active ? controller.room!.name : '把此刻的音乐分享给彼此',
         actions: [
           BetaGlassButton(
-            label: '刷新一起听',
+            label: '刷新多人房间',
             width: 48,
             height: 48,
             onPressed: controller.busy
@@ -85,7 +73,11 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
                           if (controller.active)
                             _roomHeader(context, controller)
                           else
-                            _lobbyHeader(context, controller),
+                            _lobbyHeader(
+                              context,
+                              controller,
+                              activePair: pair?.room != null ? pair : null,
+                            ),
                           if (controller.error != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 16),
@@ -161,6 +153,7 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
                               context,
                               controller,
                               controller.rooms[index],
+                              canJoin: pair?.room == null,
                             ),
                           ),
                   ),
@@ -202,54 +195,67 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
     ),
   );
 
-  Widget _lobbyHeader(BuildContext context, TogetherController controller) =>
-      PlatformPanel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _lobbyHeader(
+    BuildContext context,
+    TogetherController controller, {
+    KugouFriendListenController? activePair,
+  }) => PlatformPanel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          CupertinoIcons.person_2_fill,
+          size: 40,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          '同一首歌，同一个此刻。',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            fontWeight: MusicTypography.titleWeight,
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text('创建私密房间，分享房间号邀请朋友；也可以直接加入已有房间。'),
+        const SizedBox(height: 22),
+        if (activePair != null) ...[
+          const Text('退出当前好友双人房间后，即可创建或加入多人房间。'),
+          TextButton(
+            onPressed: () =>
+                openKugouFriendRoom(context, activePair.repository.owner),
+            child: const Text('管理好友房间'),
+          ),
+        ],
+        Wrap(
+          spacing: 10,
+          runSpacing: 12,
           children: [
-            Icon(
-              CupertinoIcons.person_2_fill,
-              size: 40,
-              color: Theme.of(context).colorScheme.primary,
+            BetaGlassButton(
+              blue: true,
+              loading: controller.busy,
+              onPressed: controller.busy || activePair != null
+                  ? null
+                  : () => _input(controller, create: true),
+              child: const Text('创建房间'),
             ),
-            const SizedBox(height: 16),
-            Text(
-              '同一首歌，同一个此刻。',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: MusicTypography.titleWeight,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text('创建私密房间，分享房间号邀请朋友；也可以直接加入已有房间。'),
-            const SizedBox(height: 22),
-            Wrap(
-              spacing: 10,
-              runSpacing: 12,
-              children: [
-                BetaGlassButton(
-                  blue: true,
-                  loading: controller.busy,
-                  onPressed: controller.busy
-                      ? null
-                      : () => _input(controller, create: true),
-                  child: const Text('创建房间'),
-                ),
-                BetaGlassButton(
-                  onPressed: controller.busy
-                      ? null
-                      : () => _input(controller, create: false),
-                  child: const Text('加入房间'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: controller.busy ? null : controller.restore,
-              child: const Text('恢复当前账号的房间'),
+            BetaGlassButton(
+              onPressed: controller.busy || activePair != null
+                  ? null
+                  : () => _input(controller, create: false),
+              child: const Text('加入房间'),
             ),
           ],
         ),
-      );
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: controller.busy || activePair != null
+              ? null
+              : controller.restore,
+          child: const Text('恢复当前账号的房间'),
+        ),
+      ],
+    ),
+  );
 
   Widget _roomHeader(BuildContext context, TogetherController controller) {
     final room = controller.room!;
@@ -425,15 +431,18 @@ class _TogetherPageState extends ConsumerState<TogetherPage> {
   Widget _room(
     BuildContext context,
     TogetherController controller,
-    TogetherRoom room,
-  ) => Padding(
+    TogetherRoom room, {
+    required bool canJoin,
+  }) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(22),
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
-        onTap: controller.busy ? null : () => controller.join(room.id),
+        onTap: controller.busy || !canJoin
+            ? null
+            : () => controller.join(room.id),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(

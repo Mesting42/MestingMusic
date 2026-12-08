@@ -16,6 +16,13 @@ enum MestingWindowClass { compact, medium, expanded }
 /// tablet merely because its width is large.
 bool mestingIsTabletWindow(Size size) => size.shortestSide >= 600;
 
+/// Reserve tablet navigation for real landscape tablet viewports. Compact
+/// split panes and rotated phones continue to use the phone shell.
+bool mestingIsLandscapeTablet(Size size) =>
+    mestingIsTabletWindow(size) &&
+    size.width > size.height &&
+    size.width >= MestingAdaptiveBreakpoints.expanded;
+
 MestingWindowClass mestingWindowClassForWidth(double width) {
   if (width >= MestingAdaptiveBreakpoints.expanded) {
     return MestingWindowClass.expanded;

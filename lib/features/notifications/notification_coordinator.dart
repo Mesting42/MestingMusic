@@ -18,7 +18,6 @@ import '../music_platform/music_platform_providers.dart';
 import '../music_platform/netease/messages/netease_messages_repository.dart';
 import '../music_platform/netease/together/netease_together_page.dart';
 import '../music_platform/netease/together/together_invitation.dart';
-import '../music_platform/presentation/kugou_social_failure.dart';
 import '../music_platform/presentation/together_invitation_card.dart';
 import '../music_platform/data/kugou_message_center_store.dart';
 import '../music_platform/retained_kugou_scope.dart';
@@ -71,6 +70,7 @@ class _NoticeCoordinatorState
   VoidCallback? _dismissInvitation;
   String _messageScope = '', _messageCursor = '';
   KugouForegroundPush? _push;
+  KugouForegroundPush? _conceptPush;
   PlatformSession? _pushOwner;
   bool _invitationRerun = false;
   bool polling = false, rerun = false, loginOpened = false;
@@ -385,36 +385,47 @@ class _NoticeCoordinatorState
       return;
     }
     _push?.close();
+    _conceptPush?.close();
     _push = null;
+    _conceptPush = null;
     _pushOwner = null;
     if (!allowed || owner == null) return;
     final account = NoticeAccount(owner);
     final history = ref.read(kugouMessageCenterStoreProvider(owner.ownerId));
     _pushOwner = owner;
-    final connection = widget.pushFactory(
-      owner: owner,
-      device: readKugouNoticeDevice,
-      isCurrent: () =>
-          _canReceiveMessages && _invitationAccountIsCurrent(account),
-      deliver: (rows) async {
-        if (!_invitationAccountIsCurrent(account)) return;
-        await history.mergeReceived(rows);
-        if (history.storageError.isNotEmpty) {
-          throw const FormatException('Realtime history persistence failed');
-        }
-        if (!_invitationAccountIsCurrent(account)) return;
-        await _publishPrivateMessages(account, rows);
-        if (!_invitationAccountIsCurrent(account)) return;
-        musicNoticeRevision.value++;
-        if (checkingInvitations) {
-          _invitationRerun = true;
-        } else {
-          unawaited(_checkInvitations());
-        }
-      },
-    );
-    _push = connection;
-    unawaited(connection.start());
+    KugouForegroundPush connectionFor(PlatformSession transportOwner) =>
+        widget.pushFactory(
+          owner: transportOwner,
+          device: readKugouNoticeDevice,
+          isCurrent: () =>
+              _canReceiveMessages && _invitationAccountIsCurrent(account),
+          deliver: (rows) async {
+            if (!_invitationAccountIsCurrent(account)) return;
+            await history.mergeReceived(rows);
+            if (history.storageError.isNotEmpty) {
+              throw const FormatException(
+                'Realtime history persistence failed',
+              );
+            }
+            if (!_invitationAccountIsCurrent(account)) return;
+            await _publishPrivateMessages(account, rows);
+            if (!_invitationAccountIsCurrent(account)) return;
+            musicNoticeRevision.value++;
+            if (checkingInvitations) {
+              _invitationRerun = true;
+            } else {
+              unawaited(_checkInvitations());
+            }
+          },
+        );
+    _push = connectionFor(owner);
+    unawaited(_push!.start());
+    if (owner.kugouAppId == 1005) {
+      // The process and account guards still refer to the selected owner.
+      // Only the wire identity differs; logout closes both sockets together.
+      _conceptPush = connectionFor(kugouConceptMessageIdentity(owner));
+      unawaited(_conceptPush!.start());
+    }
   }
 
   Future<void> _checkNeteaseInvitations(PlatformSession owner) async {
@@ -607,19 +618,29 @@ class _NoticeCoordinatorState
   }) async {
     final context = appRootNavigatorKey.currentState?.overlay?.context;
     if (context == null || !context.mounted) return;
+    final preview = ref
+        .read(kugouFriendListenControllerProvider)
+        ?.repository
+        .invitationPreview(invitation);
     final join = await _presentInvitation(
       current: () =>
           _canPresentInvitation && _invitationAccountIsCurrent(account),
       onPresented: onPresented,
-      builder: (close, join) => TogetherInvitationBanner(
-        platform: '酷狗音乐',
-        title: title,
-        song: invitation.song,
-        cover: invitation.cover,
-        artist: invitation.artist,
-        inviterAvatar: invitation.inviter.avatar,
-        onClose: close,
-        onJoin: join,
+      builder: (close, join) => FutureBuilder<KugouFriendInvitation>(
+        future: preview,
+        builder: (context, snapshot) {
+          final item = snapshot.data ?? invitation;
+          return TogetherInvitationBanner(
+            platform: '酷狗音乐',
+            title: title,
+            song: item.song,
+            cover: item.cover,
+            artist: item.artist,
+            inviterAvatar: item.inviter.avatar,
+            onClose: close,
+            onJoin: join,
+          );
+        },
       ),
     );
     if (!_canPresentInvitation || !join || !context.mounted) return;
@@ -628,17 +649,7 @@ class _NoticeCoordinatorState
         NoticeAccount(controller.repository.owner).scope != account.scope) {
       return;
     }
-    final joined = await controller.join(invitation);
-    if (!mounted || !context.mounted) return;
-    if (joined) {
-      openKugouFriendRoom(context, account.identity);
-    } else {
-      await showKugouSocialFailure(
-        context,
-        title: '暂时无法加入一起听',
-        message: controller.error,
-      );
-    }
+    await joinKugouFriendInvitation(context, ref, account.identity, invitation);
   }
 
   Future<void> _entry() async {
@@ -748,6 +759,7 @@ class _NoticeCoordinatorState
   void dispose() {
     _dismissInvitation?.call();
     _push?.close();
+    _conceptPush?.close();
     timer?.cancel();
     invitationTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

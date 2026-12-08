@@ -1,5 +1,6 @@
 import '../../../shared/widgets/song_list_tools.dart';
 import '../../themes/beta_appearance.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 import '../../player/sharing/song_share_sheet.dart';
 import '../domain/platform_session.dart';
 import '../../../shared/widgets/collection_header_chrome.dart';
@@ -207,6 +208,7 @@ class PlatformCloudPlaylistPage extends ConsumerWidget {
       headerInScroll: true,
       childOwnsSongList: true,
       child: PlatformRankingScrollShell(
+        softEdges: true,
         title: playlist.value?.name ?? '云端歌单',
         child: PlaylistLoading(
           loading: value.isLoading && !value.hasValue,
@@ -261,7 +263,11 @@ class PlatformCloudPlaylistPage extends ConsumerWidget {
                                 tooltip: '管理歌单',
                                 icon: Icon(
                                   CupertinoIcons.ellipsis,
-                                  color: netease
+                                  color: hasBikiniTheme(listContext)
+                                      ? Theme.of(
+                                          listContext,
+                                        ).colorScheme.primary
+                                      : netease
                                       ? BetaAppearance.neteaseMenuDots
                                       : BetaAppearance.systemRed(
                                           Theme.of(listContext).brightness,

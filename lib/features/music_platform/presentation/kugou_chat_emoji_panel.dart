@@ -51,6 +51,9 @@ class _KugouChatEmojiPanelState extends State<KugouChatEmojiPanel> {
                       final name = names[start + index];
                       return IconButton(
                         tooltip: name,
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                        ),
                         onPressed: widget.onSelected == null
                             ? null
                             : () => widget.onSelected!('[/$name]'),

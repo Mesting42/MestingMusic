@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/audio/playback_mode.dart';
 import '../../features/themes/beta_appearance.dart';
 import '../../features/themes/music_typography.dart';
+import '../../features/themes/theme_pack/theme_pack.dart';
 import 'beta_anchored_menu.dart';
 import 'beta_glass_controls.dart';
 import 'beta_glass_popover.dart';
@@ -54,6 +55,7 @@ class _PlaylistSongToolbarState extends State<PlaylistSongToolbar> {
       builder: (menu) => StatefulBuilder(
         builder: (context, redraw) {
           final colors = Theme.of(context).colorScheme;
+          final bikini = hasBikiniTheme(context);
           void select(PlaybackOrder next) {
             if (!mounted) return;
             // Both choices take effect for this playlist's next Play All.
@@ -74,8 +76,12 @@ class _PlaylistSongToolbarState extends State<PlaylistSongToolbar> {
               child: ListTile(
                 dense: true,
                 selected: selected,
-                selectedColor: colors.onSurface,
-                selectedTileColor: colors.onSurface.withValues(alpha: .07),
+                selectedColor: bikini
+                    ? colors.onPrimaryContainer
+                    : colors.onSurface,
+                selectedTileColor: bikini
+                    ? colors.primaryContainer
+                    : colors.onSurface.withValues(alpha: .07),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(9),
                 ),

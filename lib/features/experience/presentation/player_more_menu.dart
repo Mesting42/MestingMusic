@@ -1,3 +1,7 @@
+import '../../../shared/models/track.dart';
+import 'player_compact_menu.dart';
+import 'player_menu_model.dart';
+export 'player_menu_model.dart';
 import 'package:flutter/cupertino.dart';
 import '../../../shared/widgets/beta_popover_anchor.dart';
 import '../../../shared/widgets/beta_glass_menu_item.dart';
@@ -7,29 +11,6 @@ import '../../../shared/widgets/beta_glass_popover.dart';
 import '../../themes/beta_appearance.dart';
 import '../../themes/music_typography.dart';
 
-class PlayerMenuAction {
-  const PlayerMenuAction(
-    this.value,
-    this.label,
-    this.icon, {
-    this.selected = false,
-  });
-  final String value, label;
-  final IconData icon;
-  final bool selected;
-}
-
-/// Presentation-only disclosure; the caller still owns persistence and actions.
-class PlayerMenuDisclosure {
-  const PlayerMenuDisclosure({
-    required this.title,
-    required this.current,
-    required this.actions,
-  });
-  final String title, current;
-  final List<PlayerMenuAction> actions;
-}
-
 /// Geometry, motion and glass share one owner with the capsule and editing
 /// toolbar. Business actions run only after the surface has finished closing.
 class PlayerMoreMenu extends StatefulWidget {
@@ -37,6 +18,7 @@ class PlayerMoreMenu extends StatefulWidget {
     required this.groups,
     required this.onSelected,
     this.trigger,
+    this.track,
     this.stationaryArtworkTrigger = false,
     this.tooltip = '更多操作',
     this.menuWidth = 236,
@@ -50,6 +32,7 @@ class PlayerMoreMenu extends StatefulWidget {
   final List<List<PlayerMenuAction>> groups;
   final ValueChanged<String> onSelected;
   final Widget? trigger;
+  final Track? track;
 
   /// Navigation on a room backdrop keeps its glyph outside the live lens.
   final bool stationaryArtworkTrigger;
@@ -81,6 +64,18 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
     if (box is! RenderBox || !box.hasSize) return;
     _opening = true;
     try {
+      if (widget.groups.fold<int>(0, (sum, group) => sum + group.length) >= 8) {
+        final value = await showCompactPlayerMenu(
+          context: context,
+          anchor: box.localToGlobal(Offset.zero) & box.size,
+          groups: widget.groups,
+          disclosure: widget.disclosure,
+          track: widget.track,
+          onRouteCreated: onRouteCreated,
+        );
+        if (mounted && value != null) widget.onSelected(value);
+        return;
+      }
       final theme = Theme.of(context);
       final ink = theme.brightness == Brightness.dark
           ? Colors.white
@@ -267,6 +262,12 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
               ),
               child: IconButton(
                 tooltip: widget.tooltip,
+                // The artwork surface is supplied by this Material. A light
+                // application's IconButtonTheme must not paint a second,
+                // opaque light circle over the room's dark navigation lens.
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                ),
                 onPressed: openMenu,
                 icon: Icon(
                   CupertinoIcons.ellipsis,

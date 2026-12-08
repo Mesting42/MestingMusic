@@ -11,7 +11,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/core/persistence/app_preferences.dart';
+import 'package:mesting_music/features/experience/presentation/beta_bottom_bar.dart';
 import 'package:mesting_music/features/music_platform/domain/platform_session.dart';
+import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/netease/messages/netease_messages_page.dart';
 import 'package:mesting_music/features/music_platform/netease/messages/netease_messages_repository.dart';
 import 'package:mesting_music/features/music_platform/netease/netease_api.dart';
@@ -36,6 +38,60 @@ const _cover = 'assets/images/theme_playlists/shinchan/cover-01.jpg';
 
 void main() {
   setUpAll(initialize145QA);
+
+  testWidgets('Bikini performance tab keeps one visible selection at rest', (
+    tester,
+  ) async {
+    final selected = ValueNotifier(0);
+    addTearDown(selected.dispose);
+    final theme = applyAppThemePack(theme145(false), AppThemePack.bikiniBottom);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: GlassRenderingModeScope(
+          mode: GlassRenderingMode.performance,
+          child: GlassRendererScope(
+            performance: true,
+            child: Scaffold(
+              bottomNavigationBar: ValueListenableBuilder<int>(
+                valueListenable: selected,
+                builder: (_, index, _) => BetaMusicBottomBar(
+                  selectedIndex: index,
+                  onTabSelected: (next) => selected.value = next,
+                  searchConfig: GlassSearchBarConfig(onSearchToggle: (_) {}),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final backdrop = find.byKey(const ValueKey('glass-tab-resting-indicator'));
+    final expected = Color.alphaBlend(
+      theme.colorScheme.primaryContainer.withValues(alpha: .66),
+      theme.colorScheme.surfaceContainerLow,
+    );
+    expect(backdrop, findsOneWidget);
+    expect(
+      (tester.widget<DecoratedBox>(backdrop).decoration as BoxDecoration).color,
+      expected,
+    );
+    for (final (index, title) in [(2, '音乐库'), (3, '我的'), (0, '发现')]) {
+      final label = find.text(title).hitTestable();
+      expect(label, findsOneWidget);
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(selected.value, index);
+      expect(backdrop, findsOneWidget);
+      expect(
+        tester.getRect(backdrop).contains(tester.getCenter(label)),
+        isTrue,
+      );
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final scene in [BikiniScene.discover, BikiniScene.profile]) {
     testWidgets(
@@ -292,6 +348,15 @@ void main() {
           ProviderScope(
             overrides: [
               sharedPreferencesProvider.overrideWithValue(preferences),
+              // Current-avatar lookups must use the same fixture account as
+              // the chat history, without touching the host credential vault.
+              platformAccountProvider.overrideWithBuild(
+                (_, _) => const PlatformSession(
+                  userId: '7',
+                  token: 'fixture-only',
+                  platform: MusicPlatform.netease,
+                ),
+              ),
               usesNeteaseProvider.overrideWithValue(true),
               neteaseMusicRepositoryProvider.overrideWithValue(
                 NeteaseMusicRepository(api),

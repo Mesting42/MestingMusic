@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../features/themes/theme_pack/theme_pack.dart';
+
 /// An inset optical press highlight shared by menu rows. Business callbacks
 /// remain with callers; InkWell supplies cancellation, keyboard and focus.
 /// Only this row animates, never the enclosing premium glass surface.
@@ -60,12 +62,15 @@ class _BetaGlassMenuItemState extends State<BetaGlassMenuItem> {
     // A mirrored Android window can synthesize mouse enter when a popup
     // opens under the old pointer position. Only a real press paints on touch.
     final hoverEnabled = defaultTargetPlatform != TargetPlatform.android;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     final active =
         widget.onTap != null &&
         !_scrolling &&
         (_pressed || _keyboardFocus || (hoverEnabled && _hovered));
-    final tint = dark ? Colors.white : const Color(0xFF007AFF);
+    final tint = hasBikiniTheme(context)
+        ? theme.colorScheme.primary
+        : (dark ? Colors.white : const Color(0xFF007AFF));
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 130);

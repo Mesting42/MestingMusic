@@ -320,6 +320,11 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
               skipDistantTop: rowExtent != null,
               child: CustomScrollView(
                 key: const ValueKey('favorite-search-results'),
+                // Keep long drags within the tab. Pull-to-refresh still
+                // receives overscroll notifications from the clamped position.
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                ),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 semanticChildCount: tracks.length,

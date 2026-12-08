@@ -1,4 +1,6 @@
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../themes/beta_appearance.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/beta_popup_menu_button.dart';
 import '../../music_platform/qishui/qishui_browse_providers.dart';
@@ -444,7 +446,9 @@ class _MusicLibraryTabsState extends ConsumerState<_MusicLibraryTabs> {
               overArtwork: false,
               icon: Icon(
                 Icons.more_horiz_rounded,
-                color: netease ? BetaAppearance.neteaseMenuDots : null,
+                color: netease && !hasBikiniTheme(context)
+                    ? BetaAppearance.neteaseMenuDots
+                    : null,
               ),
               onSelected: (entry) => entries[entry]?.call(),
               itemBuilder: (context) => [
@@ -465,13 +469,15 @@ class _MusicLibraryTabsState extends ConsumerState<_MusicLibraryTabs> {
             ),
           ),
           Expanded(
-            child: BetaSwipePages(
-              index: _page,
-              length: _views.length,
-              onChanged: (next) => setState(() => _page = next),
-              itemBuilder: (context, index) => MusicLibraryPage(
-                key: PageStorageKey(_views[index]),
-                view: _views[index],
+            child: ClipRect(
+              child: BetaSwipePages(
+                index: _page,
+                length: _views.length,
+                onChanged: (next) => setState(() => _page = next),
+                itemBuilder: (context, index) => ScrollViewportEdges(
+                  key: PageStorageKey(_views[index]),
+                  child: MusicLibraryPage(view: _views[index]),
+                ),
               ),
             ),
           ),

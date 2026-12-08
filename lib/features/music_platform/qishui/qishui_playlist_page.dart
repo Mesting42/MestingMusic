@@ -1,3 +1,4 @@
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../../shared/widgets/collection_header_chrome.dart';
 import '../../../shared/widgets/collection_track_search.dart';
 import '../../../shared/widgets/beta_popup_menu_button.dart';
@@ -131,6 +132,14 @@ class _QishuiPlaylistPageState extends ConsumerState<QishuiPlaylistPage>
     return tracks;
   }
 
+  final _titleProgress = ValueNotifier<double>(0);
+
+  void _updateTitle(ScrollMetrics metrics) {
+    if (metrics.axis == Axis.vertical) {
+      _titleProgress.value = ((metrics.pixels - 100) / 36).clamp(0.0, 1.0);
+    }
+  }
+
   void _nearEnd(ScrollMetrics metrics) {
     if (metrics.axis != Axis.vertical ||
         metrics.extentAfter > metrics.viewportDimension ||
@@ -155,6 +164,7 @@ class _QishuiPlaylistPageState extends ConsumerState<QishuiPlaylistPage>
   @override
   void dispose() {
     ++_playIntent;
+    _titleProgress.dispose();
     _paging.dispose();
     super.dispose();
   }
@@ -462,245 +472,293 @@ class _QishuiPlaylistPageState extends ConsumerState<QishuiPlaylistPage>
                     },
                     child: NotificationListener<ScrollNotification>(
                       onNotification: (event) {
-                        if (event.depth == 0) _nearEnd(event.metrics);
+                        if (event.depth == 0) {
+                          _nearEnd(event.metrics);
+                          _updateTitle(event.metrics);
+                        }
                         return false;
                       },
-                      child: CustomScrollView(
-                        slivers: [
-                          SliverAppBar(
-                            pinned: true,
-                            automaticallyImplyLeading: false,
-                            backgroundColor: scheme.surface,
-                            leadingWidth: 68,
-                            leading: const Center(child: BetaGlassBackButton()),
-                            actions: [
-                              BetaGlassCircleButton(
-                                label: '批量管理',
-                                onPressed: _busy || tracks.isEmpty
-                                    ? null
-                                    : () => _manage(tracks),
-                                icon: const Icon(Icons.checklist_rounded),
-                              ),
-                              const SizedBox(width: 8),
-                              CollectionToolbarCapsule(
-                                onShare: _busy ? null : _share,
-                                menu: CollectionToolbarMoreButton(
-                                  label: '歌单菜单',
-                                  onPressed: _busy ? null : () => _menu(tracks),
+                      child: ScrollViewportEdges(
+                        topInset: kToolbarHeight,
+                        child: CustomScrollView(
+                          slivers: [
+                            SliverAppBar(
+                              pinned: true,
+                              automaticallyImplyLeading: false,
+                              title: ValueListenableBuilder<double>(
+                                valueListenable: _titleProgress,
+                                child: Text(
+                                  _playlist.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                          ),
-                          SliverToBoxAdapter(
-                            child: PlatformCollectionMasthead(
-                              title: _playlist.name,
-                              platform: MusicPlatform.qishui,
-                              platformLabel: '汽水音乐',
-                              showNavigation: false,
-                              search: CollectionTrackSearch(
-                                key: ValueKey(_playlist.id),
-                                tracks: visible,
-                                loadAll: () async =>
-                                    _visible(await _completeTracks()),
-                                onSelected: (track) => _play([track]),
-                              ),
-                              period: '',
-                              cover: cover,
-                              secondary: [
-                                if (_playlist.ownerName.isNotEmpty)
-                                  _playlist.ownerName,
-                                if (_isPrivate != null)
-                                  _isPrivate! ? '隐私歌单' : '公开歌单',
-                              ].join(' · '),
-                              actions: const [],
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            sliver: SliverToBoxAdapter(
-                              child: Column(
-                                children: [
-                                  if (_playlist.description.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: 12,
-                                        bottom: 6,
-                                      ),
-                                      child: Text(
-                                        _playlist.description,
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
+                                builder: (context, progress, child) =>
+                                    ExcludeSemantics(
+                                      excluding: progress < .5,
+                                      child: Opacity(
+                                        opacity: Curves.easeOut.transform(
+                                          progress,
+                                        ),
+                                        child: Transform.translate(
+                                          offset: Offset(
+                                            0,
+                                            -6 * (1 - progress),
+                                          ),
+                                          child: child,
+                                        ),
                                       ),
                                     ),
-                                  Wrap(
-                                    spacing: 4,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      if (widget.playlist.likeCount != null)
-                                        _ReturnedCount(
-                                          icon:
-                                              widget.playlist.collected == true
-                                              ? Icons.favorite_rounded
-                                              : Icons.favorite_border,
-                                          count: widget.playlist.likeCount!,
-                                          label: '收藏',
-                                        ),
-                                      if (widget.playlist.commentCount != null)
-                                        _ReturnedCount(
-                                          icon: Icons.mode_comment_outlined,
-                                          count: widget.playlist.commentCount!,
-                                          label: '评论',
-                                        ),
-                                      BetaPopupMenuButton<_PlaylistSort>(
-                                        tooltip: '排序',
-                                        onSelected: _sortPlaylist,
-                                        icon: const Icon(Icons.sort_rounded),
-                                        itemBuilder: (_) => [
-                                          for (final item in const [
-                                            (_PlaylistSort.original, '歌单原始顺序'),
-                                            (_PlaylistSort.title, '按歌曲名'),
-                                            (_PlaylistSort.artist, '按歌手'),
-                                            (_PlaylistSort.reverse, '倒序显示'),
-                                          ])
-                                            CheckedPopupMenuItem(
-                                              value: item.$1,
-                                              checked: _sort == item.$1,
-                                              child: Text(item.$2),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                  PlaylistSongToolbar(
-                                    playLeading: true,
-                                    total: total,
-                                    loadedCount: total == null
-                                        ? tracks.length
-                                        : null,
-                                    loading: _busy,
-                                    onPlayWithOrder: visible.isEmpty || _busy
-                                        ? null
-                                        : (order) => _play(
-                                            visible,
-                                            playAll: true,
-                                            order: order,
-                                          ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                ],
                               ),
-                            ),
-                          ),
-                          if (_paging.error != null)
-                            SliverToBoxAdapter(
-                              child: MusicFeatureMessage(
-                                message: _paging.error!,
-                                onRetry: () => _act(_reload),
+                              backgroundColor: scheme.surface,
+                              leadingWidth: 68,
+                              leading: const Center(
+                                child: BetaGlassBackButton(),
                               ),
-                            ),
-                          if (_paging.ready && visible.isEmpty)
-                            SliverToBoxAdapter(
-                              child: const MusicFeatureMessage(
-                                message: '歌单里还没有歌曲',
-                              ),
-                            )
-                          else
-                            SliverList.builder(
-                              itemCount: visible.length,
-                              itemBuilder: (context, index) => ListTile(
-                                key: ValueKey(
-                                  'qishui-playlist-${visible[index].id}',
-                                ),
-                                contentPadding: const EdgeInsets.fromLTRB(
-                                  20,
-                                  10,
-                                  12,
-                                  10,
-                                ),
-                                leading: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: TrackArtwork(
-                                    track: visible[index],
-                                    width: 48,
-                                    height: 48,
-                                  ),
-                                ),
-                                title: Text(
-                                  visible[index].title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: MusicTypography.titleWeight,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  [visible[index].artist, visible[index].album]
-                                      .where((value) => value.isNotEmpty)
-                                      .join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: IconButton(
-                                  tooltip: '${visible[index].title}更多操作',
-                                  onPressed: _busy
+                              actions: [
+                                BetaGlassCircleButton(
+                                  label: '批量管理',
+                                  onPressed: _busy || tracks.isEmpty
                                       ? null
-                                      : () => showQishuiSongActions(
-                                          context,
-                                          ref,
-                                          visible[index],
-                                          extras: [
-                                            if (widget.owned)
+                                      : () => _manage(tracks),
+                                  icon: const Icon(Icons.checklist_rounded),
+                                ),
+                                const SizedBox(width: 8),
+                                CollectionToolbarCapsule(
+                                  onShare: _busy ? null : _share,
+                                  menu: CollectionToolbarMoreButton(
+                                    label: '歌单菜单',
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _menu(tracks),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                            ),
+                            SliverToBoxAdapter(
+                              child: PlatformCollectionMasthead(
+                                title: _playlist.name,
+                                platform: MusicPlatform.qishui,
+                                platformLabel: '汽水音乐',
+                                showNavigation: false,
+                                search: CollectionTrackSearch(
+                                  key: ValueKey(_playlist.id),
+                                  tracks: visible,
+                                  loadAll: () async =>
+                                      _visible(await _completeTracks()),
+                                  onSelected: (track) => _play([track]),
+                                ),
+                                period: '',
+                                cover: cover,
+                                secondary: [
+                                  if (_playlist.ownerName.isNotEmpty)
+                                    _playlist.ownerName,
+                                  if (_isPrivate != null)
+                                    _isPrivate! ? '隐私歌单' : '公开歌单',
+                                ].join(' · '),
+                                actions: const [],
+                              ),
+                            ),
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: Column(
+                                  children: [
+                                    if (_playlist.description.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 12,
+                                          bottom: 6,
+                                        ),
+                                        child: Text(
+                                          _playlist.description,
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (widget.playlist.likeCount != null)
+                                          _ReturnedCount(
+                                            icon:
+                                                widget.playlist.collected ==
+                                                    true
+                                                ? Icons.favorite_rounded
+                                                : Icons.favorite_border,
+                                            count: widget.playlist.likeCount!,
+                                            label: '收藏',
+                                          ),
+                                        if (widget.playlist.commentCount !=
+                                            null)
+                                          _ReturnedCount(
+                                            icon: Icons.mode_comment_outlined,
+                                            count:
+                                                widget.playlist.commentCount!,
+                                            label: '评论',
+                                          ),
+                                        BetaPopupMenuButton<_PlaylistSort>(
+                                          tooltip: '排序',
+                                          onSelected: _sortPlaylist,
+                                          icon: const Icon(Icons.sort_rounded),
+                                          itemBuilder: (_) => [
+                                            for (final item in const [
                                               (
-                                                '从歌单移除',
-                                                Icons.playlist_remove,
-                                                () => _remove([visible[index]]),
+                                                _PlaylistSort.original,
+                                                '歌单原始顺序',
+                                              ),
+                                              (_PlaylistSort.title, '按歌曲名'),
+                                              (_PlaylistSort.artist, '按歌手'),
+                                              (_PlaylistSort.reverse, '倒序显示'),
+                                            ])
+                                              CheckedPopupMenuItem(
+                                                value: item.$1,
+                                                checked: _sort == item.$1,
+                                                child: Text(item.$2),
                                               ),
                                           ],
                                         ),
-                                  icon: const Icon(Icons.more_vert),
-                                ),
-                                onTap: _busy
-                                    ? null
-                                    : () => _play(visible, index: index),
-                              ),
-                            ),
-                          if (_paging.ready && _paging.hasMore)
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Column(
-                                  children: [
-                                    Text('已加载 ${tracks.length} 首，下滑继续读取'),
-                                    const SizedBox(height: 8),
-                                    _paging.loading
-                                        ? const Center(
-                                            child: MusicActivityIndicator(),
-                                          )
-                                        : TextButton(
-                                            onPressed: _busy
-                                                ? null
-                                                : _paging.error == null
-                                                ? _paging.loadMore
-                                                : _paging.retry,
-                                            child: Text(
-                                              _paging.error == null
-                                                  ? '加载更多歌曲'
-                                                  : '重试加载后续歌曲',
+                                      ],
+                                    ),
+                                    PlaylistSongToolbar(
+                                      playLeading: true,
+                                      total: total,
+                                      loadedCount: total == null
+                                          ? tracks.length
+                                          : null,
+                                      loading: _busy,
+                                      onPlayWithOrder: visible.isEmpty || _busy
+                                          ? null
+                                          : (order) => _play(
+                                              visible,
+                                              playAll: true,
+                                              order: order,
                                             ),
-                                          ),
+                                    ),
+                                    const SizedBox(height: 20),
                                   ],
                                 ),
                               ),
                             ),
-                          SliverToBoxAdapter(
-                            child: SizedBox(
-                              height: BetaContentInsets.musicBottomOf(context),
+                            if (_paging.error != null)
+                              SliverToBoxAdapter(
+                                child: MusicFeatureMessage(
+                                  message: _paging.error!,
+                                  onRetry: () => _act(_reload),
+                                ),
+                              ),
+                            if (_paging.ready && visible.isEmpty)
+                              SliverToBoxAdapter(
+                                child: const MusicFeatureMessage(
+                                  message: '歌单里还没有歌曲',
+                                ),
+                              )
+                            else
+                              SliverList.builder(
+                                itemCount: visible.length,
+                                itemBuilder: (context, index) => ListTile(
+                                  key: ValueKey(
+                                    'qishui-playlist-${visible[index].id}',
+                                  ),
+                                  contentPadding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    10,
+                                    12,
+                                    10,
+                                  ),
+                                  leading: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: TrackArtwork(
+                                      track: visible[index],
+                                      width: 48,
+                                      height: 48,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    visible[index].title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: MusicTypography.titleWeight,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    [
+                                          visible[index].artist,
+                                          visible[index].album,
+                                        ]
+                                        .where((value) => value.isNotEmpty)
+                                        .join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: IconButton(
+                                    tooltip: '${visible[index].title}更多操作',
+                                    onPressed: _busy
+                                        ? null
+                                        : () => showQishuiSongActions(
+                                            context,
+                                            ref,
+                                            visible[index],
+                                            extras: [
+                                              if (widget.owned)
+                                                (
+                                                  '从歌单移除',
+                                                  Icons.playlist_remove,
+                                                  () =>
+                                                      _remove([visible[index]]),
+                                                ),
+                                            ],
+                                          ),
+                                    icon: const Icon(Icons.more_vert),
+                                  ),
+                                  onTap: _busy
+                                      ? null
+                                      : () => _play(visible, index: index),
+                                ),
+                              ),
+                            if (_paging.ready && _paging.hasMore)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                    children: [
+                                      Text('已加载 ${tracks.length} 首，下滑继续读取'),
+                                      const SizedBox(height: 8),
+                                      _paging.loading
+                                          ? const Center(
+                                              child: MusicActivityIndicator(),
+                                            )
+                                          : TextButton(
+                                              onPressed: _busy
+                                                  ? null
+                                                  : _paging.error == null
+                                                  ? _paging.loadMore
+                                                  : _paging.retry,
+                                              child: Text(
+                                                _paging.error == null
+                                                    ? '加载更多歌曲'
+                                                    : '重试加载后续歌曲',
+                                              ),
+                                            ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            SliverToBoxAdapter(
+                              child: SizedBox(
+                                height: BetaContentInsets.musicBottomOf(
+                                  context,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

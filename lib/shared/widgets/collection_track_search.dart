@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show MatrixUtils;
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, RenderAbstractViewport;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../models/track.dart';
@@ -223,6 +224,7 @@ class CollectionSearchField extends StatefulWidget {
 }
 
 class _CollectionSearchFieldState extends State<CollectionSearchField> {
+  final _anchor = GlobalKey();
   final _overlay = OverlayPortalController(debugLabel: 'Collection search');
   final _tapGroup = Object();
   bool _showResults = false;
@@ -248,7 +250,11 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
       controller: _overlay,
       overlayLocation: OverlayChildLocation.rootOverlay,
       // Only the resting pill reserves layout. The rest grows over the page.
-      child: SizedBox(width: double.infinity, height: fieldHeight),
+      child: SizedBox(
+        key: _anchor,
+        width: double.infinity,
+        height: fieldHeight,
+      ),
       overlayChildBuilder: (context, info) =>
           _glass(context, info, fieldHeight),
     );
@@ -267,79 +273,108 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
     final safeBottom =
         (view.viewInsets.bottom + view.viewPadding.bottom) /
         view.devicePixelRatio;
-    final available = info.overlaySize.height - rect.bottom - safeBottom - 8;
+    // Root overlays escape every ancestor ClipRect. Reapply the intersection
+    // of the actual scrolling viewports in overlay coordinates, including the
+    // library tab's viewport below its fixed heading and segment control.
+    var bounds = Offset.zero & info.overlaySize;
+    final overlayBox = Overlay.of(
+      context,
+      rootOverlay: true,
+    ).context.findRenderObject();
+    RenderObject? ancestor = _anchor.currentContext?.findRenderObject();
+    while (ancestor != null) {
+      if (ancestor is RenderAbstractViewport &&
+          ancestor is RenderBox &&
+          (ancestor as RenderBox).hasSize) {
+        bounds = bounds.intersect(
+          MatrixUtils.transformRect(
+            ancestor.getTransformTo(overlayBox),
+            Offset.zero & (ancestor as RenderBox).size,
+          ),
+        );
+      }
+      ancestor = ancestor.parent;
+    }
+    final available =
+        bounds.bottom.clamp(0.0, info.overlaySize.height - safeBottom) -
+        rect.bottom -
+        8;
     final results = widget.results;
     final visible =
         rect.top >= MediaQuery.viewPaddingOf(context).top &&
         rect.bottom <= info.overlaySize.height - safeBottom &&
         rect.right > 0 &&
         rect.left < info.overlaySize.width &&
+        rect.overlaps(bounds) &&
         TickerMode.valuesOf(context).enabled;
     final expanded =
         visible && _showResults && results != null && available >= 32;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final glass = betaNeutralActionGlass(context);
     final surface = Theme.of(context).colorScheme.surface;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned(
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          child: FadeTransition(
-            opacity: MusicSkeletonReveal.pageOpacityOf(context),
-            child: Offstage(
-              offstage: !visible,
-              child: TapRegion(
-                groupId: _tapGroup,
-                enabled: visible,
-                consumeOutsideTaps: expanded,
-                onTapOutside: (_) {
-                  if (!expanded) return;
-                  _setVisible(false);
-                  widget.focusNode?.unfocus();
-                  widget.onDismiss?.call();
-                },
-                child: GlassContainer(
-                  key: const ValueKey('collection-search-glass'),
-                  useOwnLayer: true,
-                  quality: BetaGlassRendering.chromeOf(context),
-                  settings: BetaGlassRendering.tune(
-                    context,
-                    // Keep text readable where the extended glass crosses artwork.
-                    expanded
-                        ? glass.copyWith(
-                            glassColor: surface.withValues(alpha: .94),
-                          )
-                        : glass,
-                  ),
-                  shape: const LiquidRoundedRectangle(borderRadius: 22),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: AnimatedSize(
-                      alignment: Alignment.topCenter,
-                      duration: reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      reverseDuration: reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 190),
-                      curve: Curves.easeOutCubic,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            height: fieldHeight,
-                            child: _editor(context),
-                          ),
-                          _resultsTransition(
-                            expanded ? results : null,
-                            available,
-                            reduced,
-                          ),
-                        ],
+    return ClipRect(
+      clipper: _CollectionSearchViewportClip(bounds),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            child: FadeTransition(
+              opacity: MusicSkeletonReveal.pageOpacityOf(context),
+              child: Offstage(
+                offstage: !visible,
+                child: TapRegion(
+                  groupId: _tapGroup,
+                  enabled: visible,
+                  consumeOutsideTaps: expanded,
+                  onTapOutside: (_) {
+                    if (!expanded) return;
+                    _setVisible(false);
+                    widget.focusNode?.unfocus();
+                    widget.onDismiss?.call();
+                  },
+                  child: GlassContainer(
+                    key: const ValueKey('collection-search-glass'),
+                    useOwnLayer: true,
+                    quality: BetaGlassRendering.chromeOf(context),
+                    settings: BetaGlassRendering.tune(
+                      context,
+                      // Keep text readable where the extended glass crosses artwork.
+                      expanded
+                          ? glass.copyWith(
+                              glassColor: surface.withValues(alpha: .94),
+                            )
+                          : glass,
+                    ),
+                    shape: const LiquidRoundedRectangle(borderRadius: 22),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: AnimatedSize(
+                        alignment: Alignment.topCenter,
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        reverseDuration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 190),
+                        curve: Curves.easeOutCubic,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              height: fieldHeight,
+                              child: _editor(context),
+                            ),
+                            _resultsTransition(
+                              expanded ? results : null,
+                              available,
+                              reduced,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -347,8 +382,8 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -446,6 +481,18 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
           ),
         ),
       );
+}
+
+/// The overlay keeps the same editor mounted while its visible paint/hit area
+/// follows scrolling. This avoids detaching an active Android IME connection.
+class _CollectionSearchViewportClip extends CustomClipper<Rect> {
+  const _CollectionSearchViewportClip(this.bounds);
+  final Rect bounds;
+  @override
+  Rect getClip(Size size) => bounds;
+  @override
+  bool shouldReclip(_CollectionSearchViewportClip oldClipper) =>
+      oldClipper.bounds != bounds;
 }
 
 class CollectionSearchControl extends StatelessWidget {

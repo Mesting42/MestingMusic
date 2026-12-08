@@ -35,6 +35,10 @@ import 'package:mesting_music/features/notifications/kugou_notice_history.dart';
 import 'package:mesting_music/features/notifications/notification_target.dart';
 import 'package:mesting_music/shared/models/track.dart';
 
+import 'package:mesting_music/features/themes/theme_pack/bikini_chat.dart';
+import 'package:mesting_music/features/themes/theme_pack/bikini_character_badge.dart';
+import 'package:mesting_music/features/themes/theme_pack/theme_pack.dart';
+
 import 'support/release_152_qa.dart';
 
 const _owner = PlatformSession(userId: '12345', token: 'synthetic-only');
@@ -164,6 +168,7 @@ class _Playback implements MestingAudioHandler {
     Track? returnToUpcoming,
     bool replaceUpcoming = false,
     bool discardRecommendations = false,
+    bool automaticAdvance = false,
     bool Function()? isCurrent,
   }) async {
     selected = track;
@@ -186,6 +191,7 @@ Future<
 _mount(
   WidgetTester tester, {
   List<KugouNoticeChatMessage> rows = const [],
+  bool bikini = false,
   _Playback? playback,
   Completer<http.Response>? pendingSearch,
 }) async {
@@ -271,7 +277,9 @@ _mount(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        theme: theme152(true),
+        theme: bikini
+            ? applyAppThemePack(theme152(true), AppThemePack.bikiniBottom)
+            : theme152(true),
         home: const KugouPrivateChat(_owner, _peer),
       ),
     ),
@@ -287,6 +295,46 @@ Future<void> _openMore(WidgetTester tester) async {
 
 void main() {
   setUpAll(initialize151QA);
+
+  testWidgets(
+    'Kugou shares the themed timeline and retains only the header mascot',
+    (tester) async {
+      final rows = parseKugouNoticeHistory({
+        'status': 1,
+        'list': [
+          {
+            'msgid': '80001',
+            'uid': _peer.id,
+            'addtime': 1794900000,
+            'message': KugouPrivateMessage.text('好友消息', nickname: _peer.name),
+          },
+          {
+            'msgid': '80002',
+            'uid': _owner.userId,
+            'addtime': 1794900600,
+            'message': KugouPrivateMessage.text('我的回复', nickname: '测试账号'),
+          },
+        ],
+      });
+      await _mount(tester, rows: rows, bikini: true);
+
+      expect(find.byType(BikiniChatBackdrop), findsOneWidget);
+      expect(find.byType(BikiniChatTimestamp), findsNWidgets(2));
+      final bubbles = tester.widgetList<BikiniChatBubble>(
+        find.byType(BikiniChatBubble),
+      );
+      expect(
+        bubbles.map((bubble) => bubble.mine),
+        unorderedEquals([true, false]),
+      );
+      final mascot = tester.widget<BikiniCharacterBadge>(
+        find.byType(BikiniCharacterBadge),
+      );
+      expect(mascot.character, BikiniCharacter.squidward);
+      expect(find.text('发私信'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'normal private chat exposes photo and song actions and picker cancel sends nothing',
