@@ -1,3 +1,4 @@
+import '../../shared/widgets/scroll_viewport_edges.dart';
 import '../music_platform/music_platform_providers.dart';
 import 'dart:async';
 
@@ -5,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/windows/desktop_glass.dart';
 import '../../app/windows/windows_playback_bar.dart';
@@ -29,17 +31,18 @@ import '../lyrics/visuals/lyric_stage_options.dart';
 import '../downloads/audio_downloads_page.dart';
 import '../player/presentation/now_playing_route.dart';
 import '../player/sharing/song_share_sheet.dart';
+import '../player/presentation/open_now_playing.dart';
 import '../playlists/presentation/add_to_playlist_sheet.dart';
 import '../music_platform/data/kugou_official_api.dart';
 import '../music_platform/presentation/kugou_social_failure.dart';
 import '../music_platform/data/kugou_social_repository.dart';
-import '../music_platform/data/kugou_message_center_store.dart';
 import '../music_platform/domain/platform_session.dart';
 import '../music_platform/presentation/kugou_official_page.dart';
 import '../music_platform/presentation/kugou_message_history_widgets.dart'
     show kugouConversationTime;
 import '../music_platform/presentation/kugou_social_pages.dart';
 import '../music_platform/presentation/together_invitation_card.dart';
+import '../music_platform/platform_profile_provider.dart';
 import '../music_platform/presentation/platform_avatar.dart';
 import '../music_platform/presentation/kugou_chat_composer.dart';
 import '../music_platform/presentation/kugou_chat_message_body.dart';
@@ -51,6 +54,7 @@ import '../music_platform/netease/together/netease_together_controller.dart';
 import '../themes/music_application_theme.dart';
 import 'kugou_friend_listen_controller.dart';
 import 'kugou_friend_invite_actions.dart';
+import 'kugou_concept_pair_repository.dart';
 import 'kugou_friend_listen_repository.dart';
 import 'kugou_friend_listen_report.dart';
 import 'kugou_friend_session_state.dart';
@@ -66,6 +70,8 @@ import 'together_page.dart';
 
 enum _EntryChoice { invite, invitations, history, publicRoom }
 
+final _roomPageRoutes = Expando<Route<void>>('kugou-friend-room-page');
+
 /// Open the room above the current page with the desktop player's caption.
 void openKugouFriendRoom(BuildContext context, PlatformSession owner) {
   final page = KugouFriendListenPage(owner);
@@ -74,9 +80,43 @@ void openKugouFriendRoom(BuildContext context, PlatformSession owner) {
     return;
   }
   final navigator = Navigator.of(context, rootNavigator: true);
+  if (_roomPageRoutes[navigator]?.isCurrent == true) return;
+  final route = NowPlayingTransitionPage(child: page).createRoute(context);
+  _roomPageRoutes[navigator] = route;
   unawaited(
-    navigator.push(NowPlayingTransitionPage(child: page).createRoute(context)),
+    navigator.push(route).whenComplete(() {
+      if (identical(_roomPageRoutes[navigator], route)) {
+        _roomPageRoutes[navigator] = null;
+      }
+    }),
   );
+}
+
+Future<bool> joinKugouFriendInvitation(
+  BuildContext context,
+  WidgetRef ref,
+  PlatformSession owner,
+  KugouFriendInvitation invitation,
+) async {
+  if (!kugouSocialOwnerIsCurrent(ref, owner)) return false;
+  final controller = ref.read(kugouFriendListenControllerProvider);
+  if (controller == null || controller.busy) return false;
+  final joined = await controller.join(invitation);
+  if (!context.mounted || !kugouSocialOwnerIsCurrent(ref, owner)) return false;
+  if (joined && controller.room?.id == invitation.roomId) {
+    // The standard player already reacts to membership. Reuse its route
+    // lease so an invitation cannot stack a second full-screen player.
+    unawaited(openNowPlaying(context, ref));
+    return true;
+  }
+  if (controller.error.isNotEmpty) {
+    await showKugouSocialFailure(
+      context,
+      title: '暂时无法加入一起听',
+      message: controller.error,
+    );
+  }
+  return false;
 }
 
 /// Profile and search invitations share the current playback/session owner.
@@ -134,10 +174,9 @@ Future<void> showKugouFriendListenPanel(
     return;
   }
   final owner = controller.repository.owner;
-  if (controller.room != null) {
-    openKugouFriendRoom(context, owner);
-    return;
-  }
+  // This action is inside NowPlayingPage. That route already switches
+  // to the room on activation, so it must keep its original back stack.
+  if (controller.room != null) return;
   final appContext = Navigator.of(context, rootNavigator: true).context;
   final action = await showLiquidGlassBottomSheet<_EntryChoice>(
     context: appContext,
@@ -157,9 +196,6 @@ Future<void> showKugouFriendListenPanel(
       openKugouSocialPage(context, const TogetherPage());
     case _EntryChoice.invite:
       await _showInvite(context, controller, track);
-      if (context.mounted && controller.room != null) {
-        openKugouFriendRoom(context, owner);
-      }
   }
 }
 
@@ -415,7 +451,7 @@ Future<String?> _shareInvite(
   return null;
 }
 
-class _PairBanner extends StatelessWidget {
+class _PairBanner extends ConsumerWidget {
   const _PairBanner({
     required this.owner,
     required this.atmosphere,
@@ -433,13 +469,14 @@ class _PairBanner extends StatelessWidget {
   final VoidCallback? onAvatar, onInvite;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selfAvatar = ref.watch(platformAccountAvatarProvider(owner.ownerId));
     // The default joined room shares the earbud silhouette with invitations.
     // Explicitly selected atmosphere artwork still renders on its own stage.
     if (waiting || (partner != null && atmosphere == 1)) {
       return KugouWaitingPair(
         waiting: waiting,
-        selfAvatar: owner.avatarUrl,
+        selfAvatar: selfAvatar,
         friendAvatar: partner?.avatar ?? '',
         avatarSize: avatarSize,
         onFriend: onAvatar,
@@ -464,7 +501,7 @@ class _PairBanner extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                PlatformAvatar(url: owner.avatarUrl, size: avatarSize),
+                PlatformAvatar(url: selfAvatar, size: avatarSize),
                 const SizedBox(width: 52),
                 if (partner case final user?)
                   GestureDetector(
@@ -515,6 +552,39 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
   bool _confirmingEnd = false;
   int _seenPresenceRevision = 0;
 
+  void _collapse() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      context.go('/music/recommend');
+    }
+  }
+
+  /// The root player route is drawn underneath native window controls. Its
+  /// recovery/ended states need the same caption-aware toolbar as a live room;
+  /// a normal content-page back button would start at the traffic lights.
+  Widget _inactiveRoom(Widget child) {
+    if (!isWindowsDesktop) {
+      return PlatformPageFrame(title: '一起听', musicChrome: false, child: child);
+    }
+    return KugouFriendRoomFrame(
+      background: const ColoredBox(color: Color(0xff13161d)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: LayoutBuilder(
+          builder: (context, bounds) => Column(
+            children: [
+              _desktopHeader(context, wide: bounds.maxWidth >= 760),
+              Expanded(child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _motion.dispose();
@@ -550,10 +620,7 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
     final current = kugouSocialOwnerIsCurrent(ref, widget.owner);
     if (!current || controller == null) {
       _motion.dismissAfterFrame();
-      return const PlatformPageFrame(
-        title: '一起听',
-        child: Center(child: Text('酷狗账号已变化')),
-      );
+      return _inactiveRoom(const Center(child: Text('酷狗账号已变化')));
     }
     final track = ref.watch(currentTrackProvider);
     final displayOwner =
@@ -568,10 +635,8 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
           _motion.dismissAfterFrame();
         }
         if (controller.room == null) {
-          return PlatformPageFrame(
-            title: '一起听',
-            musicChrome: false,
-            child: Center(
+          return _inactiveRoom(
+            Center(
               child: TextButton(
                 onPressed: () => openKugouSocialPage(
                   context,
@@ -775,7 +840,7 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
     ink: Colors.white,
     wide: wide,
     room: true,
-    onBack: () => Navigator.of(context).maybePop(),
+    onBack: _collapse,
     onFullscreenLyrics: () => openFullscreenLyricsRoute(context),
     roomMenu: menu,
   );
@@ -788,6 +853,7 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
     Track track,
   ) => PlayerMoreMenu(
     key: const ValueKey('kugou-room-menu'),
+    track: track,
     foreground: Colors.white,
     dismissImmediatelyOnSelection: (action) => action == 'fullscreen-lyrics',
     groups: [
@@ -997,6 +1063,7 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
         controller.room?.eventId != current.eventId) {
       return;
     }
+    final peer = controller.reportPeer;
     final ended = await controller.leave();
     if (!mounted || ended == null) return;
     if (ended.peerId.isEmpty) {
@@ -1009,6 +1076,9 @@ class _KugouFriendListenPageState extends ConsumerState<KugouFriendListenPage> {
         owner: widget.owner,
         peerId: ended.peerId,
         roomId: ended.roomId,
+        conceptPeer: KugouConceptPairRepository.owns(current) && peer != null
+            ? peer
+            : null,
       ),
     );
   }
@@ -1548,6 +1618,8 @@ class _RoomChatState extends State<_RoomChat> {
       final rows = widget.controller.messages.reversed.toList(growable: false);
       final owner = widget.controller.repository.owner;
       final peer = widget.controller.peer;
+      final room = widget.controller.room;
+      final showVoice = room != null && !KugouConceptPairRepository.owns(room);
       final arrival = widget.controller.latestArrival;
       final hasArrivalMessage =
           arrival != null &&
@@ -1590,34 +1662,35 @@ class _RoomChatState extends State<_RoomChat> {
                 ),
                 // The chat owns the intercom controls and its feedback. The
                 // hold-to-talk widget releases capture when this sheet closes.
-                TextButton.icon(
-                  key: const ValueKey('kugou-room-chat-voice'),
-                  onPressed:
-                      widget.controller.peer == null ||
-                          widget.controller.busy ||
-                          widget.controller.voice.connecting
-                      ? null
-                      : widget.controller.voice.connected
-                      ? widget.controller.voice.disconnect
-                      : widget.controller.connectVoice,
-                  icon: widget.controller.voice.connecting
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CupertinoActivityIndicator(),
-                        )
-                      : Icon(
-                          widget.controller.voice.connected
-                              ? CupertinoIcons.mic_fill
-                              : CupertinoIcons.mic,
-                        ),
-                  label: Text(
-                    widget.controller.voice.connecting
-                        ? '语音连接中'
+                if (showVoice)
+                  TextButton.icon(
+                    key: const ValueKey('kugou-room-chat-voice'),
+                    onPressed:
+                        widget.controller.peer == null ||
+                            widget.controller.busy ||
+                            widget.controller.voice.connecting
+                        ? null
                         : widget.controller.voice.connected
-                        ? '关闭对讲'
-                        : '语音对讲',
+                        ? widget.controller.voice.disconnect
+                        : widget.controller.connectVoice,
+                    icon: widget.controller.voice.connecting
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CupertinoActivityIndicator(),
+                          )
+                        : Icon(
+                            widget.controller.voice.connected
+                                ? CupertinoIcons.mic_fill
+                                : CupertinoIcons.mic,
+                          ),
+                    label: Text(
+                      widget.controller.voice.connecting
+                          ? '语音连接中'
+                          : widget.controller.voice.connected
+                          ? '关闭对讲'
+                          : '语音对讲',
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1638,53 +1711,55 @@ class _RoomChatState extends State<_RoomChat> {
               ),
             ),
           Expanded(
-            child: ListView.builder(
-              reverse: true,
-              itemCount: rows.length,
-              itemBuilder: (context, index) {
-                final item = rows[index];
-                final avatar = item.avatar.isNotEmpty
-                    ? item.avatar
-                    : item.userId == owner.userId
-                    ? owner.avatarUrl
-                    : peer?.avatar ?? '';
-                if (item.system) {
-                  return Align(
-                    key: ValueKey(item.id),
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Chip(
-                        avatar: PlatformAvatar(url: avatar, size: 22),
-                        label: Text(item.text),
+            child: ScrollViewportEdges(
+              child: ListView.builder(
+                reverse: true,
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final item = rows[index];
+                  final avatar = item.avatar.isNotEmpty
+                      ? item.avatar
+                      : item.userId == owner.userId
+                      ? owner.avatarUrl
+                      : peer?.avatar ?? '';
+                  if (item.system) {
+                    return Align(
+                      key: ValueKey(item.id),
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Chip(
+                          avatar: PlatformAvatar(url: avatar, size: 22),
+                          label: Text(item.text),
+                        ),
                       ),
+                    );
+                  }
+                  return ListTile(
+                    key: ValueKey(item.id),
+                    leading: PlatformAvatar(url: avatar, size: 34),
+                    title: Text(item.name),
+                    trailing: item.state == KugouRoomTextState.sending
+                        ? const Text('发送中')
+                        : item.state == KugouRoomTextState.failed
+                        ? const Text('未确认发送')
+                        : null,
+                    subtitle: KugouChatMessageBody(
+                      text: item.text,
+                      image: item.image,
                     ),
                   );
-                }
-                return ListTile(
-                  key: ValueKey(item.id),
-                  leading: PlatformAvatar(url: avatar, size: 34),
-                  title: Text(item.name),
-                  trailing: item.state == KugouRoomTextState.sending
-                      ? const Text('发送中')
-                      : item.state == KugouRoomTextState.failed
-                      ? const Text('未确认发送')
-                      : null,
-                  subtitle: KugouChatMessageBody(
-                    text: item.text,
-                    image: item.image,
-                  ),
-                );
-              },
+                },
+              ),
             ),
           ),
           if (widget.controller.error.isNotEmpty)
             Text(widget.controller.error, textAlign: TextAlign.center),
           if (widget.controller.chatError.isNotEmpty)
             Text(widget.controller.chatError, textAlign: TextAlign.center),
-          if (widget.controller.voice.error.isNotEmpty)
+          if (showVoice && widget.controller.voice.error.isNotEmpty)
             Text(widget.controller.voice.error, textAlign: TextAlign.center),
-          if (widget.controller.voice.connected)
+          if (showVoice && widget.controller.voice.connected)
             _VoiceTalkButton(widget.controller),
           KugouChatComposer(
             controller: _text,
@@ -1719,17 +1794,10 @@ class _KugouFriendListenInvitesState
 
   Future<List<KugouFriendInvitation>> _read() async {
     if (widget.invitation case final invite?) return [invite];
-    final repository = KugouFriendListenRepository(
-      ref.read(kugouSocialRepositoryProvider).api,
-      widget.owner,
-      roomHints: () async {
-        final store = ref.read(
-          kugouMessageCenterStoreProvider(widget.owner.ownerId),
-        );
-        await store.restore();
-        return store.messages('gentingsys');
-      },
-    );
+    final repository = ref
+        .read(kugouFriendListenControllerProvider)
+        ?.repository;
+    if (repository == null) return const [];
     final cached = await repository.invitations(includeRemote: false);
     if (mounted && cached.isNotEmpty) setState(() => _cached = cached);
     return repository.invitations();

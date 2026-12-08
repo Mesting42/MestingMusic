@@ -1,3 +1,5 @@
+import 'dart:io' show HttpDate;
+import '../../../core/platform/windows_desktop.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -426,12 +428,19 @@ class KugouSocialApi {
     Future<void>? abortTrigger,
     Map<String, String> extraQuery = const {},
     Map<String, String> Function(int seconds)? makeQuery,
+    int? correctedTime,
+    bool relationGateway = false,
   }) async {
     check(owner);
+    final contacts =
+        isWindowsDesktop &&
+        (route == KugouSocialRoute.friends ||
+            route == KugouSocialRoute.following ||
+            route == KugouSocialRoute.fans);
     try {
       final device = await registeredDevice();
       check(owner);
-      final now = official.clock().millisecondsSinceEpoch;
+      final now = correctedTime ?? official.clock().millisecondsSinceEpoch;
       final legacyRelation =
           route == KugouSocialRoute.follow ||
           route == KugouSocialRoute.unfollow;
@@ -511,7 +520,7 @@ class KugouSocialApi {
         client: official.client,
         platform: 'kugou',
         operation: operation(route),
-        timeout: const Duration(seconds: 12),
+        timeout: Duration(seconds: contacts && !relationGateway ? 7 : 12),
         maximumResponseBytes: 2 * 1024 * 1024,
         phase: MusicDiagnosticPhase.networkSend,
         abortTrigger: abortTrigger,
@@ -519,7 +528,13 @@ class KugouSocialApi {
           final request =
               http.AbortableRequest(
                   makeBody == null ? 'GET' : 'POST',
-                  Uri.https(route.host, route.path, query),
+                  relationGateway
+                      ? Uri.https(
+                          'gateway.kugou.com',
+                          '/relation.user${route.path}',
+                          query,
+                        )
+                      : Uri.https(route.host, route.path, query),
                   abortTrigger: abort,
                 )
                 ..followRedirects = false
@@ -553,7 +568,28 @@ class KugouSocialApi {
           phase: MusicDiagnosticPhase.responseValidate,
           status: int.tryParse(code),
         );
-        final login = const {'20018', '30000', '90116'}.contains(code);
+        if (contacts && code == '20006' && correctedTime == null) {
+          final serverTime = _relationServerTime(response.headers['date'], now);
+          if (serverTime != null) {
+            // Retry the read once, signing a new body and query for the same
+            // account using the date returned by the validated HTTPS host.
+            return await _request(
+              route,
+              owner,
+              h5Query: h5Query,
+              makeBody: makeBody,
+              headers: headers,
+              abortTrigger: abortTrigger,
+              extraQuery: extraQuery,
+              makeQuery: makeQuery,
+              correctedTime: serverTime,
+              relationGateway: relationGateway,
+            );
+          }
+        }
+        final login =
+            (contacts && code == '20006') ||
+            const {'20018', '30000', '90116'}.contains(code);
         final failure = switch (route) {
           KugouSocialRoute.createRoom => '酷狗未确认创建一起听房间',
           KugouSocialRoute.roomCode => '酷狗未确认生成一起听邀请码',
@@ -574,10 +610,45 @@ class KugouSocialApi {
       rethrow;
     } on MusicTransportException catch (error) {
       check(owner);
+      // Retry these reads on the relation service's HTTPS gateway after a
+      // connection failure. Each attempt signs for the same active account.
+      if (contacts &&
+          !relationGateway &&
+          const {
+            MusicNetworkOutcome.connection,
+            MusicNetworkOutcome.dns,
+            MusicNetworkOutcome.tls,
+            MusicNetworkOutcome.timeout,
+          }.contains(error.outcome)) {
+        return _request(
+          route,
+          owner,
+          h5Query: h5Query,
+          makeBody: makeBody,
+          headers: headers,
+          abortTrigger: abortTrigger,
+          extraQuery: extraQuery,
+          makeQuery: makeQuery,
+          relationGateway: true,
+        );
+      }
       throw KugouOfficialException(error.message, outcome: error.outcome);
     } on Object {
       check(owner);
       throw const KugouOfficialException('酷狗社交资料暂时无法读取');
     }
+  }
+}
+
+/// Ignore missing, stale-looking or already aligned response dates. A server
+/// date is used for at most one rejected read and never saved as device time.
+int? _relationServerTime(String? header, int sent) {
+  if (header == null) return null;
+  try {
+    final server = HttpDate.parse(header).millisecondsSinceEpoch;
+    final drift = (server - sent).abs();
+    return drift >= 30 * 1000 && drift <= 24 * 60 * 60 * 1000 ? server : null;
+  } on FormatException {
+    return null;
   }
 }

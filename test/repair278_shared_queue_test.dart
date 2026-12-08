@@ -9,6 +9,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassRendererScope;
+import 'package:mesting_music/features/themes/glass_interaction.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/core/audio/playback_mode.dart';
 import 'package:mesting_music/features/kugou_together/kugou_friend_listen_controller.dart';
@@ -131,6 +134,7 @@ class _Playback implements TogetherPlayback {
 /// A snapshot intentionally exposes only four rights rows, as the native
 /// SyncPlayerRespEntity contract allows, while fetch_list exposes all songs.
 class _RoomServer {
+  String eventId = 'fixture-event';
   final permissions = <int, int>{};
   final songs = List.generate(8, (index) => _song(index + 1));
   int current = 0, version = 1;
@@ -177,7 +181,7 @@ class _RoomServer {
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     switch (request.url.path.split('/').last) {
       case 'get_status':
-        return _ok({'status': 1, 'eid': 'fixture-event'});
+        return _ok({'status': 1, 'eid': eventId});
       case 'userlist':
         return _ok({
           'members': [
@@ -420,6 +424,55 @@ void main() {
       expect(server.additions, hasLength(1));
       expect(server.songs.map((song) => song.mixId), ['41', '42']);
       expect(playback.current?.platformSongId, '41');
+    },
+  );
+
+  test(
+    'Concept host publishes the next batch before the tail finishes',
+    () async {
+      final server = _RoomServer()
+        ..current = 7
+        ..playing = true
+        ..positionSeconds = 40
+        ..eventId = 'concept1012:42';
+      final tail = server.songs.last;
+      server.songs[7] = TogetherSong(
+        hash: tail.hash,
+        mixId: tail.mixId,
+        title: tail.title,
+        duration: const Duration(minutes: 4),
+      );
+      final playback = _Playback();
+      final controller =
+          KugouFriendListenController(
+              _repository(server.send),
+              playback,
+              hasPublicRoom: () => false,
+              loadRecommendations: (_) async => [_song(99).track],
+            )
+            ..room = const KugouFriendRoom(
+              id: 42,
+              eventId: 'concept1012:42',
+              ownerId: '12345',
+              listVersion: 'version-1',
+            );
+      addTearDown(() async {
+        controller.dispose();
+        await playback.events.close();
+      });
+      await controller.refresh();
+      await Future<void>.delayed(Duration.zero);
+      await controller.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(server.additions, hasLength(1));
+      expect(controller.songs.last.mixId, '99');
+      expect(playback.current?.platformSongId, '8');
+      expect(server.switches, isEmpty);
+      expect(server.seeks, isEmpty);
+      expect(server.positionSeconds, 40);
+      expect(await controller.next(automatic: true), isTrue);
+      expect(playback.current?.platformSongId, '99');
+      expect(server.additions, hasLength(1));
     },
   );
 
@@ -767,8 +820,16 @@ void main() {
       server.delayedRead = again;
       final refresh = controller.refreshPlaylist();
       await tester.pump();
-      expect(find.byType(MusicActivityIndicator), findsOneWidget);
+      expect(find.byType(MusicActivityIndicator), findsNothing);
       expect(find.text('Synthetic recording 1'), findsOneWidget);
+      final reads = server.reads;
+      final list = find.byType(ListView);
+      await tester.drag(list, const Offset(0, 140));
+      await tester.drag(list, const Offset(0, -120));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(server.reads, reads);
+      expect(find.byType(RefreshIndicator), findsNothing);
+      expect(find.textContaining('一起听待播列表'), findsOneWidget);
       again.complete(_ok(server.snapshot()));
       await refresh;
       await tester.pump();
@@ -777,6 +838,110 @@ void main() {
       controller.dispose();
       await playback.events.close();
     }
+  });
+
+  testWidgets('a room queue drag survives the adaptive glass switch', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final server = _RoomServer();
+    final playback = _Playback();
+    final activity = GlassInteraction();
+    final controller = KugouFriendListenController(
+      _repository(server.send),
+      playback,
+      hasPublicRoom: () => false,
+    )..room = _room;
+    try {
+      await controller.refreshPlaylist();
+      await tester.pumpWidget(
+        GlassRendererScope(
+          performance: false,
+          interaction: activity,
+          child: GlassInteractionScope(
+            controller: activity,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: activity.observeScroll,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () =>
+                          showKugouFriendQueueSheet(context, controller),
+                      child: const Text('打开动态玻璃列表'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开动态玻璃列表'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 130));
+      final list = find.byType(ListView);
+      final scrollable = find.descendant(
+        of: list,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.maxScrollExtent, greaterThan(100));
+      final gesture = await tester.startGesture(tester.getCenter(list));
+      await gesture.moveBy(const Offset(0, -45));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(activity.value, isTrue);
+      await gesture.moveBy(const Offset(0, -190));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        tester.state<ScrollableState>(scrollable).position,
+        same(position),
+      );
+      expect(position.pixels, greaterThan(100));
+      await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      controller.dispose();
+      activity.dispose();
+      await playback.events.close();
+    }
+  });
+
+  testWidgets('single-song footprints use the queue sweep skeleton', (
+    tester,
+  ) async {
+    final reply = Completer<void>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformAccountProvider.overrideWith(_RoomAccount.new),
+          kugouQueueSongHistoryProvider.overrideWith((ref) async {
+            await reply.future;
+            return [];
+          }),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: KugouQueueHistoryView(
+              playlists: false,
+              onSong: (track, {playAll, collection}) async => true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(MusicSkeletonRows), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    reply.complete();
+    await tester.pump();
+    expect(find.text('还没有官方单曲足迹'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   for (final dark in [false, true]) {
@@ -1117,7 +1282,7 @@ void main() {
           expect(await controller.next(forward: false), isTrue);
           expect(server.current, 5);
           expect(playback.current?.platformSongId, '6');
-          expect(playback.playing, isFalse);
+          expect(playback.playing, isTrue);
         } finally {
           controller.dispose();
           await playback.events.close();
@@ -1126,7 +1291,7 @@ void main() {
     );
 
     test(
-      '${host ? 'owner' : 'guest'} manually advances beyond five songs while paused',
+      '${host ? 'owner' : 'guest'} starts playback on each manual skip while paused',
       () async {
         final server = _RoomServer();
         final playback = _Playback();
@@ -1151,13 +1316,19 @@ void main() {
             server.playing = false;
             expect(await controller.next(), true, reason: controller.error);
             expect(playback.current?.platformSongId, '${index + 1}');
-            expect(playback.playing, false);
+            expect(playback.playing, true);
+            expect(server.playing, true);
             expect(playback.queue, hasLength(8 - index));
             expect(controller.songs, hasLength(8));
           }
           expect(server.switches.length, 7);
           expect(server.switches.every((body) => body['is_auto'] == 0), true);
-          expect(server.plays, 0);
+          expect(server.plays, 7);
+          server.playing = false;
+          expect(await controller.next(forward: false), isTrue);
+          expect(playback.current?.platformSongId, '7');
+          expect(playback.playing, isTrue);
+          expect(server.playing, isTrue);
         } finally {
           controller.dispose();
           await playback.events.close();
@@ -1380,7 +1551,7 @@ void main() {
           expect(await controller.next(), accepted);
           expect(server.switches, hasLength(1));
           if (accepted) {
-            expect(playback.playing, false);
+            expect(playback.playing, true);
             expect(playback.current?.platformSongId, '2');
           } else {
             expect(controller.error, contains('30002'));

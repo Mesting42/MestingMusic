@@ -4,9 +4,9 @@
 
 | 版本 | 文件 | 用途 |
 | --- | --- | --- |
-| [Android 1.2.5（233）](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.5) | `Mesting-Music-v1.2.5.apk` | Android ARM64 安装包，应用包名为 `com.mesting.music` |
-| [Windows 1.0.34（258）](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258) | `Mesting-Music-1.0.34-Windows-x64-Setup.exe` | Windows 10/11 x64 安装包 |
-| [Windows 1.0.34（258）](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.34-258) | `Mesting-Music-1.0.34-Windows-x64-Portable.zip` | Windows 10/11 x64 便携包 |
+| [Android 1.2.8（245）](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) | `Mesting-Music-v1.2.8.apk` | Android ARM64 安装包，应用包名为 `com.mesting.music` |
+| [Windows 1.0.37（268）](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268) | `Mesting-Music-1.0.37-Windows-x64-Setup.exe` | Windows 10/11 x64 安装包 |
+| [Windows 1.0.37（268）](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268) | `Mesting-Music-1.0.37-Windows-x64-Portable.zip` | Windows 10/11 x64 便携包 |
 
 ## Android
 

@@ -567,7 +567,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         widget.chromeVisible &&
         !searching &&
         !_keyboardVisible &&
-        (root == 0 || root == 3) &&
+        root == 3 &&
         !_tabNavigation.hasSecondaryPages(selected);
     final backDestination = betaMusicBackDestination(
       widget.location,
@@ -590,7 +590,7 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
         key: const ValueKey('beta6-official-glass-shell'),
         background: const MusicThemeBackground(child: SizedBox.expand()),
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        settings: betaMusicPillGlass(context),
+        settings: betaMusicPillGlass(context, opaquePerformance: true),
         edgeFade: false,
         resizeToAvoidBottomInset: false,
         body: Material(
@@ -653,11 +653,14 @@ class _BetaMusicShellState extends ConsumerState<BetaMusicShell>
                             child: SizedBox(
                               width: double.infinity,
                               height: 100,
-                              child: BikiniSceneView(
-                                scene: root == 3
-                                    ? BikiniScene.profile
-                                    : BikiniScene.discover,
-                                layout: BikiniSceneLayout.footer,
+                              child: ListenableBuilder(
+                                listenable: _chrome,
+                                builder: (context, _) => _chrome.covered
+                                    ? const SizedBox.shrink()
+                                    : const BikiniSceneView(
+                                        scene: BikiniScene.profile,
+                                        layout: BikiniSceneLayout.footer,
+                                      ),
                               ),
                             ),
                           ),

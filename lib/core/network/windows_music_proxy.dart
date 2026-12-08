@@ -22,7 +22,7 @@ final _freeUserProxyString = DynamicLibrary.open('kernel32.dll')
       Pointer<Void> Function(Pointer<Void>)
     >('GlobalFree');
 
-/// Reads the active Windows connection's manual HTTP proxy for anonymous media.
+/// Reads the active Windows connection's manual HTTP proxy.
 /// PAC evaluation and proxy credentials are outside this Dart transport.
 String? windowsMusicProxyFor(Uri uri) {
   if (!Platform.isWindows) return null;
@@ -44,6 +44,16 @@ String? windowsMusicProxyFor(Uri uri) {
     }
     calloc.free(config);
   }
+}
+
+/// Kugou's API and WebSocket use the same configured Windows network route.
+String? windowsKugouProxyFor(Uri uri) {
+  if (uri.scheme != 'https' || uri.userInfo.isNotEmpty) return null;
+  final host = uri.host;
+  final api =
+      uri.port == 443 && (host == 'kugou.com' || host.endsWith('.kugou.com'));
+  final messages = host == 'online.kugou.com' && uri.port == 1029;
+  return api || messages ? windowsMusicProxyFor(uri) : null;
 }
 
 String? windowsManualProxyFor(Uri uri, String configured, String bypass) {

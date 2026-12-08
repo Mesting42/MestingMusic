@@ -1,3 +1,5 @@
+import '../../themes/theme_pack/bikini_chat.dart';
+import '../../themes/theme_pack/theme_pack.dart';
 import '../../../shared/widgets/music_refresh_indicator.dart';
 import 'dart:async';
 
@@ -113,12 +115,14 @@ class KugouChatTimeSeparator extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 14, bottom: 10),
     child: Center(
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      ),
+      child: hasBikiniTheme(context)
+          ? BikiniChatTimestamp(label)
+          : Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
     ),
   );
 }
@@ -344,9 +348,7 @@ class _SystemConversationState extends ConsumerState<KugouSystemConversation> {
                 int.tryParse('${payload['msgtype'] ?? row['msgtype']}'),
                 payload,
               );
-              final invite = row['tag'] == 'gentingsys'
-                  ? KugouFriendInvitation.decode(row)
-                  : null;
+              final invite = KugouFriendInvitation.decode(row);
               final rawTime = int.tryParse('${row['addtime']}') ?? 0;
               final millis = rawTime < 100000000000 ? rawTime * 1000 : rawTime;
               return Column(

@@ -14,10 +14,12 @@ class TogetherInvitationCard extends StatelessWidget {
     this.artist = '',
     this.onJoin,
     this.actionLabel = '加入一起听',
+    this.showEmptyCover = true,
     super.key,
   });
 
   final String title, cover, artist, actionLabel;
+  final bool showEmptyCover;
   final VoidCallback? onJoin;
 
   @override
@@ -45,8 +47,10 @@ class TogetherInvitationCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 10),
-            _InvitationCover(cover: cover, size: 66),
+            if (cover.isNotEmpty || showEmptyCover) ...[
+              const SizedBox(width: 10),
+              _InvitationCover(cover: cover, size: 66),
+            ],
           ],
         ),
       ),

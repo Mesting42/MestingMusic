@@ -45,6 +45,10 @@ class PlayerGlassButton extends StatelessWidget {
 
   LiquidGlassSettings _settings(BuildContext context) {
     final pill = betaMusicPillGlass(context);
+    final colors = Theme.of(context).colorScheme;
+    if (hasBikiniTheme(context) && glassTint == null) {
+      return pill.copyWith(glassColor: colors.primaryContainer.withAlpha(222));
+    }
     if (menuMaterial) {
       final lite = BetaGlassRendering.performanceOf(context);
       return pill.copyWith(

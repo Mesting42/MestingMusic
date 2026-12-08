@@ -55,6 +55,7 @@ class PlaybackPersistenceController with WidgetsBindingObserver {
   ({String owner, Future<void> operation})? _queuedOwner;
   Future<void> _snapshotWrites = Future<void>.value();
   Future<bool> Function(String ownerId)? _librarySynchronizer;
+  bool Function(String ownerId)? protectPersonalQueue;
 
   void configureLibrarySynchronizer(
     Future<bool> Function(String ownerId) synchronizer,
@@ -328,7 +329,12 @@ class PlaybackPersistenceController with WidgetsBindingObserver {
     final ownerId = _ownerId;
     // Owner restoration publishes multiple audio events. Avoid rebuilding the
     // queue snapshot for events whose writes are intentionally suppressed.
-    if (_saving || _switchingOwner || ownerId == null) return;
+    if (_saving ||
+        _switchingOwner ||
+        ownerId == null ||
+        protectPersonalQueue?.call(ownerId) == true) {
+      return;
+    }
     final persistedQueue = _audioHandler.persistedQueue;
     if (persistedQueue.isEmpty) return;
     _saving = true;
@@ -339,12 +345,28 @@ class PlaybackPersistenceController with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _saveSnapshot(String ownerId, {List<Track>? queue}) async {
+  /// Commit a restored personal session, including an originally empty queue.
+  Future<void> savePersonalQueue(String ownerId) async {
+    await _ownerSwitch;
+    if (_ownerId == ownerId && !_switchingOwner) {
+      await _saveSnapshot(ownerId, restoredPersonalQueue: true);
+    }
+  }
+
+  Future<void> _saveSnapshot(
+    String ownerId, {
+    List<Track>? queue,
+    bool restoredPersonalQueue = false,
+  }) async {
+    if (!restoredPersonalQueue && protectPersonalQueue?.call(ownerId) == true) {
+      return;
+    }
     final persistedQueue = queue ?? _audioHandler.persistedQueue;
     // An explicitly chosen alternate search source can play in place without
     // overwriting this account's saved catalogue queue.
-    if (persistedQueue.isEmpty ||
-        !_belongsToOwner(ownerId, persistedQueue.first)) {
+    if (persistedQueue.isEmpty
+        ? !restoredPersonalQueue
+        : !_belongsToOwner(ownerId, persistedQueue.first)) {
       return;
     }
     final history = _audioHandler.playbackHistorySnapshot

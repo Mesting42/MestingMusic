@@ -383,14 +383,20 @@ Widget _control(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
         ),
       ),
-  icon: Icon(
-    icon,
-    shadows: emphasizedGlyph
-        ? [Shadow(color: ink.withValues(alpha: .7), blurRadius: 1.2)]
-        : null,
-    size: dockWidth != null
-        ? dockIconSize
-        : (prominent ? (large ? 32 : 25) : (large ? 23 : 19)),
+  icon: Transform.translate(
+    // Center the asymmetric play triangle without moving its hit target.
+    offset: icon == CupertinoIcons.play_fill
+        ? const Offset(1.5, 0)
+        : Offset.zero,
+    child: Icon(
+      icon,
+      shadows: emphasizedGlyph
+          ? [Shadow(color: ink.withValues(alpha: .7), blurRadius: 1.2)]
+          : null,
+      size: dockWidth != null
+          ? dockIconSize
+          : (prominent ? (large ? 32 : 25) : (large ? 23 : 19)),
+    ),
   ),
 );
 

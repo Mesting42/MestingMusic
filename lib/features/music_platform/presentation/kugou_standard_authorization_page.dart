@@ -14,6 +14,8 @@ import '../domain/platform_session.dart';
 import '../music_platform_providers.dart';
 import '../kugou_listening_profile_providers.dart';
 import '../../../core/network/music_http_client.dart';
+import '../../../core/network/system_music_io_client.dart';
+import '../../../core/platform/windows_desktop.dart';
 import '../../themes/music_typography.dart';
 
 /// 生产复用本机注册设备；测试可注入响应，不需要访问手机或真实账号。
@@ -65,7 +67,7 @@ class KugouStandardAuthorizationPage extends ConsumerStatefulWidget {
 
 class _StandardAuthorizationState
     extends ConsumerState<KugouStandardAuthorizationPage> {
-  http.Client? _client;
+  http.Client? _client, _directQr;
   KugouStandardQrChallenge? _challenge;
   bool _loading = false, _polling = false;
   bool _revoked = false;
@@ -116,7 +118,7 @@ class _StandardAuthorizationState
     if (!_current) return;
     final generation = ++_generation;
     _cancelDelay();
-    _client?.close();
+    _closeTransports();
     final client = _client = ref.read(
       kugouStandardAuthorizationClientFactoryProvider,
     )();
@@ -128,6 +130,9 @@ class _StandardAuthorizationState
     });
     final service = KugouStandardLoginService(
       client: client,
+      directQrTransport: _directQr = isWindowsDesktop
+          ? SystemMusicIoClient(network: MusicSystemNetwork())
+          : null,
       device: ref.read(kugouStandardAuthorizationDeviceProvider),
       current: () => generation == _generation && _current,
       expectedUserId: widget.owner.userId,
@@ -188,11 +193,17 @@ class _StandardAuthorizationState
     }
   }
 
+  void _closeTransports() {
+    _client?.close();
+    _directQr?.close();
+    _client = _directQr = null;
+  }
+
   @override
   void dispose() {
     _generation++;
     _cancelDelay();
-    _client?.close();
+    _closeTransports();
     super.dispose();
   }
 
@@ -215,7 +226,7 @@ class _StandardAuthorizationState
         _revoked = true;
         _generation++;
         _cancelDelay();
-        _client?.close();
+        _closeTransports();
       }
     });
     final active = ref.watch(platformAccountProvider).value;

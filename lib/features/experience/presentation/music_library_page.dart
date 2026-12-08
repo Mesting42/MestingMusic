@@ -1,3 +1,4 @@
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../themes/beta_appearance.dart';
 import '../../../shared/widgets/beta_popup_menu_button.dart';
 import '../../../core/platform/windows_desktop.dart';
@@ -513,13 +514,15 @@ class _MusicLibraryTabsState extends ConsumerState<_MusicLibraryTabs> {
             ),
           ],
           Expanded(
-            child: BetaSwipePages(
-              index: _page,
-              length: views.length,
-              onChanged: selectView,
-              itemBuilder: (context, index) => MusicLibraryPage(
-                key: PageStorageKey(views[index]),
-                view: views[index],
+            child: ClipRect(
+              child: BetaSwipePages(
+                index: _page,
+                length: views.length,
+                onChanged: selectView,
+                itemBuilder: (context, index) => ScrollViewportEdges(
+                  key: PageStorageKey(views[index]),
+                  child: MusicLibraryPage(view: views[index]),
+                ),
               ),
             ),
           ),

@@ -24,7 +24,7 @@ final _menuFluidMotion = easy.LiquidGlassMorphMotion.fluid.copyWith(
 );
 
 /// Form selectors can reserve room below their trigger before opening.
-enum BetaMenuPlacement { automatic, below }
+enum BetaMenuPlacement { automatic, below, center }
 
 /// A morph can take the place of a small trigger. A persistent accessory
 /// instead launches its own menu from the edge while keeping its content live.
@@ -73,12 +73,14 @@ class BetaGlassMenuSurface extends StatelessWidget {
     this.visibility = 1,
     this.grouped = false,
     this.matchesPlayerTrigger = false,
+    this.surfaceTint,
     super.key,
   });
   final Widget child;
   final double radius;
   final double visibility;
   final bool grouped, matchesPlayerTrigger;
+  final Color? surfaceTint;
 
   /// The stationary player buttons and the morph use the same tint at the
   /// moment the route borrows or returns the trigger.
@@ -106,12 +108,14 @@ class BetaGlassMenuSurface extends StatelessWidget {
       context,
       betaMusicPillGlass(context).copyWith(
         blur: backdropBlur,
-        glassColor: tint(
-          Theme.of(context).brightness,
-          lite:
-              BetaGlassRendering.performanceOf(context) ||
-              MediaQuery.highContrastOf(context),
-        ),
+        glassColor:
+            surfaceTint ??
+            tint(
+              Theme.of(context).brightness,
+              lite:
+                  BetaGlassRendering.performanceOf(context) ||
+                  MediaQuery.highContrastOf(context),
+            ),
         visibility: visibility,
       ),
       minimumOpacity: matchesPlayerTrigger ? 0xF5 / 255 : .985,
@@ -1063,6 +1067,7 @@ class BetaMenuLayout extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final safeHeight = math.max(0.0, bottom - top);
     final availableHeight = switch (placement) {
+      BetaMenuPlacement.center => safeHeight,
       BetaMenuPlacement.below => availableBelow,
       BetaMenuPlacement.automatic => math.max(
         48.0,
@@ -1094,7 +1099,9 @@ class BetaMenuLayout extends SingleChildLayoutDelegate {
         viewportOrigin.dx +
             math.max(12, media.size.width - childSize.width - 12),
       ),
-      (above
+      (placement == BetaMenuPlacement.center
+              ? top + (bottom - top - childSize.height) / 2
+              : above
               ? (coverAnchor ? anchor.bottom : anchor.top - gap) -
                     childSize.height
               : (coverAnchor ? anchor.top : anchor.bottom + gap))

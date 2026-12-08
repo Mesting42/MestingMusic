@@ -77,6 +77,12 @@ class DesktopWindowChrome extends StatefulWidget {
   static double toolbarTrailingInsetOf(BuildContext context) =>
       usesWindowsButtons(context) ? _windowsButtonWidth * 3 + _windowsRight : 0;
 
+  /// Root player routes cover the sidebar even while their route observer is
+  /// switching states. Reserve the actual caption footprint throughout that
+  /// transition, including an empty/recovering together room.
+  static double playerToolbarLeadingInsetOf(BuildContext context) =>
+      usesWindowsButtons(context) ? 0 : _left + _buttonWidth * 3;
+
   static double cornerBottomOf(BuildContext context) =>
       usesWindowsButtons(context) ? _top + _windowsButtonHeight : 0;
 

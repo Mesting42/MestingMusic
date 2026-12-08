@@ -3947,7 +3947,7 @@ class MestingAudioHandler extends BaseAudioHandler
   }
 
   /// Restores a persisted queue only if no newer user command has arrived.
-  Future<void> restoreSession({
+  Future<bool> restoreSession({
     required List<Track> tracks,
     List<Track> history = const [],
     List<Track> previousQueue = const [],
@@ -3958,10 +3958,13 @@ class MestingAudioHandler extends BaseAudioHandler
     PlaybackOrder? order,
     bool deferSource = false,
     bool prepareDeferredSource = true,
+    bool Function()? isCurrent,
   }) async {
     final restoreEpoch = _userCommandEpoch;
+    bool canRestore() =>
+        restoreEpoch == _userCommandEpoch && isCurrent?.call() != false;
     await _ready;
-    if (tracks.isEmpty || restoreEpoch != _userCommandEpoch) return;
+    if (tracks.isEmpty || !canRestore()) return false;
     _resetSessionTransport();
     _explicitPlaybackContext = true;
     _replacePlaybackContext(tracks);
@@ -3975,8 +3978,9 @@ class MestingAudioHandler extends BaseAudioHandler
           tracks[currentIndex.clamp(0, tracks.length - 1)].source ==
               TrackSource.qishui,
       requiredUserCommandEpoch: restoreEpoch,
+      ownerCurrent: isCurrent,
     );
-    if (applied) {
+    if (applied && canRestore()) {
       _playlistCycle = playlistCycle.isEmpty
           ? null
           : List<Track>.unmodifiable(playlistCycle);
@@ -4008,18 +4012,24 @@ class MestingAudioHandler extends BaseAudioHandler
           _playbackPreferences.prepareNext &&
           current != null &&
           _deferredRestore?.id == current.id &&
-          restoreEpoch == _userCommandEpoch) {
+          canRestore()) {
         unawaited(_warmRestoredQueue(current, _deferredRestore!.position));
       }
       _trace('restore-applied id=${mediaItem.value?.id}');
+      return canRestore();
     } else {
       _trace('restore-skipped-after-user-command');
+      return false;
     }
   }
 
-  Future<void> clearSession() async {
+  Future<void> clearSession({bool Function()? isCurrent}) async {
+    if (isCurrent?.call() == false) return;
     _explicitPlaybackContext = false;
     _markUserCommand('clearSession');
+    final revision = _userCommandEpoch;
+    bool canClear() =>
+        revision == _userCommandEpoch && isCurrent?.call() != false;
     _sourceCache.clear(_cancelTrackResolution);
     _prefixCache.retire();
     _windowsPrefix.clear();
@@ -4028,9 +4038,15 @@ class MestingAudioHandler extends BaseAudioHandler
     await _ready;
     await _pauseFadeController.cancel();
     await _cancelTransition();
+    if (!canClear()) return;
     await _player.stop();
-    await _loadQueue(const <Track>[]);
-    await setPlaybackMode(PlaybackMode.sequential);
+    if (!canClear()) return;
+    await _loadQueue(
+      const <Track>[],
+      requiredUserCommandEpoch: revision,
+      ownerCurrent: isCurrent,
+    );
+    if (canClear()) await setPlaybackMode(PlaybackMode.sequential);
     _trace('session-cleared');
   }
 

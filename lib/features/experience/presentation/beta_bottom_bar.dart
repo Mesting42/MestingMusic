@@ -12,8 +12,9 @@ import '../../../shared/layout/adaptive_layout.dart';
 /// example/lib/apple_music/apple_music_demo.dart (MIT). Keep these centralized:
 /// the package owns the spring, press/drag physics and accessory morphing.
 LiquidGlassSettings betaMusicPillGlass(
-  BuildContext context,
-) => BetaGlassRendering.tune(
+  BuildContext context, {
+  bool opaquePerformance = false,
+}) => BetaGlassRendering.tune(
   context,
   LiquidGlassSettings(
     glassColor: hasBikiniTheme(context)
@@ -31,6 +32,7 @@ LiquidGlassSettings betaMusicPillGlass(
     saturation: 1.2,
     fresnelStrength: Theme.of(context).brightness == Brightness.dark ? 0 : .2,
   ),
+  minimumOpacity: opaquePerformance ? 1 : .90,
 );
 
 const betaMusicRoutes = [

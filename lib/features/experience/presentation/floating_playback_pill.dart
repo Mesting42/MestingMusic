@@ -168,7 +168,8 @@ class _FloatingPlaybackPillState extends ConsumerState<FloatingPlaybackPill> {
       final commit = _drag.value;
       await action(forward ? handler.skipToNext : handler.skipToPrevious);
       if (!mounted || !fromSwipe || !identical(_drag.value, commit)) return;
-      if (ref.read(currentTrackProvider).id == track.id || _pendingSkip == null) {
+      if (ref.read(currentTrackProvider).id == track.id ||
+          _pendingSkip == null) {
         // The queue may be empty, or the provider may reject the request.
         // Return to the current item using the same spring as a cancelled drag.
         if (identical(_pendingSkip, request)) _pendingSkip = null;
@@ -336,7 +337,7 @@ class _FloatingPlaybackPillState extends ConsumerState<FloatingPlaybackPill> {
               width: double.infinity,
               height: 64,
               shape: const LiquidRoundedRectangle(borderRadius: 32),
-              settings: betaMusicPillGlass(context),
+              settings: betaMusicPillGlass(context, opaquePerformance: true),
               // The capsule can live outside a Scaffold's Material. Give
               // its labels the app typography in normal and modal states.
               child: DefaultTextStyle(

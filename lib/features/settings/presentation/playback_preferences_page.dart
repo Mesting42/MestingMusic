@@ -1,3 +1,4 @@
+import '../../../shared/widgets/beta_glass_popover.dart';
 import '../../../shared/widgets/music_notice.dart';
 import '../../../shared/widgets/beta_selection_controls.dart';
 import 'playback_settings_page.dart';
@@ -107,6 +108,7 @@ class _PlaybackPreferencesPageState
         value: preferences[_source] ?? 'auto',
         label: '默认音质',
         platformSelector: true,
+        showAllOptions: true,
         options: [
           (
             value: 'auto',
@@ -256,13 +258,14 @@ class _PlaybackChoice<T extends Object> extends StatefulWidget {
     required this.options,
     required this.onChanged,
     this.platformSelector = false,
+    this.showAllOptions = false,
   });
 
   final String label;
   final T value;
   final List<({T value, String label})> options;
   final ValueChanged<T>? onChanged;
-  final bool platformSelector;
+  final bool platformSelector, showAllOptions;
 
   @override
   State<_PlaybackChoice<T>> createState() => _PlaybackChoiceState<T>();
@@ -285,6 +288,7 @@ class _PlaybackChoiceState<T extends Object> extends State<_PlaybackChoice<T>> {
           children: [
             for (final option in options)
               ListTile(
+                dense: widget.showAllOptions,
                 selected: option.value == selected,
                 selectedColor: isWindowsDesktop
                     ? BetaAppearance.accent(Theme.of(menu).brightness)
@@ -298,7 +302,16 @@ class _PlaybackChoiceState<T extends Object> extends State<_PlaybackChoice<T>> {
           ],
         ),
       );
-      final next = await (isWindowsDesktop
+      final next = await (widget.showAllOptions
+          ? showBetaPlatformSelector<T>(
+              trigger: trigger,
+              label: label,
+              centerHorizontally: true,
+              fillAvailableHeight: true,
+              placement: BetaMenuPlacement.center,
+              builder: entries,
+            )
+          : isWindowsDesktop
           ? showBetaAnchoredGlassMenu<T>(
               trigger: trigger,
               label: label,

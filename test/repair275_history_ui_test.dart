@@ -16,6 +16,8 @@ import 'package:mesting_music/features/music_platform/music_platform_providers.d
 import 'package:mesting_music/features/music_platform/presentation/kugou_social_pages.dart';
 import 'package:mesting_music/features/notifications/kugou_conversation_history.dart';
 import 'package:mesting_music/features/notifications/notification_models.dart';
+import 'package:mesting_music/features/notifications/notification_target.dart';
+import 'package:mesting_music/shared/widgets/beta_content_insets.dart';
 
 import 'support/release_152_qa.dart';
 import 'support/ui_fix_capture.dart';
@@ -23,6 +25,7 @@ import 'support/ui_fix_capture.dart';
 const _owner = PlatformSession(userId: '12345', token: 'local-fixture-only');
 const _tag = 'chat:12345_50001';
 const _system = '___SYS:LEVEL___';
+const _peer = KugouContact(id: '50001', name: '测试听友');
 
 Map<String, dynamic> _message(int id, String tag, String name, String body) => {
   'msgid': '$id',
@@ -62,6 +65,24 @@ class _Social extends KugouSocialRepository {
         ),
       );
 
+  final sent = <String>[];
+
+  @override
+  Future<KugouContact> conversationIdentity(
+    PlatformSession owner,
+    String userId,
+  ) async => _peer;
+
+  @override
+  Future<String> send(
+    PlatformSession owner,
+    NoticeTarget target,
+    String text,
+  ) async {
+    sent.add(text);
+    return '161';
+  }
+
   @override
   Future<List<MusicNotice>> savedMessages(PlatformSession owner) async => [];
   @override
@@ -76,7 +97,7 @@ class _Social extends KugouSocialRepository {
     String tag, {
     String before = '',
   }) async {
-    expect(tag, _system);
+    expect(tag, anyOf(_system, _tag));
     return [];
   }
 }
@@ -271,7 +292,7 @@ void main() {
   );
 
   testWidgets(
-    'message center shows both private and system history and opens the thread',
+    'message center lists private chats and opens an individual system notice',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
@@ -308,16 +329,101 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('测试听友'), findsOneWidget);
       expect(find.text('晚上一起听歌'), findsOneWidget);
-      expect(find.text('升级提醒'), findsOneWidget);
-      expect(find.text('新的等级已经点亮'), findsOneWidget);
+      expect(find.text('系统消息'), findsOneWidget);
       expect(find.text('2'), findsOneWidget);
       await captureUiFix(tester, '137-message-history');
-      await tester.tap(find.text('升级提醒'));
+      await tester.tap(find.text('系统消息'));
       await tester.pumpAndSettle();
-      expect(find.text('解锁新的听歌等级'), findsOneWidget);
-      expect(find.text('新的等级已经点亮'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, '解锁新的听歌等级'), findsOneWidget);
+      final latestNotice = find.widgetWithText(ListTile, '新的等级已经点亮');
+      expect(latestNotice, findsOneWidget);
+      await tester.tap(latestNotice);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SelectableText, '新的等级已经点亮'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
+  );
+
+  testWidgets(
+    'Windows Kugou chat input sits just above the floating dock',
+    (tester) async {
+      const dock = ValueKey('floating-dock');
+      const dockHeight = 68.0;
+      const dockMargin = 8.0;
+      const dockGap = 10.0;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1016, 690);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final store = KugouMessageCenterStore(
+        owner: _owner,
+        isCurrent: () => true,
+        cacheFile: () async => null,
+        pull: (_) async => _page('arrival'),
+      );
+      addTearDown(store.dispose);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final social = _Social();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            platformAccountProvider.overrideWithBuild((_, _) => _owner),
+            kugouSocialRepositoryProvider.overrideWithValue(social),
+            kugouMessageCenterStoreProvider(
+              _owner.ownerId,
+            ).overrideWithValue(store),
+          ],
+          child: MaterialApp(
+            theme: theme152(true),
+            home: const Stack(
+              fit: StackFit.expand,
+              children: [
+                BetaContentInsets(
+                  bottom: dockHeight + dockMargin + dockGap,
+                  child: KugouPrivateChat(_owner, _peer),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: dockMargin,
+                  height: dockHeight,
+                  child: ColoredBox(key: dock, color: Colors.black),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final input = find.byKey(const ValueKey('chat-message-input'));
+      void checkGap() {
+        expect(
+          tester.getTopLeft(find.byKey(dock)).dy -
+              tester.getBottomLeft(input).dy,
+          closeTo(20, 0.1), // The shell gap plus the composer's own padding.
+        );
+      }
+
+      checkGap();
+      tester.view.physicalSize = const Size(620, 450);
+      await tester.pumpAndSettle();
+      checkGap();
+
+      await tester.tap(find.byTooltip('更多消息'));
+      await tester.pumpAndSettle();
+      expect(find.text('录制语音').hitTestable(), findsOneWidget);
+      checkGap();
+      await tester.tap(find.byTooltip('收起更多消息'));
+      await tester.enterText(find.byType(TextField), '测试发送');
+      await tester.tap(find.byTooltip('发送消息'));
+      await tester.pumpAndSettle();
+      expect(social.sent, ['测试发送']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
 }

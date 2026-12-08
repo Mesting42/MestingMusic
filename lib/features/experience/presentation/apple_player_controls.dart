@@ -110,6 +110,7 @@ class _ApplePlayerControlsState extends ConsumerState<ApplePlayerControls> {
     final preset = ref.watch(effectiveMusicThemeProvider);
     final bikini = hasBikiniTheme(context);
     final milkTea =
+        !bikini &&
         ref.watch(playerVisualStyleProvider) == PlayerVisualStyle.milkTea &&
         !widget.lyricsActive &&
         !widget.queueActive;
@@ -563,6 +564,12 @@ class _Transport extends StatelessWidget {
   final String? value;
   final bool filled;
   final bool milkTea;
+  // The optical center of the asymmetric play triangle is left of its
+  // bounding-box center. Pause and the track controls stay unshifted.
+  Widget _centerGlyph(Widget child) => icon == CupertinoIcons.play_fill
+      ? Transform.translate(offset: const Offset(1.5, 0), child: child)
+      : child;
+
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
@@ -601,10 +608,12 @@ class _Transport extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: Icon(
-                  icon,
-                  size: size > 40 ? 34 : 27,
-                  color: const Color(0xFF172F4D),
+                child: _centerGlyph(
+                  Icon(
+                    icon,
+                    size: size > 40 ? 34 : 27,
+                    color: const Color(0xFF172F4D),
+                  ),
                 ),
               )
             : filled
@@ -615,7 +624,9 @@ class _Transport extends StatelessWidget {
                 ),
                 child: SizedBox.square(
                   dimension: 58,
-                  child: Icon(icon, size: size, color: const Color(0xFF211A08)),
+                  child: _centerGlyph(
+                    Icon(icon, size: size, color: const Color(0xFF211A08)),
+                  ),
                 ),
               )
             : glyph ??

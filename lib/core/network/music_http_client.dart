@@ -11,7 +11,7 @@ import 'music_network_diagnostics.dart';
 
 /// Android's platform transport owns system DNS/TLS/proxy/VPN routing. It never
 /// binds a physical Wi-Fi/mobile network, bypasses a VPN or disables TLS checks.
-/// The embedded Kugou loopback and non-Android hosts retain a direct Dart client.
+/// The embedded Kugou loopback and desktop hosts use the Dart transport.
 class MusicHttpClient extends http.BaseClient {
   MusicHttpClient({
     http.Client? fallback,

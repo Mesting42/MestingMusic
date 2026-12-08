@@ -512,6 +512,7 @@ class _PlatformCatalogDetailPageState
       title: widget.hit.title,
       headerInScroll: coverHeader || desktopArtist,
       child: PlatformRankingScrollShell(
+        softEdges: widget.hit.kind == PlatformSearchKind.playlists,
         title: widget.hit.title,
         enabled: coverHeader,
         child: PlaylistLoading(

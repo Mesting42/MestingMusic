@@ -511,7 +511,9 @@ class _PersonalIdentity extends ConsumerWidget {
           handle: avatarKey,
           child: PlatformAvatar(
             personal: true,
-            url: profile?.avatarUrl ?? session.avatarUrl,
+            url: ref.watch(platformAccountAvatarProvider(session.ownerId)),
+            fallbackUrl: session.avatarUrl,
+            owner: isWindowsDesktop ? session.ownerId : null,
             size: isWindowsDesktop ? 80 : (themed ? 72 : 104),
           ),
         ),
@@ -587,13 +589,10 @@ class _PersonalIdentity extends ConsumerWidget {
         if (session.platform == MusicPlatform.netease)
           Padding(
             // The avatar's frame and effects extend outside its image bounds.
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Transform.translate(
-              offset: const Offset(0, -7),
-              child: NeteaseOwnStatusChip(
-                key: ObjectKey(session),
-                account: session,
-              ),
+            padding: EdgeInsets.fromLTRB(18, themed ? 12 : 0, 18, 16),
+            child: NeteaseOwnStatusChip(
+              key: ObjectKey(session),
+              account: session,
             ),
           ),
         if (themed)

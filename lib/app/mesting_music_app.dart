@@ -1,6 +1,7 @@
 import '../core/cache/playback_disk_storage.dart';
 import '../features/music_platform/kugou_official_pcm_providers.dart';
 import '../features/kugou_together/kugou_friend_listen_controller.dart';
+import '../features/kugou_together/kugou_room_personal_playback.dart';
 import '../features/themes/theme_pack/theme_pack.dart';
 import '../features/themes/theme_pack/theme_pack_host.dart';
 import '../features/music_platform/default_playback_quality.dart';
@@ -62,6 +63,7 @@ import '../features/audiobooks/audiobook_models.dart';
 import '../features/audiobooks/audiobook_playback.dart';
 import '../shared/models/track.dart';
 import '../core/persistence/playback_persistence_controller.dart';
+import '../core/persistence/app_preferences.dart';
 import '../core/database/app_database.dart' show legacyLibraryOwnerId;
 import '../features/library/library_providers.dart';
 import '../features/recommendation/recommendation_providers.dart';
@@ -80,6 +82,9 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 /// change, but still needs a playback owner for durable daily listening data.
 final playbackOwnerBindingProvider = Provider<void>((ref) {
   final persistence = ref.watch(playbackPersistenceControllerProvider);
+  final preferences = ref.watch(sharedPreferencesProvider);
+  persistence.protectPersonalQueue = (ownerId) =>
+      preferences.containsKey(KugouRoomPersonalPlayback.keyFor(ownerId));
   final accounts = ref.read(platformAccountProvider.notifier);
   NeteaseTogetherActivationCheckpoint? suspendedRoom;
 
@@ -381,6 +386,10 @@ class MestingMusicApp extends ConsumerWidget {
         if (bookIdentity(track) != null) {
           return ref.read(audiobookRepositoryProvider).resolve(track);
         }
+        final friendRoomTrack = await ref
+            .read(kugouFriendListenControllerProvider)
+            ?.resolveRoomTrack(track);
+        if (friendRoomTrack != null) return friendRoomTrack;
         final roomTrack = await ref
             .read(togetherControllerProvider)
             .resolveRoomTrack(track);

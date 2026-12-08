@@ -9,6 +9,7 @@ import '../../features/experience/presentation/immersive_lyrics.dart';
 import '../../features/music_platform/domain/platform_session.dart';
 import '../../features/music_platform/qishui/qishui_browse_providers.dart';
 import '../../features/music_platform/music_platform_providers.dart';
+import '../../features/music_platform/platform_profile_provider.dart';
 import '../../features/music_platform/presentation/platform_avatar.dart';
 import '../../features/auth/presentation/beta_login_navigation.dart';
 import '../../features/queue/presentation/queue_page.dart';
@@ -546,7 +547,14 @@ class _DesktopSidebar extends ConsumerWidget {
                 ExcludeSemantics(
                   child: IgnorePointer(
                     child: PlatformAvatar(
-                      url: avatarUrls.firstOrNull ?? account?.avatarUrl ?? '',
+                      url: account?.platform == MusicPlatform.qishui
+                          ? avatarUrls.firstOrNull ?? account?.avatarUrl ?? ''
+                          : account == null
+                          ? ''
+                          : ref.watch(
+                              platformAccountAvatarProvider(account.ownerId),
+                            ),
+                      fallbackUrl: account?.avatarUrl ?? '',
                       alternativeUrls: avatarUrls,
                       owner: account?.ownerId,
                       size: 25,

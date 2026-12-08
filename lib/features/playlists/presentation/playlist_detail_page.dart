@@ -479,6 +479,7 @@ class _PlaylistDetailContent extends StatelessWidget {
       const EdgeInsets.only(bottom: 112),
     );
     return PlatformRankingScrollShell(
+      softEdges: true,
       title: playlist.name,
       onBack: onBack,
       child: tracks.when(

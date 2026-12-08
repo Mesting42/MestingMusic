@@ -9,6 +9,7 @@ import '../../auth/presentation/entry_glass.dart';
 import '../data/kugou_account_store.dart';
 import '../domain/platform_session.dart';
 import '../music_platform_providers.dart';
+import '../platform_profile_provider.dart';
 import 'platform_avatar.dart';
 import 'platform_login_options_page.dart';
 import 'platform_home_visit.dart';
@@ -224,7 +225,12 @@ class _KugouAccountsPageState extends ConsumerState<KugouAccountsPage> {
     final color = Theme.of(context).colorScheme.primary;
     return EntryChoiceTile(
       key: ValueKey('kugou-account-${row.userId}'),
-      leading: PlatformAvatar(url: row.avatarUrl, size: 46),
+      leading: PlatformAvatar(
+        url: active
+            ? ref.watch(platformAccountAvatarProvider('kugou:${row.userId}'))
+            : row.avatarUrl,
+        size: 46,
+      ),
       title: row.nickname.isEmpty ? '酷狗账号' : row.nickname,
       subtitle:
           '${row.methodLabel}${row.standardAuthorized ? ' · 已保存官版授权' : ''}',

@@ -35,6 +35,7 @@ class BetaGlassButton extends StatelessWidget {
     this.overArtwork = false,
     this.brandColor,
     this.castShadow = true,
+    this.themeSurface = false,
     this.navigationCircle = false,
     super.key,
   });
@@ -55,6 +56,7 @@ class BetaGlassButton extends StatelessWidget {
   final bool overArtwork;
   final Color? brandColor;
   final bool castShadow;
+  final bool themeSurface;
   final bool navigationCircle;
 
   @override
@@ -87,6 +89,10 @@ class BetaGlassButton extends StatelessWidget {
             lightIntensity: .32,
             fresnelStrength: .24,
           )
+        : themeSurface && hasBikiniTheme(context)
+        ? betaNeutralActionGlass(
+            context,
+          ).copyWith(glassColor: scheme.primaryContainer.withAlpha(228))
         : betaNeutralActionGlass(context);
     final foreground = !available && !loading
         ? scheme.onSurfaceVariant
@@ -357,6 +363,7 @@ class BetaGlassCircleButton extends StatelessWidget {
           width: dimension,
           height: dimension,
           borderRadius: dimension / 2,
+          themeSurface: true,
           overArtwork: overArtwork,
           navigationCircle: true,
           onPressed: onPressed,

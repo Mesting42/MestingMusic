@@ -61,7 +61,9 @@ class DesktopPlayerToolbar extends ConsumerWidget {
       Row(
         children: [
           if (!DesktopWindowChrome.usesWindowsButtons(context))
-            const SizedBox(width: 72),
+            SizedBox(
+              width: DesktopWindowChrome.playerToolbarLeadingInsetOf(context),
+            ),
           DesktopGlass.playerControl(
             key: const ValueKey('desktop-player-actions'),
             radius: 21,

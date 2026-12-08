@@ -1,3 +1,5 @@
+import '../../../shared/widgets/beta_content_insets.dart';
+import '../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../../app/windows/desktop_page_frame.dart';
 import '../../../shared/widgets/apple_settings.dart';
 import '../../../core/platform/distribution_channel.dart';
@@ -184,12 +186,31 @@ class PlatformPageFrame extends StatelessWidget {
             showHeader: !headerInScroll,
             pageKey: pageKey,
             maxWidth: desktopMaxWidth,
-            child: childOwnsSongList
-                ? ArtworkRevealBoundary(child: child)
-                : SongListTools(
-                    listId: 'platform-frame:$title:${pageKey ?? ''}',
-                    child: ArtworkRevealBoundary(child: child),
-                  ),
+            // Fixed composer pages need the floating dock clearance in the
+            // viewport itself, so focus and pointer hit targets stay above it.
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: musicChrome ? 0 : BetaContentInsets.bottomOf(context),
+              ),
+              child: childOwnsSongList
+                  ? ArtworkRevealBoundary(
+                      child: ScrollViewportEdges(
+                        top: !headerInScroll,
+                        bottom: false,
+                        child: child,
+                      ),
+                    )
+                  : SongListTools(
+                      listId: 'platform-frame:$title:${pageKey ?? ''}',
+                      child: ArtworkRevealBoundary(
+                        child: ScrollViewportEdges(
+                          top: !headerInScroll,
+                          bottom: false,
+                          child: child,
+                        ),
+                      ),
+                    ),
+            ),
           ),
         )
       : settingsPage && DistributionChannel.isBeta
@@ -316,11 +337,23 @@ class PlatformPageFrame extends StatelessWidget {
                             // and their own overlay. Never show the legacy
                             // frame bookmark over a second collection.
                             child: childOwnsSongList
-                                ? ArtworkRevealBoundary(child: child)
+                                ? ArtworkRevealBoundary(
+                                    child: ScrollViewportEdges(
+                                      top: !headerInScroll,
+                                      bottom: false,
+                                      child: child,
+                                    ),
+                                  )
                                 : SongListTools(
                                     listId:
                                         'platform-frame:$title:${pageKey ?? ''}',
-                                    child: ArtworkRevealBoundary(child: child),
+                                    child: ArtworkRevealBoundary(
+                                      child: ScrollViewportEdges(
+                                        top: !headerInScroll,
+                                        bottom: false,
+                                        child: child,
+                                      ),
+                                    ),
                                   ),
                           ),
                         ),

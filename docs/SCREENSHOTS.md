@@ -1,6 +1,6 @@
 # 界面预览
 
-图集收录 Mesting Music 的 27 张 Android 截图和 7 张 Windows 截图。前面是 Android 界面，Windows 预览在[页面下方](#windows-界面预览)。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
+图集收录 Mesting Music 的 30 张 Android 截图和 7 张 Windows 截图。前面是 Android 界面，Windows 预览在[页面下方](#windows-界面预览)。界面会随设备、主题、账号许可和平台数据变化。点击图片可查看原图。
 
 ## 发现与播放器
 
@@ -20,8 +20,16 @@
 
 <p align="center">
   <a href="screenshots/android/bikini-bottom-discover.jpg"><img src="screenshots/android/bikini-bottom-discover.jpg" width="220" alt="Android · 比奇堡主题发现页" /></a>
+  <a href="screenshots/android/bikini-bottom-profile.png"><img src="screenshots/android/bikini-bottom-profile.png" width="220" alt="Android · 比奇堡主题我的页面" /></a>
   <br />
-  <sub>比奇堡主题发现页</sub>
+  <sub>比奇堡发现页 · 比奇堡我的页面</sub>
+</p>
+
+<p align="center">
+  <a href="screenshots/android/bikini-bottom-player.jpg"><img src="screenshots/android/bikini-bottom-player.jpg" width="220" alt="Android · 比奇堡主题播放器" /></a>
+  <a href="screenshots/android/bikini-bottom-chat.png"><img src="screenshots/android/bikini-bottom-chat.png" width="220" alt="Android · 比奇堡主题私信页" /></a>
+  <br />
+  <sub>比奇堡播放器 · 比奇堡私信页</sub>
 </p>
 
 <p align="center">
@@ -31,7 +39,7 @@
   <sub>网易云音效预设 · 社区与明星音效</sub>
 </p>
 
-- **比奇堡奇遇**　在发现页应用海底主题、角色场景与玻璃导航。
+- **比奇堡奇遇**　发现、我的、播放器与私信页分别展示主题场景、控件和消息气泡。
 - **音效预设与社区音效**　网易云音效页展示九种预设，并提供社区、耳机和明星分类。
 
 ## 横屏歌词与歌词特效

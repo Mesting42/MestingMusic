@@ -15,6 +15,7 @@ import '../music_platform/presentation/kugou_social_pages.dart';
 import '../music_platform/presentation/platform_avatar.dart';
 import '../music_platform/presentation/platform_design.dart';
 import '../notifications/notification_models.dart';
+import 'kugou_concept_pair_repository.dart';
 import 'kugou_friend_listen_repository.dart';
 
 class KugouFriendListenReport extends ConsumerStatefulWidget {
@@ -22,10 +23,12 @@ class KugouFriendListenReport extends ConsumerStatefulWidget {
     required this.owner,
     required this.peerId,
     this.roomId = '',
+    this.conceptPeer,
     super.key,
   });
   final PlatformSession owner;
   final String peerId, roomId;
+  final KugouContact? conceptPeer;
 
   @override
   ConsumerState<KugouFriendListenReport> createState() =>
@@ -39,10 +42,19 @@ class _KugouFriendListenReportState
   bool _sharing = false;
   bool get _partner => widget.roomId.isEmpty;
 
-  Future<Map<String, dynamic>> _load() => KugouFriendListenRepository(
-    ref.read(kugouSocialRepositoryProvider).api,
-    widget.owner,
-  ).report(widget.peerId, widget.roomId);
+  Future<Map<String, dynamic>> _load() {
+    final api = ref.read(kugouSocialRepositoryProvider).api;
+    if (widget.conceptPeer case final peer?) {
+      return KugouConceptPairRepository(
+        api,
+        widget.owner,
+      ).officialSessionReport(widget.roomId, peer: peer);
+    }
+    return KugouFriendListenRepository(
+      api,
+      widget.owner,
+    ).report(widget.peerId, widget.roomId);
+  }
 
   Future<void> _share() async {
     final boundary = _poster.currentContext?.findRenderObject();
@@ -243,7 +255,14 @@ class _ReportPoster extends StatelessWidget {
                       '${noticeText(favorite['name'])} · ${noticeText(favorite['singer_name'])}',
                     ),
                   ],
-                  if (mine.isNotEmpty && other.isNotEmpty) ...[
+                  if (data['conceptOfficial'] == true)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 16),
+                      child: Text('数据来自酷狗概念版'),
+                    ),
+                  if (data['conceptOfficial'] != true &&
+                      mine.isNotEmpty &&
+                      other.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     Text('$mine & $other 的听歌关系是'),
                     const SizedBox(height: 4),

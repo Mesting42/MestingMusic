@@ -1,3 +1,4 @@
+import '../../../../shared/widgets/scroll_viewport_edges.dart';
 import '../../../../core/platform/windows_desktop.dart';
 import '../together/netease_together_panel.dart';
 import '../together/netease_together_controller.dart'
@@ -32,7 +33,7 @@ import '../../../../shared/widgets/beta_swipe_pages.dart';
 import '../../../../shared/widgets/keyboard_visibility_builder.dart';
 import '../../platform_backend_providers.dart';
 import '../../presentation/platform_design.dart';
-import '../../presentation/platform_comment_composer.dart';
+import '../../../../shared/widgets/chat_message_input.dart';
 import '../../presentation/platform_comments_page.dart';
 import '../netease_music_repository.dart';
 import '../netease_features_page.dart';
@@ -42,6 +43,8 @@ import '../../domain/platform_search_user.dart';
 import '../full/netease_together_page.dart';
 import '../together/desktop_netease_together_room.dart';
 import '../full/netease_entity_picker.dart';
+import '../netease_user_providers.dart';
+import '../../platform_profile_provider.dart';
 import 'netease_messages_repository.dart';
 import 'netease_emojis.dart';
 import 'netease_message_card_view.dart';
@@ -68,21 +71,45 @@ String neteaseMessageTime(DateTime time) {
   return '${time.year == now.year ? '' : '${time.year}/'}${time.month}/${time.day}';
 }
 
-class NeteasePersonAvatar extends StatelessWidget {
-  const NeteasePersonAvatar(this.person, {this.size = 48, super.key});
+class NeteasePersonAvatar extends ConsumerWidget {
+  const NeteasePersonAvatar(
+    this.person, {
+    this.size = 48,
+    this.avatarUrl,
+    super.key,
+  });
   final NeteasePerson person;
   final double size;
+  final String? avatarUrl;
+
   @override
-  Widget build(BuildContext context) => RoundAvatarFrame(
-    size: size,
-    child: person.avatar.isEmpty
-        ? ColoredBox(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: const Icon(CupertinoIcons.person_fill),
-          )
-        : ArtworkImage(uri: person.avatar, fit: BoxFit.cover),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(
+      platformAccountAvatarProvider('netease:${person.id}'),
+    );
+    final url = account.isNotEmpty
+        ? account
+        : avatarUrl?.isNotEmpty == true
+        ? avatarUrl!
+        : person.avatar;
+    return RoundAvatarFrame(
+      size: size,
+      child: url.isEmpty
+          ? ColoredBox(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: const Icon(CupertinoIcons.person_fill),
+            )
+          : ArtworkImage(uri: url, fit: BoxFit.cover),
+    );
+  }
 }
+
+final _neteaseChatPeerAvatarProvider = FutureProvider.autoDispose
+    .family<String, String>(
+      (ref, id) async =>
+          (await ref.watch(neteaseUserRepositoryProvider).profile(id)).avatar,
+      retry: (_, _) => null,
+    );
 
 /// A page owns polling only while visible. The conversation itself remains in
 /// NetEase, and the together session has independent application ownership.
@@ -138,6 +165,8 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
   int _countsDataRevision = -1, _countsReadRevision = -1;
   Map<String, int> _visibleTotals = const {};
   String _filter = '';
+  bool _managing = false, _managingBusy = false;
+  final _selectedPeers = <String>{};
   String? _error;
   bool _busy = false, _more = true;
   int _offset = 0;
@@ -207,6 +236,98 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _toggleSelection(String id) => setState(() {
+    if (!_selectedPeers.add(id)) _selectedPeers.remove(id);
+  });
+
+  Future<void> _manageSelected({required bool remove}) async {
+    if (_managingBusy || !current) return;
+    // Take a snapshot before a dialog or disk write. Newer arrivals must not
+    // be acknowledged or hidden by this older selection.
+    final selected = _conversations
+        .where((row) => _selectedPeers.contains(row.peer.id))
+        .toList(growable: false);
+    if (selected.isEmpty) return;
+    if (remove) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('删除所选会话？'),
+          content: const Text('仅从本应用的会话列表移除，聊天记录保留。收到新消息后，会话会重新出现。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('删除会话'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !current) return;
+    }
+    setState(() => _managingBusy = true);
+    try {
+      if (remove) {
+        await repository.removeConversations(selected);
+      } else {
+        repository.markConversationsRead(selected);
+      }
+      if (!current) return;
+      setState(() {
+        _selectedPeers.clear();
+        _conversationRevision++;
+      });
+    } catch (error) {
+      if (current) setState(() => _error = '操作未完成，请重试：$error');
+    } finally {
+      if (mounted) setState(() => _managingBusy = false);
+    }
+  }
+
+  Widget _managementToolbar() => Padding(
+    padding: EdgeInsets.fromLTRB(
+      16,
+      8,
+      16,
+      BetaContentInsets.musicBottomOf(context, 12),
+    ),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextButton.icon(
+              onPressed: _selectedPeers.isEmpty || _managingBusy
+                  ? null
+                  : () => _manageSelected(remove: false),
+              icon: const Icon(CupertinoIcons.check_mark_circled),
+              label: const Text('标记已读'),
+            ),
+          ),
+          Expanded(
+            child: TextButton.icon(
+              onPressed: _selectedPeers.isEmpty || _managingBusy
+                  ? null
+                  : () => _manageSelected(remove: true),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              icon: const Icon(CupertinoIcons.trash),
+              label: Text(_managingBusy ? '处理中…' : '删除会话'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _chat(NeteasePerson peer) async {
     await _open<void>(context, NeteaseChatPage(peer: peer));
@@ -286,6 +407,7 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
     }
     final query = _filter.toLowerCase();
     _visible = _conversations
+        .where((row) => !repository.isConversationHidden(row))
         .map(repository.visibleConversation)
         .where(
           (c) => '${c.peer.name} ${_chatText(c.last)}'.toLowerCase().contains(
@@ -324,154 +446,233 @@ class _NeteaseMessagesPageState extends _MessageState<NeteaseMessagesPage> {
     return BetaPageSearchLayout(
       controller: _search,
       child: PlatformPageFrame(
-        title: '我的消息',
+        title: _managing ? '已选 ${_selectedPeers.length} 项' : '我的消息',
         actions: [
-          BetaGlassAction(
-            label: '发起聊天',
-            icon: CupertinoIcons.square_pencil,
-            blue: false,
-            onPressed: () async {
-              final peer = await _open<NeteasePerson>(
-                context,
-                const NeteaseFriendsPage(),
-              );
-              if (peer != null && current) await _chat(peer);
-            },
-          ),
+          if (_managing) ...[
+            TextButton(
+              onPressed: _managingBusy
+                  ? null
+                  : () => setState(() {
+                      _managing = false;
+                      _selectedPeers.clear();
+                    }),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: _managingBusy || list.isEmpty
+                  ? null
+                  : () => setState(() {
+                      final ids = list.map((row) => row.peer.id).toSet();
+                      if (ids.every(_selectedPeers.contains)) {
+                        _selectedPeers.removeAll(ids);
+                      } else {
+                        _selectedPeers.addAll(ids);
+                      }
+                    }),
+              child: Text(
+                list.isNotEmpty &&
+                        list.every(
+                          (row) => _selectedPeers.contains(row.peer.id),
+                        )
+                    ? '取消全选'
+                    : '全选',
+              ),
+            ),
+          ] else ...[
+            BetaGlassAction(
+              label: '发起聊天',
+              icon: CupertinoIcons.person_add,
+              blue: false,
+              onPressed: () async {
+                final peer = await _open<NeteasePerson>(
+                  context,
+                  const NeteaseFriendsPage(),
+                );
+                if (peer != null && current) await _chat(peer);
+              },
+            ),
+            TextButton(
+              onPressed: () => setState(() => _managing = true),
+              child: const Text('管理'),
+            ),
+          ],
         ],
-        child: MusicRefreshIndicator(
-          onRefresh: _load,
-          child: buildPlatformLazyList(
-            padding: BetaContentInsets.musicPaddingOf(context, EdgeInsets.zero),
-            physics: const AlwaysScrollableScrollPhysics(),
-            header: [
-              if (_filter.isEmpty) ...[
-                LayoutBuilder(
-                  builder: (context, bounds) {
-                    final row = isWindowsDesktop && bounds.maxWidth >= 420;
-                    final entries = [
-                      _category(
-                        '新增粉丝',
-                        '关注你的朋友',
-                        CupertinoIcons.person_fill,
-                        const Color(0xFFFF4D63),
-                        counts['newFollowerCount'] ?? 0,
-                        NeteaseNoticeKind.fans,
-                        horizontal: row,
-                      ),
-                      _category(
-                        '评论和@提及',
-                        '查看评论、回复和提及',
-                        CupertinoIcons.chat_bubble_text_fill,
-                        const Color(0xFF289AD9),
-                        (counts['commentCount'] ?? 0) +
-                            (counts['forwardCount'] ?? 0),
-                        NeteaseNoticeKind.comments,
-                        horizontal: row,
-                      ),
-                      _category(
-                        '赞和通知',
-                        '互动与平台通知',
-                        CupertinoIcons.hand_thumbsup_fill,
-                        const Color(0xFFFFB634),
-                        counts['noticeCount'] ?? 0,
-                        NeteaseNoticeKind.notices,
-                        horizontal: row,
-                      ),
-                    ];
-                    return row
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                for (final entry in entries)
-                                  Expanded(child: entry),
-                              ],
+        child: Column(
+          children: [
+            Expanded(
+              child: MusicRefreshIndicator(
+                onRefresh: _load,
+                child: buildPlatformLazyList(
+                  padding: _managing
+                      ? EdgeInsets.zero
+                      : BetaContentInsets.musicPaddingOf(
+                          context,
+                          EdgeInsets.zero,
+                        ),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  header: [
+                    if (_filter.isEmpty) ...[
+                      LayoutBuilder(
+                        builder: (context, bounds) {
+                          final row =
+                              isWindowsDesktop && bounds.maxWidth >= 420;
+                          final entries = [
+                            _category(
+                              '新增粉丝',
+                              '关注你的朋友',
+                              CupertinoIcons.person_fill,
+                              const Color(0xFFFF4D63),
+                              counts['newFollowerCount'] ?? 0,
+                              NeteaseNoticeKind.fans,
+                              horizontal: row,
                             ),
-                          )
-                        : Column(children: entries);
-                  },
-                ),
-                const Divider(indent: 22, endIndent: 22),
-              ],
-              if (_error != null) _MessageFeedback(_error!, retry: _load),
-              // Returning from chat refreshes read receipts in place. Inserting
-              // a loading header would shift every retained conversation while
-              // the pop animation is still revealing the inbox.
-              if (_busy && _conversations.isEmpty)
-                const MusicLoadingPlaceholder(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: BetaActivityIndicator()),
-                  ),
-                ),
-            ],
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final conversation = list[index];
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 8,
-                ),
-                leading: NeteasePersonAvatar(conversation.peer, size: 54),
-                title: Text(
-                  conversation.peer.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: MusicTypography.titleWeight,
-                  ),
-                ),
-                subtitle: Text(
-                  conversation.last.isOutgoingTogetherInvitation(
-                        repository.self,
-                      )
-                      ? '你已发送一起听邀请'
-                      : conversation.last.image.isEmpty
-                      ? _chatText(conversation.last)
-                      : '[图片]',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      neteaseMessageTime(conversation.last.time),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                    if (conversation.unread > 0) ...[
-                      const SizedBox(height: 5),
-                      NeteaseUnreadBadge(conversation.unread),
+                            _category(
+                              '评论和@提及',
+                              '查看评论、回复和提及',
+                              CupertinoIcons.chat_bubble_text_fill,
+                              const Color(0xFF289AD9),
+                              (counts['commentCount'] ?? 0) +
+                                  (counts['forwardCount'] ?? 0),
+                              NeteaseNoticeKind.comments,
+                              horizontal: row,
+                            ),
+                            _category(
+                              '赞和通知',
+                              '互动与平台通知',
+                              CupertinoIcons.hand_thumbsup_fill,
+                              const Color(0xFFFFB634),
+                              counts['noticeCount'] ?? 0,
+                              NeteaseNoticeKind.notices,
+                              horizontal: row,
+                            ),
+                          ];
+                          return row
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                  ),
+                                  child: Row(
+                                    spacing: 8,
+                                    children: [
+                                      for (final entry in entries)
+                                        Expanded(child: entry),
+                                    ],
+                                  ),
+                                )
+                              : Column(children: entries);
+                        },
+                      ),
+                      const Divider(indent: 22, endIndent: 22),
                     ],
+                    if (_error != null) _MessageFeedback(_error!, retry: _load),
+                    // Returning from chat refreshes read receipts in place. Inserting
+                    // a loading header would shift every retained conversation while
+                    // the pop animation is still revealing the inbox.
+                    if (_busy && _conversations.isEmpty)
+                      const MusicLoadingPlaceholder(
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Center(child: BetaActivityIndicator()),
+                        ),
+                      ),
+                  ],
+                  itemCount: list.length,
+                  itemBuilder: (context, index) {
+                    final conversation = list[index];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 8,
+                      ),
+                      leading: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_managing) ...[
+                            Semantics(
+                              checked: _selectedPeers.contains(
+                                conversation.peer.id,
+                              ),
+                              child: Icon(
+                                _selectedPeers.contains(conversation.peer.id)
+                                    ? CupertinoIcons.check_mark_circled_solid
+                                    : CupertinoIcons.circle,
+                                color:
+                                    _selectedPeers.contains(
+                                      conversation.peer.id,
+                                    )
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Theme.of(context).colorScheme.outline,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          NeteasePersonAvatar(conversation.peer, size: 54),
+                        ],
+                      ),
+                      title: Text(
+                        conversation.peer.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: MusicTypography.titleWeight,
+                        ),
+                      ),
+                      subtitle: Text(
+                        conversation.last.isOutgoingTogetherInvitation(
+                              repository.self,
+                            )
+                            ? '你已发送一起听邀请'
+                            : conversation.last.image.isEmpty
+                            ? _chatText(conversation.last)
+                            : '[图片]',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            neteaseMessageTime(conversation.last.time),
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                          if (conversation.unread > 0) ...[
+                            const SizedBox(height: 5),
+                            NeteaseUnreadBadge(conversation.unread),
+                          ],
+                        ],
+                      ),
+                      onTap: _managingBusy
+                          ? null
+                          : () => _managing
+                                ? _toggleSelection(conversation.peer.id)
+                                : _chat(conversation.peer),
+                    );
+                  },
+                  footer: [
+                    if (!_busy && _error == null && list.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Text(
+                          '暂无会话，可从好友列表选择朋友开始聊天',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    if (_more && _conversations.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: BetaGlassButton(
+                          onPressed: _busy ? null : () => _load(next: true),
+                          child: const Text('更多会话'),
+                        ),
+                      ),
+                    const SizedBox(height: 24),
                   ],
                 ),
-                onTap: () => _chat(conversation.peer),
-              );
-            },
-            footer: [
-              if (!_busy && _error == null && list.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text(
-                    '暂无会话，点击右上角选择朋友开始聊天',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              if (_more && _conversations.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: BetaGlassButton(
-                    onPressed: _busy ? null : () => _load(next: true),
-                    child: const Text('更多会话'),
-                  ),
-                ),
-              const SizedBox(height: 24),
-            ],
-          ),
+              ),
+            ),
+            if (_managing) _managementToolbar(),
+          ],
         ),
       ),
     );
@@ -698,6 +899,9 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
   final _messages = <NeteaseChatMessage>[];
   final _scroll = ScrollController();
   Timer? _poll;
+  DateTime _nextPeerProfileRead = DateTime.now().add(
+    const Duration(minutes: 1),
+  );
   Uint8List? _picture;
   NeteaseChatShare? _share;
   String? _error;
@@ -705,6 +909,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
       _quietLoad = false,
       _sending = false,
       _emojis = false,
+      _attachments = false,
       _more = false,
       _uncertain = false;
   @override
@@ -726,6 +931,11 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
           current &&
           (ModalRoute.of(context)?.isCurrent ?? false)) {
         _load(quiet: true);
+        if (widget.peer.id.isNotEmpty &&
+            DateTime.now().isAfter(_nextPeerProfileRead)) {
+          _nextPeerProfileRead = DateTime.now().add(const Duration(minutes: 1));
+          ref.invalidate(_neteaseChatPeerAvatarProvider(widget.peer.id));
+        }
       }
     });
   }
@@ -789,6 +999,23 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
       if (current && !quiet) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Selection only prepares a draft. Sending still requires the user's tap.
+  Future<void> _pickSong() async {
+    final picked = await Navigator.of(context).push<NeteasePickedEntity>(
+      MestingPageRoute(
+        builder: (_) =>
+            const NeteaseEntityPicker(kind: 'song', includeDetails: true),
+      ),
+    );
+    if (picked != null && current) {
+      setState(() {
+        _share = NeteaseChatShare('song', picked.id, picked.name);
+        _picture = null;
+        _attachments = false;
+      });
     }
   }
 
@@ -885,7 +1112,7 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
     );
   }
 
-  Widget _messageList() => ListView.builder(
+  Widget _messageList(String? peerAvatar) => ListView.builder(
     controller: _scroll,
     reverse: true,
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -947,7 +1174,11 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
                                 ),
                               );
                             },
-                      child: NeteasePersonAvatar(widget.peer, size: 36),
+                      child: NeteasePersonAvatar(
+                        widget.peer,
+                        size: 36,
+                        avatarUrl: peerAvatar,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 9),
@@ -1102,6 +1333,9 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
 
   @override
   Widget build(BuildContext context) {
+    final peerAvatar = current && widget.peer.id.isNotEmpty
+        ? ref.watch(_neteaseChatPeerAvatarProvider(widget.peer.id)).value
+        : null;
     ref.watch(neteaseMessagesRepositoryProvider);
     ref.watch(usesNeteaseProvider);
     if (!current) return stale();
@@ -1154,7 +1388,12 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
           // including multiline input and any attachment or emoji panel.
           child: Column(
             children: [
-              Expanded(child: _messageList()),
+              Expanded(
+                child: ScrollViewportEdges(
+                  top: false,
+                  child: _messageList(peerAvatar),
+                ),
+              ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -1221,66 +1460,73 @@ class _NeteaseChatPageState extends _MessageState<NeteaseChatPage> {
                     ),
                   ),
                 ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  BetaGlassAction(
-                    label: '表情',
-                    icon: CupertinoIcons.smiley,
-                    blue: false,
-                    onPressed: _sending
-                        ? null
-                        : () {
-                            FocusScope.of(context).unfocus();
-                            setState(() => _emojis = !_emojis);
-                          },
-                  ),
-                  const SizedBox(width: 6),
-                  BetaGlassAction(
-                    label: '发送图片',
-                    icon: CupertinoIcons.photo,
-                    blue: false,
-                    onPressed: _sending ? null : _pickPicture,
-                  ),
-                  const SizedBox(width: 6),
-                  BetaGlassAction(
-                    label: '分享歌曲',
-                    icon: CupertinoIcons.music_note,
-                    blue: false,
-                    onPressed: _sending
-                        ? null
-                        : () async {
-                            final picked = await Navigator.of(context)
-                                .push<NeteasePickedEntity>(
-                                  MestingPageRoute(
-                                    builder: (_) => const NeteaseEntityPicker(
-                                      kind: 'song',
-                                      includeDetails: true,
-                                    ),
-                                  ),
-                                );
-                            if (picked != null && current) {
+              if (_attachments && !keyboard)
+                ChatAttachmentPanel(
+                  actions: [
+                    ChatAttachmentAction(
+                      '图片',
+                      CupertinoIcons.photo,
+                      _sending ? null : _pickPicture,
+                    ),
+                    ChatAttachmentAction(
+                      '分享歌曲',
+                      CupertinoIcons.music_note,
+                      _sending ? null : _pickSong,
+                    ),
+                  ],
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ChatMessageInput(
+                        controller: _draft,
+                        disabled: _sending || _uncertain,
+                        sending: _sending,
+                        hintText: '发送消息…',
+                        onSend: _send,
+                        emojiButton: IconButton(
+                          tooltip: '表情',
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                          ),
+                          icon: const Icon(CupertinoIcons.smiley, size: 22),
+                          onPressed: _sending
+                              ? null
+                              : () {
+                                  FocusScope.of(context).unfocus();
+                                  setState(() {
+                                    _emojis = !_emojis;
+                                    _attachments = false;
+                                  });
+                                },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    IconButton(
+                      tooltip: _attachments ? '收起更多消息' : '更多消息',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                      ),
+                      icon: Icon(
+                        _attachments
+                            ? CupertinoIcons.xmark_circle
+                            : CupertinoIcons.add_circled,
+                      ),
+                      onPressed: _sending
+                          ? null
+                          : () {
+                              FocusScope.of(context).unfocus();
                               setState(() {
-                                _share = NeteaseChatShare(
-                                  'song',
-                                  picked.id,
-                                  picked.name,
-                                );
-                                _picture = null;
+                                _attachments = !_attachments;
+                                _emojis = false;
                               });
-                            }
-                          },
-                  ),
-                  const SizedBox(width: 18),
-                ],
-              ),
-              PlatformCommentComposer(
-                controller: _draft,
-                sending: _sending || _uncertain,
-                onSend: _send,
-                keyboardVisible: keyboard,
-                hintText: '发送消息…',
-                sendLabel: '发送消息',
+                            },
+                    ),
+                  ],
+                ),
               ),
               if (_emojis && !keyboard)
                 Padding(

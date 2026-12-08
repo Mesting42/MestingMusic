@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../notifications/kugou_conversation_history.dart';
 import '../../notifications/notification_models.dart';
+import '../../notifications/notification_sources.dart'
+    show kugouInvitationTarget, kugouMessageSection;
 import '../../notifications/notification_target.dart';
 import '../domain/platform_session.dart';
 import '../music_platform_providers.dart';
@@ -19,7 +21,19 @@ import 'kugou_social_repository.dart';
 /// remains scoped to the same account rather than to a short-lived token.
 final kugouMessageCenterStoreProvider =
     Provider.family<KugouMessageCenterStore, String>((ref, ownerId) {
-      final owner = ref.watch(platformAccountProvider).value;
+      ref.watch(
+        platformAccountProvider.select(
+          (account) => (
+            account.value?.ownerId,
+            account.value?.token,
+            account.value?.kugouStandardToken,
+            account.value?.kugouBiCredential,
+          ),
+        ),
+      );
+      // The store's lifetime follows the login, so a new avatar does not
+      // disconnect open conversations from the incoming-message stream.
+      final owner = ref.read(platformAccountProvider).value;
       if (owner == null || owner.ownerId != ownerId) {
         throw const KugouOfficialException('酷狗账号已变化，请重新进入消息中心');
       }
@@ -65,8 +79,84 @@ class KugouMessageCenterStore extends ChangeNotifier {
   String cursor = '', error = '', storageError = '';
 
   bool get _current => !_disposed && isCurrent();
+  String get _syncAuthorization =>
+      '${owner.kugouAppId}:${owner.kugouBiCredential != null}';
   List<KugouConversationSummary> get conversations => _summaries ??=
       KugouConversationHistoryRepository.summarize(_rows.values, owner.userId);
+
+  /// Category views read the same accepted messages without deleting them or
+  /// changing the synchronization cursor. Unknown/system content stays visible.
+  String _sectionOf(Map<String, dynamic> row) {
+    if (kugouInvitationTarget(row) != null) return 'invites';
+    final explicit = kugouMessageSection(row);
+    if (explicit.isNotEmpty) return explicit;
+    return NoticeTarget.kugouPeerFromTag('${row['tag']}', owner.userId).isEmpty
+        ? 'system'
+        : 'private';
+  }
+
+  List<Map<String, dynamic>> sectionMessages(String section) => [
+    for (final row in _rows.values)
+      if (_sectionOf(row) == section) row,
+  ];
+
+  List<KugouConversationSummary> conversationsOutside(String section) =>
+      KugouConversationHistoryRepository.summarize(
+        _rows.values.where((row) => kugouMessageSection(row) != section),
+        owner.userId,
+      );
+
+  List<KugouConversationSummary> _sectionConversations(String section) =>
+      KugouConversationHistoryRepository.summarize(
+        sectionMessages(section),
+        owner.userId,
+      );
+
+  static const _inviteReadPrefix = 'invite-read:';
+
+  int sectionUnread(String section) {
+    if (section == 'invites') {
+      return sectionMessages(section).where((row) {
+        final tag = '${row['tag']}';
+        final id = BigInt.tryParse('${row['msgid']}');
+        final chatRead = BigInt.tryParse(_read[tag] ?? '') ?? BigInt.zero;
+        final inviteRead =
+            BigInt.tryParse(_read['$_inviteReadPrefix$tag'] ?? '') ??
+            BigInt.zero;
+        return id != null &&
+            id > chatRead &&
+            id > inviteRead &&
+            kugouInvitationTarget(row)?.id != owner.userId &&
+            (row['_mestUnread'] == true ||
+                (int.tryParse('${row['unread_count']}') ?? 0) > 0);
+      }).length;
+    }
+    return _sectionConversations(
+      section,
+    ).fold(0, (count, row) => count + (unread(row) ?? 0));
+  }
+
+  Future<void> markSectionOpened(String section) async {
+    await restore();
+    if (!_current) return;
+    if (section == 'invites') {
+      // The invitation shortcut must not mark other private messages read.
+      for (final row in sectionMessages(section)) {
+        final key = '$_inviteReadPrefix${row['tag']}';
+        final id = BigInt.tryParse('${row['msgid']}');
+        if (id != null &&
+            id > (BigInt.tryParse(_read[key] ?? '') ?? BigInt.zero)) {
+          _read[key] = '$id';
+        }
+      }
+      notifyListeners();
+      await _persist();
+      return;
+    }
+    for (final conversation in _sectionConversations(section)) {
+      await markOpened(conversation);
+    }
+  }
 
   /// Reuses the same unread values as the inbox rows, including local reads.
   int get unreadTotal =>
@@ -86,7 +176,11 @@ class KugouMessageCenterStore extends ChangeNotifier {
     if (!_current) return const [];
     final rows = _rows.values.where((row) {
       final tag = '${row['tag']}';
-      return tag == 'gentingsys' || tag.startsWith('genting:');
+      return tag == 'gentingsys' ||
+          tag.startsWith('genting:') ||
+          tag.startsWith('chat:') &&
+              '${noticeMap(row['message'])['msgtype'] ?? row['msgtype']}' ==
+                  '273';
     }).toList();
     rows.sort((left, right) {
       final a = BigInt.tryParse('${left['msgid']}') ?? BigInt.zero;
@@ -158,15 +252,26 @@ class KugouMessageCenterStore extends ChangeNotifier {
       _merge(validated);
       // v1 could advance past private rows excluded by the old device filter.
       // Replay the chain once and merge it into the existing snapshot and reads.
-      if (data['version'] == 2) {
+      // The standard account can expose conversations the prior login did
+      // not return. Keep accepted rows and read markers, and replay its cursor.
+      if (data['version'] == 2 &&
+          data['syncAuthorization'] == _syncAuthorization) {
         cursor = data['cursor'] as String;
         hasMore = data['hasMore'] != false;
       }
       for (final entry in noticeMap(data['read']).entries) {
-        final tag = NoticeTarget.canonicalKugouMessageTag(
-          entry.key,
+        final invitation = entry.key.startsWith(_inviteReadPrefix);
+        final canonical = NoticeTarget.canonicalKugouMessageTag(
+          invitation
+              ? entry.key.substring(_inviteReadPrefix.length)
+              : entry.key,
           owner.userId,
         );
+        final tag = canonical.isEmpty
+            ? ''
+            : invitation
+            ? '$_inviteReadPrefix$canonical'
+            : canonical;
         final id = BigInt.tryParse(NoticeTarget.identifier(entry.value));
         final previous = BigInt.tryParse(_read[tag] ?? '');
         if (tag.isNotEmpty &&
@@ -213,9 +318,8 @@ class KugouMessageCenterStore extends ChangeNotifier {
         // row first. The per-conversation read watermark suppresses duplicates
         // that have already been opened, including after a process restart.
         if (live &&
-            sender.isNotEmpty &&
             sender != owner.userId &&
-            tag.startsWith('chat:'))
+            (sender.isNotEmpty || _sectionOf({...row, 'tag': tag}) == 'system'))
           '_mestUnread': true,
       };
       if (previous != null && jsonEncode(previous) == jsonEncode(merged)) {
@@ -366,6 +470,7 @@ class KugouMessageCenterStore extends ChangeNotifier {
       'version': 2,
       'owner': owner.ownerId,
       'cursor': cursor,
+      'syncAuthorization': _syncAuthorization,
       'hasMore': hasMore,
       'read': _read,
       'messages': _rows.values.toList(),

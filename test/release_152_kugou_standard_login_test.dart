@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HandshakeException;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +69,38 @@ Matcher _failure(String message) => isA<KugouStandardLoginException>().having(
 );
 
 void main() {
+  test(
+    'QR retries a failed connection and polls on the successful route',
+    () async {
+      final paths = <String>[];
+      final configured = MockClient((request) async {
+        paths.add(request.url.path);
+        return request.url.path == '/v2/qrcode'
+            ? _created()
+            : _json({
+                'error_code': 0,
+                'data': {'status': 1},
+              });
+      });
+      final direct = MockClient((request) async {
+        expect(request.url.path, '/v2/qrcode');
+        throw const HandshakeException('test');
+      });
+      addTearDown(configured.close);
+      addTearDown(direct.close);
+      final service = KugouStandardLoginService(
+        client: configured,
+        directQrTransport: direct,
+        current: () => true,
+        device: () async => _device,
+        clock: () => _clock,
+      );
+      final challenge = await service.createQr();
+      expect(await service.poll(challenge), isNull);
+      expect(paths, ['/v2/qrcode', '/v2/get_userinfo_qrcode']);
+    },
+  );
+
   test(
     'standard QR signs exact native create/poll parameters and proves v4',
     () async {

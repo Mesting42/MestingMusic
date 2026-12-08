@@ -1,3 +1,4 @@
+import 'dart:io' show HandshakeException, HttpDate;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -817,6 +818,104 @@ void main() {
       expect(friends.contacts.single.displayName, '互关好友');
       expect(friends.hasMore, isFalse);
     },
+  );
+
+  for (final route in [
+    KugouSocialRoute.friends,
+    KugouSocialRoute.following,
+    KugouSocialRoute.fans,
+  ]) {
+    testWidgets(
+      'Windows corrects one rejected clock for ${route.name}',
+      (tester) async {
+        await tester.runAsync(() async {
+          final server = _now.add(const Duration(minutes: 2));
+          final observed = <int>[];
+          final api = _api((request) async {
+            final query = request.url.queryParameters;
+            observed.add(int.parse(query['clienttime']!));
+            expect(request.url.path, route.path);
+            expect(
+              query['signature'],
+              kugouNoticeSignature(_account, query, request.body),
+            );
+            expect(noticeMap(request.body)['userid'], 12345);
+            if (observed.length == 1) {
+              return http.Response(
+                '{"status":0,"error_code":20006}',
+                200,
+                headers: {'date': HttpDate.format(server.toUtc())},
+              );
+            }
+            return _ok({'total': 1});
+          });
+          expect(await api.relation(route, _account), {'total': 1});
+          expect(observed, [
+            _now.millisecondsSinceEpoch ~/ 1000,
+            server.millisecondsSinceEpoch ~/ 1000,
+          ]);
+        });
+      },
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    );
+  }
+
+  testWidgets(
+    'Windows recovers the same relation read through the service gateway',
+    (tester) async {
+      await tester.runAsync(() async {
+        final calls = <String>[];
+        final api = _api((request) async {
+          calls.add('${request.url.host}${request.url.path}');
+          expect(request.url.scheme, 'https');
+          expect(noticeMap(request.body)['userid'], 12345);
+          if (calls.length == 1) throw const HandshakeException('fixture');
+          return _ok({'total': 1});
+        });
+        expect(await api.relation(KugouSocialRoute.friends, _account), {
+          'total': 1,
+        });
+        expect(calls, [
+          'relationuser.kugou.com/v2/friends_list',
+          'gateway.kugou.com/relation.user/v2/friends_list',
+        ]);
+      });
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'Windows keeps persistent relation rejection as an error',
+    (tester) async {
+      await tester.runAsync(() async {
+        var requests = 0;
+        final date = HttpDate.format(
+          _now.add(const Duration(minutes: 2)).toUtc(),
+        );
+        final api = _api((_) async {
+          requests++;
+          return http.Response(
+            '{"status":0,"error_code":20006}',
+            200,
+            headers: {'date': date},
+          );
+        });
+        await expectLater(
+          api.relation(KugouSocialRoute.friends, _account),
+          throwsA(
+            isA<KugouOfficialException>()
+                .having((error) => error.serviceCode, 'service code', 20006)
+                .having(
+                  (error) => error.loginRequired,
+                  'offer reauthorization',
+                  true,
+                ),
+          ),
+        );
+        expect(requests, 2);
+      });
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
 
   testWidgets('four invitation actions stay in one row on a narrow phone', (

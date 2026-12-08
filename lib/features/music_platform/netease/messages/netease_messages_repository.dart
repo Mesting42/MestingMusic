@@ -1,3 +1,4 @@
+import 'netease_conversation_visibility.dart';
 import '../../../../shared/models/track.dart';
 import '../netease_song_metadata.dart';
 import 'netease_message_reads.dart';
@@ -302,7 +303,29 @@ final neteaseMessagesRepositoryProvider = Provider<NeteaseMessagesRepository>((
       await prefs.setString(key, jsonEncode(value));
     },
   );
-  final repository = NeteaseMessagesRepository(music, reads: reads);
+  final hiddenKey =
+      'netease_message_hidden_v1:${music.api.session?.userId ?? "guest"}';
+  Map<String, int> hidden = {};
+  try {
+    hidden = Map<String, int>.from(
+      jsonDecode(prefs.getString(hiddenKey) ?? '{}') as Map,
+    );
+  } catch (_) {
+    /* Invalid removal data cannot hide any inbox row. */
+  }
+  final visibility = NeteaseConversationVisibility(
+    restored: hidden,
+    persist: (value) async {
+      if (!await prefs.setString(hiddenKey, jsonEncode(value))) {
+        throw StateError('无法保存会话列表，请重试');
+      }
+    },
+  );
+  final repository = NeteaseMessagesRepository(
+    music,
+    reads: reads,
+    visibility: visibility,
+  );
   ref.onDispose(repository.dispose);
   return repository;
 });
@@ -325,10 +348,15 @@ final neteaseMessageReadRevisionProvider = StreamProvider<int>((ref) {
 /// Sends are explicit, single attempts; failed requests are reconciled by
 /// reading history before the UI permits a deliberate resend.
 class NeteaseMessagesRepository {
-  NeteaseMessagesRepository(this.music, {NeteaseMessageReads? reads})
-    : reads = reads ?? NeteaseMessageReads();
+  NeteaseMessagesRepository(
+    this.music, {
+    NeteaseMessageReads? reads,
+    NeteaseConversationVisibility? visibility,
+  }) : reads = reads ?? NeteaseMessageReads(),
+       visibility = visibility ?? NeteaseConversationVisibility();
   final NeteaseMusicRepository music;
   final NeteaseMessageReads reads;
+  final NeteaseConversationVisibility visibility;
   final _rawConversations = <String, NeteaseConversation>{};
   final _ignoredInviteUnread = <String, int>{};
   final _recentChats = <String, List<NeteaseChatMessage>>{};
@@ -373,6 +401,31 @@ class NeteaseMessagesRepository {
     unawaited(_updates.close());
   }
 
+  bool isConversationHidden(NeteaseConversation conversation) =>
+      visibility.hides(conversation.peer.id, conversation.last.time);
+
+  /// Snapshot timestamps protect messages arriving during a bulk operation.
+  void markConversationsRead(Iterable<NeteaseConversation> conversations) {
+    check();
+    for (final conversation in conversations) {
+      reads.displayed(conversation.peer.id, conversation.last.time);
+    }
+    _updates.add(null);
+  }
+
+  Future<void> removeConversations(
+    Iterable<NeteaseConversation> conversations,
+  ) async {
+    check();
+    final selected = conversations.toList(growable: false);
+    await visibility.remove({
+      for (final row in selected)
+        row.peer.id: row.last.time.millisecondsSinceEpoch,
+    });
+    check();
+    markConversationsRead(selected);
+  }
+
   NeteaseConversation visibleConversation(NeteaseConversation value) =>
       NeteaseConversation(
         value.peer,
@@ -389,7 +442,9 @@ class NeteaseMessagesRepository {
     var suppressed = 0;
     var knownVisible = 0;
     for (final raw in _rawConversations.values) {
-      final visible = visibleConversation(raw).unread;
+      final visible = isConversationHidden(raw)
+          ? 0
+          : visibleConversation(raw).unread;
       suppressed += raw.unread.clamp(0, 2147483647) - visible;
       knownVisible += visible;
     }

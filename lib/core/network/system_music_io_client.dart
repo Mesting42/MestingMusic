@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'windows_music_proxy.dart';
+
 /// Per-request Android policy with streamed Dart bodies. Large libraries, cache
 /// audio and uploads do not pass through the small JSON method-channel limit.
 /// The actual socket still uses the OS default route, including its VPN.
@@ -16,7 +18,9 @@ class MusicSystemNetwork {
     this.proxyForDesktop,
   }) : _android = android ?? (!kIsWeb && Platform.isAndroid),
        _channel = channel ?? const MethodChannel('com.mesting.music/network');
-  static final shared = MusicSystemNetwork();
+  static final shared = MusicSystemNetwork(
+    proxyForDesktop: windowsKugouProxyFor,
+  );
   final bool _android;
   final MethodChannel _channel;
   final String? Function(Uri)? proxyForDesktop;

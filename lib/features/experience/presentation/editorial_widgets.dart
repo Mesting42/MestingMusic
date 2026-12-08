@@ -259,12 +259,14 @@ class EditorialSection extends StatelessWidget {
   const EditorialSection(
     this.title, {
     this.onTap,
+    this.decoration,
     this.actionLabel = '查看全部',
     this.fontWeight,
     super.key,
   });
   final String title;
   final VoidCallback? onTap;
+  final Widget? decoration;
   final String actionLabel;
   final FontWeight? fontWeight;
   @override
@@ -289,6 +291,7 @@ class EditorialSection extends StatelessWidget {
                     ),
           ),
         ),
+        if (decoration != null) ...[decoration!, const SizedBox(width: 6)],
         if (onTap != null)
           IconButton(
             tooltip: actionLabel,

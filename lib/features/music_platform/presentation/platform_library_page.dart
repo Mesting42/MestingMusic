@@ -215,6 +215,7 @@ class PlatformCloudPlaylistPage extends ConsumerWidget {
       headerInScroll: true,
       childOwnsSongList: true,
       child: PlatformRankingScrollShell(
+        softEdges: true,
         title: playlist.value?.name ?? '云端歌单',
         child: PlaylistLoading(
           loading: value.isLoading && !value.hasValue,

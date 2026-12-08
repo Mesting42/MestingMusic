@@ -11,8 +11,9 @@ import 'kugou_v4_grade_protocol.dart';
 /// Only a readable failure leaves this boundary; response bodies, URLs,
 /// challenges and credential values must never be included in diagnostics.
 class KugouStandardLoginException implements Exception {
-  const KugouStandardLoginException(this.message);
+  const KugouStandardLoginException(this.message, {this.outcome});
   final String message;
+  final MusicNetworkOutcome? outcome;
 
   @override
   String toString() => message;
@@ -24,12 +25,15 @@ class KugouStandardQrChallenge {
   const KugouStandardQrChallenge._({
     required String code,
     required Map<String, String> device,
+    required http.Client transport,
     required this.expiresAt,
   }) : _code = code,
-       _device = device;
+       _device = device,
+       _transport = transport;
 
   final String _code;
   final Map<String, String> _device;
+  final http.Client _transport;
   final DateTime expiresAt;
 
   String get qrcodeData => Uri.https(
@@ -52,6 +56,7 @@ class KugouStandardQrChallenge {
 class KugouStandardLoginService {
   KugouStandardLoginService({
     required http.Client client,
+    this.directQrTransport,
     required Future<Map<String, String>> Function() device,
     required bool Function() current,
     this.expectedUserId,
@@ -64,6 +69,7 @@ class KugouStandardLoginService {
        _clock = clock ?? DateTime.now;
 
   final http.Client _client;
+  final http.Client? directQrTransport;
   final Future<Map<String, String>> Function() _device;
   final bool Function() _current;
   final DateTime Function() _clock;
@@ -121,6 +127,7 @@ class KugouStandardLoginService {
   /// automatic retry. The caller controls polling and its route lifetime.
   Future<Map<String, dynamic>> _send(
     Uri uri, {
+    http.Client? transport,
     String? body,
     Map<String, String> headers = const {},
     required void Function() check,
@@ -134,7 +141,7 @@ class KugouStandardLoginService {
         request.headers['Content-Type'] = 'application/json; charset=utf-8';
         request.body = body;
       }
-      final response = await _client
+      final response = await (transport ?? _client)
           .send(request)
           .timeout(const Duration(seconds: 15));
       check();
@@ -159,9 +166,14 @@ class KugouStandardLoginService {
       return Map<String, dynamic>.from(result);
     } on KugouStandardLoginException {
       rethrow;
-    } catch (_) {
+    } catch (error) {
       check();
-      throw const KugouStandardLoginException('酷狗授权读取失败，请检查网络后重试');
+      final outcome = classifyMusicNetworkError(error);
+      throw KugouStandardLoginException(switch (outcome) {
+        MusicNetworkOutcome.timeout => '酷狗授权请求超时，请刷新二维码',
+        MusicNetworkOutcome.format => '酷狗授权响应无法读取，请刷新二维码',
+        _ => '未能连接酷狗授权服务，请刷新二维码',
+      }, outcome: outcome);
     }
   }
 
@@ -192,12 +204,39 @@ class KugouStandardLoginService {
     }
     // Both the renamed platform and LoginHistoryUserEntity.TYPE_PHONE are
     // exactly "1" in the shipped 20.8.6 DEX static-field table.
-    final query = <String, String>{'plat': '1', 'type': '1', ..._query(device)};
-    query['signature'] = KugouV4GradeProtocol.signature(query);
-    final response = await _send(
-      Uri.https('login-user.kugou.com', '/v2/qrcode', query),
-      check: check,
-    );
+    Future<Map<String, dynamic>> issue(http.Client transport) {
+      final query = <String, String>{
+        'plat': '1',
+        'type': '1',
+        ..._query(device),
+      };
+      query['signature'] = KugouV4GradeProtocol.signature(query);
+      return _send(
+        Uri.https('login-user.kugou.com', '/v2/qrcode', query),
+        transport: transport,
+        check: check,
+      );
+    }
+
+    var transport = directQrTransport ?? _client;
+    late final Map<String, dynamic> response;
+    try {
+      response = await issue(transport);
+    } on KugouStandardLoginException catch (error) {
+      if (directQrTransport == null ||
+          !const {
+            MusicNetworkOutcome.connection,
+            MusicNetworkOutcome.dns,
+            MusicNetworkOutcome.timeout,
+            MusicNetworkOutcome.tls,
+          }.contains(error.outcome)) {
+        rethrow;
+      }
+      // Only a fresh, unused QR challenge can take another route. A server
+      // rejection or a token exchange is never replayed here.
+      transport = _client;
+      response = await issue(transport);
+    }
     final code = '${_map(response['data'])['qrcode'] ?? ''}';
     if (_integer(response['error_code']) != 0 ||
         code.isEmpty ||
@@ -209,6 +248,7 @@ class KugouStandardLoginService {
     final challenge = KugouStandardQrChallenge._(
       code: code,
       device: Map.unmodifiable(device),
+      transport: transport,
       // Official fragment caps polling at 300 seconds. The product may apply
       // a shorter UI deadline; a successful server response never extends it.
       expiresAt: _clock().add(const Duration(minutes: 5)),
@@ -231,6 +271,7 @@ class KugouStandardLoginService {
       query['signature'] = KugouV4GradeProtocol.signature(query);
       final response = await _send(
         Uri.https('login-user.kugou.com', '/v2/get_userinfo_qrcode', query),
+        transport: challenge._transport,
         check: check,
       );
       if (_integer(response['error_code']) != 0) {

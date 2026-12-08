@@ -74,6 +74,29 @@ void main() {
       },
     );
   }
+  test(
+    'ordinary paused playback starts the song selected with Next or Previous',
+    () async {
+      final player = DeterministicAudioPlayer();
+      final handler = MestingAudioHandler(tracks: [], player: player);
+      addTearDown(handler.debugDispose);
+      await handler.replaceQueue([
+        tune('a'),
+        tune('b'),
+        tune('c'),
+      ], autoplay: false);
+      expect(player.active, isFalse);
+      await handler.skipToNext();
+      expect(handler.mediaItem.value!.id, 'b');
+      expect(player.active, isTrue);
+      await handler.pause();
+      expect(player.active, isFalse);
+      await handler.skipToPrevious();
+      expect(handler.mediaItem.value!.id, 'a');
+      expect(player.active, isTrue);
+    },
+  );
+
   test('Previous and direct selection interrupt a blocked Next', () async {
     final player = DeterministicAudioPlayer();
     final handler = MestingAudioHandler(tracks: [], player: player);

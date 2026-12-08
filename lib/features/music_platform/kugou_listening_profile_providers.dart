@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../core/network/system_music_io_client.dart';
+import '../../core/platform/windows_desktop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -185,11 +186,25 @@ class KugouListeningProfileReader extends ChangeNotifier {
     force,
   );
 
-  Future<void> loadOverview({bool force = false}) => Future.wait([
-    loadStatistics(KugouListenPeriod.month, repository.clock(), force: force),
-    loadGrade(force: force),
-    loadMedals(force: force),
-  ]);
+  Future<void> loadOverview({bool force = false}) async {
+    final month = repository.clock();
+    await Future.wait([
+      loadStatistics(KugouListenPeriod.month, month, force: force),
+      loadGrade(force: force),
+      loadMedals(force: force),
+    ]);
+    if (!isWindowsDesktop || _closed) return;
+    // A brief TLS outage can leave one card blank while the others succeed.
+    // Retry each failed read once when the overview is opened.
+    final listening = statistics(KugouListenPeriod.month, month);
+    await Future.wait([
+      if (listening.error != null && !listening.loginRequired)
+        loadStatistics(KugouListenPeriod.month, month, force: true),
+      if (grade.error != null && !grade.loginRequired) loadGrade(force: true),
+      if (medals.error != null && !medals.loginRequired)
+        loadMedals(force: true),
+    ]);
+  }
 
   Future<void> _load<T>(
     KugouProfileRead<T> state,

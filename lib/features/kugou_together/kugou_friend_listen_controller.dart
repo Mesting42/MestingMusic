@@ -10,10 +10,12 @@ import '../../core/audio/playback_providers.dart';
 import '../../core/audio/playback_mode.dart';
 import '../../core/network/kugou_playback_diagnostics.dart';
 import '../../core/persistence/app_preferences.dart';
+import '../../core/persistence/playback_persistence_controller.dart';
 import '../../shared/models/track.dart';
 import '../music_platform/data/kugou_message_center_store.dart';
 import '../music_platform/data/kugou_official_api.dart';
 import '../music_platform/data/platform_recommendations.dart';
+import '../music_platform/data/platform_song_identity.dart';
 import '../music_platform/domain/platform_session.dart';
 import '../music_platform/data/kugou_social_repository.dart';
 import '../music_platform/music_platform_providers.dart';
@@ -21,9 +23,11 @@ import '../music_platform/platform_recommendation_providers.dart';
 import '../notifications/notification_models.dart';
 import '../notifications/notification_target.dart';
 import 'kugou_friend_listen_repository.dart';
+import 'kugou_concept_pair_repository.dart';
 import 'kugou_friend_room_store.dart';
 import 'kugou_room_initial_queue.dart';
 import 'kugou_room_playback_policy.dart';
+import 'kugou_room_personal_playback.dart';
 import 'kugou_room_seek.dart';
 import 'together_controller.dart';
 import 'together_models.dart';
@@ -44,13 +48,39 @@ final kugouFriendListenControllerProvider =
       );
       final owner = ref.read(platformAccountProvider).value;
       if (owner == null || owner.platform != MusicPlatform.kugou) return null;
+      final preferences = ref.watch(sharedPreferencesProvider);
+      final handler = ref.watch(audioHandlerProvider);
       final controller = KugouFriendListenController(
-        KugouFriendListenRepository(
+        KugouConceptPairRepository(
           ref.watch(kugouSocialRepositoryProvider).api,
           owner,
           roomHints: () => ref
               .read(kugouMessageCenterStoreProvider(owner.ownerId))
               .togetherRoomHints(),
+          invitationArtworkPreferences: preferences,
+          recordingArt: (recordingId) async {
+            final receipt = await ref
+                .read(musicPlatformApiProvider)
+                .get(
+                  '/krm/audio',
+                  query: {
+                    'album_audio_id': recordingId,
+                    'fields': 'base,album_info',
+                  },
+                  expectedSession: owner,
+                );
+            final data = receipt['data'];
+            for (final raw in (data is List ? data : [data]).whereType<Map>()) {
+              if (PlatformSongIdentity.albumRecording(raw) == recordingId) {
+                final row = Map<String, dynamic>.from(raw);
+                return TogetherSong.fromJson({
+                  ...noticeMap(row['base']),
+                  ...row,
+                });
+              }
+            }
+            return null;
+          },
           roomMessages: (tag) async {
             final store = ref.read(
               kugouMessageCenterStoreProvider(owner.ownerId),
@@ -59,14 +89,22 @@ final kugouFriendListenControllerProvider =
             return store.messages(tag);
           },
         ),
-        MestingTogetherPlayback(ref.watch(audioHandlerProvider)),
+        MestingTogetherPlayback(handler),
         hasPublicRoom: () => ref.read(togetherControllerProvider).active,
         loadRecommendations: (anchor) => ref
             .read(platformRecommendationsProvider)
             .personalFm(PlatformFmStation.heart, first: false, anchor: anchor),
-        roomStore: KugouFriendRoomStore(
-          ref.watch(sharedPreferencesProvider),
-          owner,
+        roomStore: KugouFriendRoomStore(preferences, owner),
+        personalPlayback: KugouRoomPersonalPlayback(
+          preferences: preferences,
+          ownerId: owner.ownerId,
+          audio: handler,
+          prepareOwner: () => ref
+              .read(playbackPersistenceControllerProvider)
+              .activateOwner(owner.ownerId),
+          savePersonalQueue: () => ref
+              .read(playbackPersistenceControllerProvider)
+              .savePersonalQueue(owner.ownerId),
         ),
       );
       ref.onDispose(controller.dispose);
@@ -87,6 +125,7 @@ class _RoomRecommendationBatch {
   final Stopwatch _age = Stopwatch()..start();
   late final Future<List<TogetherSong>> result;
   List<TogetherSong>? ready;
+  bool appendAttempted = false;
 
   bool get reusable =>
       ready == null ||
@@ -105,6 +144,7 @@ class KugouFriendListenController extends ChangeNotifier
     this.playback, {
     required this.hasPublicRoom,
     this.roomStore,
+    this.personalPlayback,
     this.loadRecommendations,
     this.chatInterval = const Duration(seconds: 1),
   }) {
@@ -174,6 +214,19 @@ class KugouFriendListenController extends ChangeNotifier
 
   final KugouFriendListenRepository repository;
   final TogetherPlayback playback;
+
+  /// Resolve with this room's real service identity before ordinary playback.
+  /// A response for a departed room/account cannot supply the next audio URL.
+  Future<Track?> resolveRoomTrack(Track track) async {
+    final current = room;
+    if (current == null || track.source != TrackSource.kugou) return null;
+    final result = await repository.resolveRoomTrack(current, track);
+    if (!_isCurrent(current)) {
+      throw const KugouOfficialException('一起听会话已变化，请重新选择歌曲');
+    }
+    return result;
+  }
+
   final Future<List<Track>> Function(Track)? loadRecommendations;
   ({String event, String track})? _recoveringShortSource;
   ({String event, String track})? _retriedShortSource;
@@ -199,6 +252,8 @@ class KugouFriendListenController extends ChangeNotifier
 
   final bool Function() hasPublicRoom;
   final KugouFriendRoomStore? roomStore;
+  final KugouRoomPersonalPlayback? personalPlayback;
+  Future<void>? _personalRestoration;
 
   /// A short paced FIFO lets the user type ahead while the service processes
   /// consecutive room messages. Audio controls retain their own transaction.
@@ -350,6 +405,7 @@ class KugouFriendListenController extends ChangeNotifier
   String get pendingRecipient => pendingInvite?.id ?? '';
   List<TogetherSong> get songs => _songs;
   bool get hasJoinedPeer => peer != null || _lastPeer != null;
+  KugouContact? get reportPeer => _lastPeer ?? peer;
   KugouContact? get latestArrival => _latestArrival;
 
   /// Recover only an already valid account membership. Discovery never creates
@@ -379,6 +435,7 @@ class KugouFriendListenController extends ChangeNotifier
       error = '';
       if (recovered == null) {
         await _rememberRoom(null);
+        await _restorePersonalPlayback();
         return;
       }
       // A restarted host must read the remote song and progress too. Publishing
@@ -410,6 +467,37 @@ class KugouFriendListenController extends ChangeNotifier
     }
   }
 
+  Future<void> _restorePersonalPlayback() async {
+    final checkpoint = personalPlayback;
+    if (_personalRestoration case final pending?) return pending;
+    if (checkpoint == null ||
+        !checkpoint.hasCheckpoint ||
+        _disposed ||
+        room != null) {
+      return;
+    }
+    final revision = _roomRevision;
+    final restore = checkpoint
+        .restore(
+          () =>
+              !_disposed &&
+              room == null &&
+              revision == _roomRevision &&
+              !hasPublicRoom(),
+        )
+        .catchError((Object _) {
+          if (!_disposed && room == null) {
+            error = '已离开房间，暂时无法恢复个人播放';
+            _restorationComplete = false;
+          }
+        })
+        .whenComplete(() {
+          _personalRestoration = null;
+          if (!_disposed) notifyListeners();
+        });
+    await (_personalRestoration = restore);
+  }
+
   Future<bool> _operation(
     Future<void> Function() action, {
     bool supersedeSnapshot = false,
@@ -427,6 +515,7 @@ class KugouFriendListenController extends ChangeNotifier
     } else if (_restoration case final pending?) {
       await pending;
     }
+    if (_personalRestoration case final pending?) await pending;
     if (busy || _disposed || _applying && !supersedeSnapshot) return false;
     // A poll started before this explicit operation cannot apply its old state
     // after the operation finishes and busy becomes false again.
@@ -447,6 +536,7 @@ class KugouFriendListenController extends ChangeNotifier
           _activate(failure.room);
         }
         error = cause is KugouOfficialException ? cause.message : '酷狗一起听暂时无法连接';
+        if (room == null) await _restorePersonalPlayback();
       }
       return false;
     } finally {
@@ -483,6 +573,11 @@ class KugouFriendListenController extends ChangeNotifier
           !_disposed && room == null && playback.current?.id == track.id,
     );
     if (_disposed || room != null) return;
+    if (playback.current?.id != track.id) {
+      throw const KugouOfficialException('歌曲已切换，请在当前歌曲重新邀请');
+    }
+    await personalPlayback?.capture();
+    if (_disposed) return;
     if (playback.current?.id != track.id) {
       throw const KugouOfficialException('歌曲已切换，请在当前歌曲重新邀请');
     }
@@ -610,6 +705,8 @@ class KugouFriendListenController extends ChangeNotifier
       }
       _clearRoom();
       await _rememberRoom(null);
+    } else {
+      await personalPlayback?.capture();
     }
     if (_disposed) return;
     try {
@@ -652,6 +749,7 @@ class KugouFriendListenController extends ChangeNotifier
       if (_disposed) return;
       _clearRoom();
       await _rememberRoom(null);
+      await _restorePersonalPlayback();
     });
     if (!success) return null;
     // Successfully cancelling an unanswered invitation has no pair report.
@@ -953,6 +1051,7 @@ class KugouFriendListenController extends ChangeNotifier
             _pendingPlaying = null;
             _pendingPosition = false;
           }
+          if (canApply()) _scheduleConceptTailAppend(current);
         }
       }
       if (canApply() && error.isNotEmpty && _heldShortSource == null) {
@@ -984,6 +1083,7 @@ class KugouFriendListenController extends ChangeNotifier
     unawaited(_rememberRoom(null));
     error = '一起听已结束';
     notifyListeners();
+    unawaited(_restorePersonalPlayback());
   }
 
   /// Tear down only local ownership after the service has confirmed the leave
@@ -1633,7 +1733,13 @@ class KugouFriendListenController extends ChangeNotifier
         );
       } else {
         final selected = remaining[_roomRandom.nextInt(remaining.length)];
-        await _selectSong(current, selected.track, data, automatic: automatic);
+        await _selectSong(
+          current,
+          selected.track,
+          data,
+          automatic: automatic,
+          playingOverride: true,
+        );
       }
       return;
     }
@@ -1659,6 +1765,7 @@ class KugouFriendListenController extends ChangeNotifier
       selected.track,
       data,
       automatic: automatic,
+      playingOverride: true,
       restartRecording: repeatCurrent || wrapsList,
     );
   });
@@ -1830,6 +1937,67 @@ class KugouFriendListenController extends ChangeNotifier
       !_heardRecordings.contains(_recordingKey(song)) &&
       !_songs.any((row) => row.matches(song.hash, song.mixId));
 
+  /// Publish the prepared batch while the last song is playing. Concept's
+  /// clock can wrap to the head before the host receives local completion.
+  /// Adding upcoming rows early leaves the current song and clock untouched.
+  void _scheduleConceptTailAppend(KugouFriendRoom current) {
+    final batch = _officialPrefetch;
+    final ready = batch?.ready;
+    final tail = _songs.lastOrNull;
+    final track = playback.current;
+    final local = track == null ? null : TogetherSong.fromTrack(track);
+    final point = _roomPoint;
+    if (!KugouConceptPairRepository.owns(current) ||
+        current.ownerId != repository.owner.userId ||
+        roomPlaybackMode != PlaybackMode.sequential ||
+        !playback.playing ||
+        _roomAccess?.previewOnly == true ||
+        point == null ||
+        tail == null ||
+        track == null ||
+        local == null ||
+        !point.matchesSong(tail) ||
+        !tail.matches(local.hash, local.mixId) ||
+        batch == null ||
+        batch.key != _recommendationKey(current, tail) ||
+        batch.appendAttempted ||
+        ready == null ||
+        ready.isEmpty) {
+      return;
+    }
+    final length = _fullDuration(tail, track);
+    // Close to the boundary the existing completion path owns this write.
+    if (length - playback.position < const Duration(seconds: 20)) return;
+    final intent = _intentRevision;
+    final version = _songsVersion;
+    unawaited(
+      _operation(() async {
+        bool valid() => _isCurrent(current) && intent == _intentRevision;
+        final latest = await repository.snapshot(current);
+        if (!valid() ||
+            noticeText(latest['list_version']) != version ||
+            _decodeRoomMode(latest['play_mode']) != PlaybackMode.sequential ||
+            !_snapshotHasSong(latest, tail) ||
+            KugouRoomPlaybackPoint.read(latest)?.playing != true) {
+          return;
+        }
+        final candidates = ready.where(_roomRecommendationAvailable).toList();
+        if (candidates.isEmpty) return;
+        batch.appendAttempted = true;
+        await repository.appendRecommendedSongs(
+          current,
+          candidates,
+          version,
+          snapshot: latest,
+        );
+        if (!valid()) return;
+        final confirmed = await repository.snapshot(current);
+        if (!valid()) return;
+        await _applySnapshot(current, confirmed);
+      }),
+    );
+  }
+
   Future<List<TogetherSong>> _loadOfficialRecommendations(
     KugouFriendRoom current,
     TogetherSong anchor,
@@ -1927,6 +2095,7 @@ class KugouFriendListenController extends ChangeNotifier
         nextAvailable.track,
         latest,
         automatic: automatic,
+        playingOverride: true,
       );
       return;
     }
@@ -1940,7 +2109,7 @@ class KugouFriendListenController extends ChangeNotifier
     // An intervening append can overlap the recommendation batch.
     candidates.removeWhere((song) => !_roomRecommendationAvailable(song));
     if (candidates.isEmpty) return;
-    final addedVersion = await repository.addSongs(
+    final addedVersion = await repository.appendRecommendedSongs(
       current,
       candidates,
       _songsVersion,
@@ -1967,7 +2136,13 @@ class KugouFriendListenController extends ChangeNotifier
     if (confirmed == null) {
       throw const KugouOfficialException('酷狗续播歌单尚未同步，请稍后重试');
     }
-    await _selectSong(current, confirmed.track, after, automatic: automatic);
+    await _selectSong(
+      current,
+      confirmed.track,
+      after,
+      automatic: automatic,
+      playingOverride: true,
+    );
   }
 
   /// Read the service's complete ordered list for the room sheet, including

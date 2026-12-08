@@ -1,3 +1,5 @@
+import '../../themes/theme_pack/theme_pack.dart';
+import '../../themes/theme_pack/bikini_character_badge.dart';
 import 'package:flutter/cupertino.dart';
 import '../../../shared/widgets/playlist_play_count_badge.dart';
 import 'package:flutter/material.dart';
@@ -371,7 +373,16 @@ class DiscoveryPlaylistShowcase extends StatelessWidget {
         ),
         const DiscoveryQuickLinks(),
         if (cards.isNotEmpty) ...[
-          EditorialSection('更多推荐', onTap: openPlaylists),
+          EditorialSection(
+            '更多推荐',
+            onTap: openPlaylists,
+            decoration: hasBikiniTheme(context)
+                ? const BikiniCharacterBadge(
+                    BikiniCharacter.recliningPatrick,
+                    size: 48,
+                  )
+                : null,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
             child: LayoutBuilder(
