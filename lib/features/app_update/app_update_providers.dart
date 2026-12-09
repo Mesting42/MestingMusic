@@ -70,12 +70,11 @@ final appUpdateRepositoryProvider = Provider<AppUpdateRepository>((ref) {
     downloadTransport: transport,
     client: ref.watch(appUpdateHttpClientProvider),
     platform: ref.watch(appUpdatePlatformProvider),
-    releaseSource: isWindowsDesktop && transport is RingAppUpdateTransport
-        ? transport
-        : DistributionChannel.isBeta && !isWindowsDesktop
+    releaseSource: DistributionChannel.isBeta
         ? CsnasUpdateReleaseSource(
             client: ref.watch(appUpdateHttpClientProvider),
             packageName: DistributionChannel.packageName,
+            windows: isWindowsDesktop,
           )
         : null,
   );

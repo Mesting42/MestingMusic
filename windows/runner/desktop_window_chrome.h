@@ -18,6 +18,7 @@ class DesktopWindowChrome {
   static LRESULT HitTest(HWND window, LPARAM lparam);
   static void SetMinimumSize(HWND window, MINMAXINFO* limits);
   void NotifyWindowSize();
+  bool RequestCloseConfirmation();
 
  private:
   static LRESULT CALLBACK ViewHitTest(HWND window, UINT message, WPARAM wparam,
@@ -26,6 +27,8 @@ class DesktopWindowChrome {
   HWND window_;
   HWND view_;
   bool maximized_;
+  bool confirm_close_ = false;
+  bool close_approved_ = false;
   flutter::MethodChannel<flutter::EncodableValue> channel_;
 };
 

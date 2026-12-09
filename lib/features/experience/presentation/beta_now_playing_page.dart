@@ -15,10 +15,13 @@ import '../../player/sharing/song_share_sheet.dart';
 import '../../music_platform/netease/fallback/netease_source_picker.dart';
 import '../../music_platform/presentation/kugou_song_artist_follow.dart';
 import '../../music_platform/presentation/platform_comments_page.dart';
+import '../../music_platform/presentation/source_comments_page.dart';
+import 'desktop_fullscreen_cover.dart';
 import '../../music_platform/music_platform_providers.dart';
 import '../../downloads/audio_downloads_page.dart';
 import '../../audiobooks/audiobook_models.dart';
 import '../../auth/presentation/beta_login_navigation.dart';
+import '../../auth/account_capabilities.dart';
 import 'player_queue_panel.dart';
 import 'player_surface_theme.dart';
 import '../../themes/listening_atmosphere.dart';
@@ -130,6 +133,7 @@ typedef _FullscreenLyricsSession = ({
 class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
   late bool _lyrics = widget.lyricsInitially;
   late bool _queue = widget.queueInitially;
+  bool _desktopComments = false;
   double _direction = 1;
   StreamSubscription<String>? _commands;
   bool _routeExitRequested = false;
@@ -156,6 +160,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     _direction = show ? 1 : -1;
     _lyrics = show;
     _queue = false;
+    _desktopComments = false;
     _landscapeControls = false;
   });
   void _dismissPlayer() {
@@ -232,6 +237,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
 
   void _toggleQueue() => setState(() {
     _queue = !_queue;
+    _desktopComments = false;
     _landscapeControls = false;
   });
 
@@ -393,7 +399,9 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
       return;
     }
     if (isWindowsDesktop) {
-      if (_queue) {
+      if (_desktopComments) {
+        _showLyrics(true);
+      } else if (_queue) {
         _toggleQueue();
       } else if (_lyrics &&
           MediaQuery.sizeOf(context).width < DesktopPlayerLayout.splitWidth) {
@@ -435,6 +443,11 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     });
     final track = ref.watch(currentTrackProvider);
     final desktop = isWindowsDesktop;
+    final fullscreenCover =
+        desktop &&
+        !widget.desktopTogetherRoom &&
+        ref.watch(desktopFullscreenCoverProvider) &&
+        !_desktopComments;
     final style = widget.desktopTogetherRoom
         ? PlayerVisualStyle.cover
         : ref.watch(playerVisualStyleProvider);
@@ -451,11 +464,17 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     final detail = !landscape && (_lyrics || _queue);
     final milkTeaCover =
         style == PlayerVisualStyle.milkTea &&
-        (desktop ? !_queue : !detail && !landscape);
+        (desktop
+            ? !_queue && !_desktopComments && !fullscreenCover
+            : !detail && !landscape);
     final classic = style == PlayerVisualStyle.classic && !detail && !landscape;
     final theme = Theme.of(context);
     final bikini =
-        !widget.desktopTogetherRoom && hasBikiniTheme(context) && !landscape;
+        !widget.desktopTogetherRoom &&
+        hasBikiniTheme(context) &&
+        !landscape &&
+        !_desktopComments &&
+        !fullscreenCover;
     // The art transition keeps the selected cover style. The active theme
     // owns the surrounding surface, navigation, and transport.
     final milkTea = milkTeaCover && !bikini;
@@ -491,7 +510,10 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                 session: _fullscreenSession,
                 canPop:
                     widget.onEmbeddedDismiss != null ||
-                    (!detail && !_queue && !(landscape && _landscapeControls)),
+                    (!detail &&
+                        !_queue &&
+                        !_desktopComments &&
+                        !(landscape && _landscapeControls)),
                 onPop: (didPop) {
                   if (didPop) _routeExitRequested = true;
                   if (!didPop) _close();
@@ -532,7 +554,11 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                             ? const ColoredBox(color: Color(0xFFAAA9AA))
                             : PlayerAlbumBackdrop(track: track),
                       ),
-                      if (!bikini && !milkTea && !landscape)
+                      if (fullscreenCover)
+                        Positioned.fill(
+                          child: DesktopFullscreenCover(track: track),
+                        ),
+                      if (!bikini && !milkTea && !landscape && !fullscreenCover)
                         const Positioned.fill(
                           child: ListeningAtmosphereLayer(),
                         ),
@@ -612,6 +638,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                 track: track,
                                 style: style,
                                 playing: playing,
+                                fullscreenCover: fullscreenCover,
                                 foreground: milkTea
                                     ? navigationInk
                                     : Colors.white,
@@ -898,6 +925,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     required bool playing,
     required Color foreground,
     required bool wide,
+    required bool fullscreenCover,
   }) => DesktopPlayerLayout(
     toolbar: DesktopPlayerToolbar(
       wide: wide,
@@ -909,7 +937,9 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
       onBack: _dismissPlayer,
       onFullscreenLyrics: _openFullscreenLyrics,
     ),
-    artwork: _desktopCover(track, style, playing),
+    artwork: fullscreenCover
+        ? const SizedBox.expand()
+        : _desktopCover(track, style, playing),
     roomHeader: _togetherActive
         ? widget.desktopTogetherRoom && _togetherController != null
               ? TogetherPlaybackPresence(
@@ -969,9 +999,10 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
             _desktopDetailButton(
               label: '歌词',
               icon: CupertinoIcons.quote_bubble_fill,
-              selected: (wide || _lyrics) && !_queue,
+              selected: (wide || _lyrics) && !_queue && !_desktopComments,
               foreground: foreground,
-              onPressed: () => _showLyrics(wide || _queue || !_lyrics),
+              onPressed: () =>
+                  _showLyrics(wide || _queue || _desktopComments || !_lyrics),
             ),
             _desktopDetailButton(
               label: '播放列表',
@@ -980,19 +1011,35 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
               foreground: foreground,
               onPressed: _toggleQueue,
             ),
+            if (ref.watch(showPlatformFeaturesProvider) &&
+                bookIdentity(track) == null)
+              _desktopDetailButton(
+                label: '歌曲评论',
+                icon: CupertinoIcons.chat_bubble_text,
+                selected: _desktopComments,
+                foreground: foreground,
+                onPressed: () => _openComments(context),
+              ),
           ],
         ),
       ),
     ),
     detail: _queue
         ? const PlayerQueuePanel(key: ValueKey('player-queue-panel'))
+        : _desktopComments
+        ? SourceCommentsPage(
+            key: ValueKey(('desktop-comments', track.id)),
+            track: track,
+            inPlayer: true,
+          )
         : ImmersiveLyrics(
             key: ValueKey(('desktop-player-lyrics', track.id)),
             referenceDesign: true,
             desktopEditorial: true,
             landscape: wide,
           ),
-    showCompactDetail: _lyrics || _queue,
+    showCompactDetail: _lyrics || _queue || _desktopComments,
+    commentsSelected: _desktopComments,
     queueSelected: _queue,
   );
 
@@ -1223,6 +1270,13 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     if (ModalRoute.of(context)?.isCurrent == false) return;
     final track = ref.read(currentTrackProvider);
     final isBook = bookIdentity(track) != null;
+    if (isWindowsDesktop && !isBook && ref.read(showPlatformFeaturesProvider)) {
+      setState(() {
+        _desktopComments = true;
+        _queue = false;
+      });
+      return;
+    }
     if (!isBook && ref.read(platformAccountProvider).value == null) {
       await openBetaLogin(context, redirect: '/player');
     }
@@ -1267,6 +1321,10 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
       onSelected: (value) async {
         if (value == 'player-orientation') {
           _setLandscape(!landscape);
+          return;
+        }
+        if (value == 'fullscreen-cover') {
+          await ref.read(desktopFullscreenCoverProvider.notifier).toggle();
           return;
         }
         if (value == 'fullscreen-lyrics') {
@@ -1383,6 +1441,13 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
             '全屏歌词',
             Icons.open_in_full_rounded,
           ),
+          if (isWindowsDesktop && !widget.desktopTogetherRoom)
+            PlayerMenuAction(
+              'fullscreen-cover',
+              '全屏封面',
+              Icons.wallpaper_rounded,
+              selected: ref.watch(desktopFullscreenCoverProvider),
+            ),
           const PlayerMenuAction(
             'lyric-visuals',
             '歌词特效',

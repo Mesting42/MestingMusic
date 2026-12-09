@@ -79,6 +79,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_CLOSE:
+      if (desktop_chrome_ && desktop_chrome_->RequestCloseConfirmation()) {
+        return 0;
+      }
+      break;
     case WM_NCCALCSIZE:
       return DesktopWindowChrome::CalculateClientRect(hwnd, wparam, lparam);
     case WM_NCHITTEST:

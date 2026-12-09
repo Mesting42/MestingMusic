@@ -59,6 +59,43 @@ Future<AppUpdateManifest> _release(http.Client client, {int code = 22}) async =>
 
 void main() {
   test(
+    'Windows health preserves publisher notes and uses the EXE build code',
+    () async {
+      var calls = 0;
+      final data = _health()
+        ..remove('android_version_code')
+        ..addAll({
+          'app_slug': 'music-windows',
+          'platform': 'windows',
+          'artifact_type': 'exe',
+          'filename': 'Mesting-Music-1.0.38-Windows-x64-Setup.exe',
+          'version': '1.0.38',
+          'version_code': 269,
+          'primary_url': 'https://download.csnas.asia/music-windows/download',
+          'backup_url': null,
+          'release_notes': ['新版播放器评论'],
+        });
+      final source = CsnasUpdateReleaseSource(
+        client: MockClient((request) async {
+          calls++;
+          expect(request.url.path, '/api/app/music-windows/health');
+          return http.Response.bytes(utf8.encode(jsonEncode(data)), 200);
+        }),
+        packageName: 'com.mesting.music.windows',
+        windows: true,
+      );
+
+      final release = await source.latest();
+      expect(release.versionCode, 269);
+      expect(release.releaseNotes, ['新版播放器评论']);
+      expect(calls, 1);
+
+      data['android_version_code'] = 269;
+      await expectLater(source.latest(), throwsA(isA<AppUpdateException>()));
+    },
+  );
+
+  test(
     'unavailable update storage is recoverable and releases the owner',
     () async {
       final platform = _InstallPlatform()..installer.complete();
@@ -167,7 +204,10 @@ void main() {
       final newer = await _release(client);
       expect(newer.isNewerThan(await _Platform().currentVersion()), true);
       expect(newer.versionName, '1.0.1');
-      expect(newer.releaseNotes, isNotEmpty); // Exact known release has bundled notes.
+      expect(
+        newer.releaseNotes,
+        isNotEmpty,
+      ); // Exact known release has bundled notes.
       expect(newer.mandatory, false);
     },
   );

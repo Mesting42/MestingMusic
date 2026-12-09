@@ -14,10 +14,15 @@ import 'package:ring_download_sdk/src/p8p/lab_trace.dart';
 import 'package:ring_download_sdk/src/p8p/source_diversity.dart';
 import 'package:ring_download_sdk/src/p8p/receiver_first_ice.dart';
 import 'package:ring_download_sdk/ring_download_sdk.dart';
+import 'package:ring_download_sdk/src/core/services/app_upgrade_https_bootstrap_progress.dart';
 import 'package:ring_download_sdk/src/core/services/app_upgrade_receive_buffer.dart';
 import 'package:ring_download_sdk/src/sdk/engine.dart';
+
 import 'support/loopback_payload.dart';
 import 'support/real_route.dart';
+// Test-only physical write owner; no production injection API.
+// ignore: avoid_relative_lib_imports
+import '../example/lib/p8p_lifecycle_file_io.dart';
 
 const _url = 'https://download.csnas.asia/lifering/download';
 const _self = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -62,6 +67,300 @@ void main() {
     harness.client = harness.makeClient(hybridStartup: true, enableP8P: true);
   }
 
+  test('P8P retries one temporary peers 503 during mixed startup', () async {
+    multisourceFixture(peer: true);
+    harness.seedBusy = true;
+    harness.peerDiscoveryUnavailable = 1;
+    var handoff = false;
+    final result = await harness.downloadPrefix(
+      bootstrapPiece: (_) async => null,
+      bootstrapHandoff: () async {
+        handoff = true;
+      },
+      p8pRangePiece: (index, _) async {
+        final start = index * AppUpgradeP2PManifest.chunkSize;
+        final end = (start + AppUpgradeP2PManifest.chunkSize)
+            .clamp(0, harness.bytes.length);
+        return Uint8List.sublistView(harness.bytes, start, end);
+      },
+    );
+    expect(result, harness.bytes.length);
+    expect(handoff, isTrue);
+    expect(harness.logs.where((e) => e.code == 'multisource_started'), hasLength(1));
+    expect(harness.paths.where((path) => path == 'peers'), hasLength(2));
+    expect(harness.logs.where((e) => e.stage == 'peers' && e.toJson()['http_status'] == 503),
+        hasLength(1));
+  });
+
+  for (final peer in [false, true]) {
+    test('SDP inline candidates do not repeat in trickle peer=$peer', () async {
+      multisourceFixture(peer: peer);
+      harness.seedBusy = peer;
+      harness.trackPeerOwners = true;
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      const inlineHost = 'candidate:inline 1 udp 200 192.168.1.2 5000 typ host';
+      const inlinePublic =
+          'candidate:public 1 udp 100 1.1.1.1 6000 typ srflx raddr 192.168.1.2 rport 5000';
+      const late = 'candidate:late 1 udp 200 192.168.1.2 5002 typ host';
+      harness.offerSdpOverride =
+          'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
+          'a=mid:0\r\na=ice-ufrag:unitufrag\r\na=$inlineHost\r\na=$inlinePublic\r\n'
+          'a=end-of-candidates\r\n';
+      harness.localIceCandidates = [
+        RTCIceCandidate(
+          '$inlineHost generation 0 network-id 3 ufrag unitufrag network-cost 999',
+          '0',
+          0,
+        ),
+        RTCIceCandidate('$inlinePublic ufrag unitufrag', '0', 0),
+        RTCIceCandidate(late, '0', 0),
+      ];
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        p8pReceiverFirstIce: false,
+        fastSignaling: true,
+      );
+      final endpoint = peer ? 'candidate' : 'server-candidate';
+      final ready = Completer<void>();
+      if (peer) {
+        harness.signalPost = () => ready.future;
+      } else {
+        harness.seedGate = ready.future;
+      }
+      final published = <String?>[];
+      harness.candidatePost = (request) async {
+        if (request.uri.pathSegments.last != endpoint) return;
+        final body = request.data as Map;
+        for (final value
+            in (body['candidates'] as List? ?? [body['candidate']])) {
+          published.add(
+            value == null ? null : (value as Map)['candidate'] as String,
+          );
+          if (value == null && !ready.isCompleted) ready.complete();
+        }
+      };
+      final cancel = CancelToken();
+      final download = harness
+          .downloadPrefix(
+            cancelToken: cancel,
+            bootstrapPiece: (_) async => null,
+          )
+          .then<Object>((value) => value, onError: (Object error) => error);
+      try {
+        await ready.future.timeout(const Duration(seconds: 4));
+        expect(await download, harness.bytes.length);
+        final offers = harness.requests.where((request) {
+          final body = request.data;
+          return body is Map &&
+              body['sdp'] is String &&
+              (!peer || body['peer_id'] == _other);
+        }).toList();
+        expect(offers, isNotEmpty);
+        expect((offers.last.data as Map)['sdp'], contains(inlineHost));
+        expect((offers.last.data as Map)['sdp'], contains(inlinePublic));
+        expect(
+          (offers.last.data as Map)['sdp'],
+          isNot(contains('a=end-of-candidates')),
+        );
+        expect(
+          published,
+          [late, null],
+          reason:
+              'Candidates already carried in the actual SDP must not allocate duplicate remote pairs; the new candidate and final barrier must still be delivered.',
+        );
+        expect(await harness.part.readAsBytes(), harness.bytes);
+      } finally {
+        cancel.cancel('inline candidate fixture cleanup');
+        if (!ready.isCompleted) ready.complete();
+        await download;
+        await harness.client.close();
+      }
+    });
+  }
+
+  test(
+    'SDP candidate identity retains distinct media and generations',
+    () async {
+      multisourceFixture();
+      const base = 'candidate:inline 1 udp 200 192.168.1.2 5000 typ host';
+      harness.offerSdpOverride =
+          'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
+          'a=mid:0\r\na=ice-ufrag:unitufrag\r\na=$base\r\n';
+      harness.localIceCandidates = [
+        RTCIceCandidate('$base ufrag anotherufrag', '0', 0),
+        RTCIceCandidate('$base generation 1 ufrag unitufrag', '0', 0),
+        RTCIceCandidate('$base ufrag unitufrag', 'other-media', 1),
+        RTCIceCandidate(
+          'candidate:inline 1 tcp 200 192.168.1.2 5000 typ host tcptype passive',
+          '0',
+          0,
+        ),
+        RTCIceCandidate(
+          'candidate:inline 1 udp 201 192.168.1.2 5000 typ host',
+          '0',
+          0,
+        ),
+        RTCIceCandidate(
+          'candidate:another 1 udp 200 192.168.1.2 5000 typ host',
+          '0',
+          0,
+        ),
+        RTCIceCandidate('$base custom-extension 1', '0', 0),
+      ];
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        fastSignaling: true,
+      );
+      final ready = Completer<void>();
+      harness.seedGate = ready.future;
+      final published = <String?>[];
+      harness.candidatePost = (request) async {
+        if (request.uri.pathSegments.last != 'server-candidate') return;
+        final body = request.data as Map;
+        for (final value
+            in (body['candidates'] as List? ?? [body['candidate']])) {
+          published.add(
+            value == null ? null : (value as Map)['candidate'] as String,
+          );
+          if (value == null && !ready.isCompleted) ready.complete();
+        }
+      };
+      final cancel = CancelToken();
+      final download = harness
+          .downloadPrefix(
+            cancelToken: cancel,
+            bootstrapPiece: (_) async => null,
+          )
+          .then<Object>((value) => value, onError: (Object error) => error);
+      try {
+        await ready.future.timeout(const Duration(seconds: 4));
+        expect(await download, harness.bytes.length);
+        expect(published, [
+          ...harness.localIceCandidates.map((candidate) => candidate.candidate),
+          null,
+        ]);
+        expect(await harness.part.readAsBytes(), harness.bytes);
+      } finally {
+        cancel.cancel('candidate identity fixture cleanup');
+        if (!ready.isCompleted) ready.complete();
+        await download;
+        await harness.client.close();
+      }
+    },
+  );
+
+  for (final scenario in ['partial', 'boundary', 'cancel', 'refill']) {
+    test(
+      'P8P handoff overlaps bounded uncached requests $scenario',
+      () async {
+        multisourceFixture();
+        final handoffStarted = Completer<void>();
+        final releaseHandoff = Completer<void>();
+        final importing = Completer<void>();
+        final earlyRequest = Completer<void>();
+        final cancel = CancelToken();
+        final duringHandoff = <int>[];
+        final cachedPieces = scenario == 'boundary' ? 3 : 2;
+        final received = scenario == 'boundary'
+            ? 2 * 1048576
+            : 1048576 + 327680;
+        Uint8List piece(int index) {
+          final start = index * 1048576;
+          return Uint8List.fromList(
+            harness.bytes.sublist(
+              start,
+              (start + 1048576).clamp(0, harness.bytes.length),
+            ),
+          );
+        }
+
+        harness.beforeLeasedPiece = (channel, index, stopped) async {
+          if (handoffStarted.isCompleted && !releaseHandoff.isCompleted) {
+            duringHandoff.add(index);
+            if (scenario == 'refill' && duringHandoff.length == 1) return;
+            if (!earlyRequest.isCompleted) earlyRequest.complete();
+            if (scenario == 'cancel') await stopped;
+            if (scenario == 'refill') {
+              // Only the HTTP import can release this RTC request.
+              await Future.any([importing.future, stopped]);
+            }
+          }
+        };
+        // The response is pre-existing fixture data, like a server manifest.
+        // Building it inside the mock HTTP request races the startup deadline.
+        harness.precomputedDigest = harness.payloadSha;
+        harness.precomputedManifest = harness.manifestJson;
+        final download = harness
+            .downloadPrefix(
+              cancelToken: cancel,
+              bootstrapReceivedBytes: () => received,
+              bootstrapHandoff: () async {
+                handoffStarted.complete();
+                await releaseHandoff.future;
+              },
+              bootstrapPiece: (index) async {
+                expect(releaseHandoff.isCompleted, true);
+                if (!importing.isCompleted) importing.complete();
+                return index < cachedPieces ? piece(index) : null;
+              },
+              p8pRangePiece: (index, _) async => piece(index),
+            )
+            .then<Object>((value) => value, onError: (Object error) => error);
+        Object? result;
+        try {
+          await handoffStarted.future.timeout(const Duration(seconds: 3));
+          await earlyRequest.future.timeout(
+            scenario == 'refill'
+                ? const Duration(seconds: 3)
+                : const Duration(milliseconds: 300),
+          );
+          expect(
+            duringHandoff,
+            scenario == 'refill' ? [3, 4] : [3],
+            reason:
+                'A verified source can fetch a bounded uncached piece while HTTP quiesces; cached/current-boundary bytes stay untouched.',
+          );
+        } finally {
+          if (scenario == 'cancel') {
+            cancel.cancel('cancel while handoff request owns transport');
+          }
+          releaseHandoff.complete();
+          result = await download;
+          await harness.client.close();
+        }
+        if (scenario == 'cancel') {
+          expect(result, isA<DioException>());
+          expect(CancelToken.isCancel(result as DioException), true);
+        } else {
+          expect(result, harness.bytes.length);
+          expect(
+            sha256.convert(await harness.part.readAsBytes()).toString(),
+            harness.info.sha256,
+          );
+        }
+        final requested = harness.peers
+            .expand((p) => p.channel.sent)
+            .where((m) => !m.isBinary)
+            .map((m) => jsonDecode(m.text) as Map)
+            .where((m) => m['type'] == 'get')
+            .map((m) => m['index'] as int)
+            .toList();
+        expect(
+          requested.skip(1).where((index) => index < cachedPieces),
+          isEmpty,
+        );
+        expect(harness.peers.every((p) => p.closed && p.disposed), true);
+        final metrics = harness.logs
+            .lastWhere((e) => e.code == 'multisource_profile')
+            .metrics;
+        _expectBoundedResources(metrics);
+      },
+    );
+  }
+
   void seedRetryFixture() {
     multisourceFixture();
     harness.manifestOverride.addAll({
@@ -87,6 +386,132 @@ void main() {
         start,
         (start + 1048576).clamp(0, harness.bytes.length),
       );
+    },
+  );
+
+  test(
+    'a progressing startup probe that loses a verified hedge stays eligible',
+    () async {
+      multisourceFixture(peer: true);
+      harness.trackPeerOwners = true;
+      harness.advertisedPeerIds = [_other];
+      harness.manifestOverride['peer_candidate_replacement_supported'] = true;
+      harness.bytes = Uint8List.fromList(
+        List.generate(32 * 1048576 + 79, (i) => i % 251),
+      );
+      harness.advertisedPieces = List.generate(33, (i) => i);
+      // With positioned writes the four competing requests can finish the
+      // entire fixture before the one-second hedge. Pace those mock senders
+      // so there is still unassigned work when the losing probe is released.
+      const pieceDelay = Duration(milliseconds: 200);
+      harness.pieceDelay = pieceDelay;
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(seconds: 7),
+      );
+      final verified = <Map<String, Object?>>[];
+      attachP8PLabOptions(
+        harness.client,
+        peerBodyOnly: false,
+        trace: (event) {
+          if (event['event'] == 'piece_verified') verified.add(event);
+        },
+      );
+      final partial = Completer<void>();
+      harness.seedGate = partial.future;
+      var ordinaryRequests = 0;
+      harness.beforeLeasedPiece = (channel, index, stopped) async {
+        final owner = harness.peers.singleWhere(
+          (peer) => identical(peer.channel, channel),
+        );
+        if (owner.target != _other) return;
+        ordinaryRequests++;
+        if (ordinaryRequests != 1) return;
+        final control =
+            jsonDecode(
+                  channel.sent.lastWhere((message) {
+                    if (message.isBinary) return false;
+                    final value = jsonDecode(message.text) as Map;
+                    return value['type'] == 'get' && value['index'] == index;
+                  }).text,
+                )
+                as Map;
+        final start = index * 1048576;
+        final bytes = Uint8List.sublistView(
+          harness.bytes,
+          start,
+          (start + 1048576).clamp(0, harness.bytes.length),
+        );
+        channel.receiveText({
+          'type': 'piece-start',
+          'version': 1,
+          'generation': control['generation'],
+          'request_id': control['request_id'],
+          'index': index,
+          'size': bytes.length,
+        });
+        const frameSize = P8PTransferProtocol.maxFrameBytes - 16;
+        for (
+          var offset = 0;
+          offset + frameSize < bytes.length;
+          offset += frameSize
+        ) {
+          channel.onMessage?.call(
+            RTCDataChannelMessage.fromBinary(
+              P8PTransferProtocol.encode(
+                control['generation'] as int,
+                control['request_id'] as int,
+                offset,
+                Uint8List.sublistView(bytes, offset, offset + frameSize),
+              ),
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+        partial.complete();
+        await stopped;
+      };
+      final cancel = CancelToken();
+      final download = replacementDownload(
+        cancelToken: cancel,
+        rangeDelay: pieceDelay,
+      );
+      try {
+        expect(
+          await download.timeout(const Duration(seconds: 15)),
+          harness.bytes.length,
+        );
+        final winner = verified.singleWhere((e) => e['piece_index'] == 0);
+        expect(winner['source'], isNot('peer'));
+        expect(
+          verified.skip(verified.indexOf(winner) + 1).any(
+            (e) => e['source'] == 'peer',
+          ),
+          isTrue,
+          reason: 'The same peer must verify new work after losing piece 0.',
+        );
+        expect(
+          ordinaryRequests,
+          greaterThanOrEqualTo(2),
+          reason:
+              'A SHA-winning hedge cancelled one progressing probe; that cancellation must not retire its usable transport',
+        );
+        expect(await harness.part.readAsBytes(), harness.bytes);
+        expect(
+          harness.peers.where((peer) => peer.target == _other),
+          hasLength(1),
+        );
+        expect(harness.peakOrdinaryOwners, 1);
+      } finally {
+        cancel.cancel('progressing probe fixture cleanup');
+        if (!partial.isCompleted) partial.complete();
+        await download;
+        await harness.client.close();
+      }
+      expect(harness.peers.every((peer) => peer.disposed), true);
     },
   );
 
@@ -124,6 +549,64 @@ void main() {
       backupUrl: null,
       refreshRelease: () async => harness.info,
       onProgress: (_, _) {},
+    );
+  }
+
+  for (final ordinaryPeer in [true, false]) {
+    test(
+      'P8P cancellation retains ${ordinaryPeer ? 'peer' : 'seed'} attribution for a write already in progress',
+      () async {
+        multisourceFixture(peer: ordinaryPeer);
+        harness.seedBusy = ordinaryPeer;
+        final file = harness.part;
+        final gate = NativeFileIoGate()..armWrite(file.path);
+        final cancel = CancelToken();
+        await IOOverrides.runWithIOOverrides(() async {
+          final download = harness.downloadPrefix(
+            cancelToken: cancel,
+            bootstrapPiece: (_) async => null,
+            bootstrapReceivedBytes: () => 0,
+            bootstrapHandoff: () async {},
+            p8pRangePiece: (_, _) async =>
+                throw StateError('The controlled prefix is supplied by RTC'),
+          );
+          download.ignore();
+          try {
+            await gate.entered.timeout(const Duration(seconds: 10));
+            expect(await file.length(), 1048576);
+            final cancelled = expectLater(
+              download,
+              throwsA(isA<DioException>()),
+            );
+            cancel.cancel('fixture_cancel_during_native_write');
+            gate.retire();
+            await cancelled.timeout(const Duration(seconds: 10));
+            final observation = harness.client.transferObservation;
+            expect(
+              harness.logs.any((event) => event.code == 'multisource_profile'),
+              true,
+              reason: 'The controlled write must exercise the leased writer',
+            );
+            final source = observation.nodes.where(
+              (node) =>
+                  node.source.name == (ordinaryPeer ? 'peer' : 'seed') &&
+                  node.receivedBytes >= 1048576,
+            );
+            expect(source, hasLength(1));
+            expect(observation.nodes.every((node) => node.isClosed()), true);
+            expect(source.single.verifiedBytes, 1048576);
+            expect(await file.readAsBytes(), harness.bytes.sublist(0, 1048576));
+            expect(gate.snapshot()['target_handles'], 0);
+            expect(gate.snapshot()['pending_operations'], 0);
+            expect(gate.snapshot()['premature_close_calls'], 0);
+            expect(gate.snapshot()['valid'], true);
+          } finally {
+            cancel.cancel('fixture_cleanup');
+            gate.retire();
+            await download.then<void>((_) {}, onError: (Object _) {});
+          }
+        }, gate);
+      },
     );
   }
 
@@ -195,7 +678,13 @@ void main() {
     expect(verified.map((row) => row['piece_index']), unorderedEquals(indices));
     expect(persisted.map((row) => row['piece_index']), indices);
     final samples = rows.where((row) => row['event'] == 'body_sample');
-    expect(samples.every((row) => (row['reserved_slots'] as int) <= 4), true);
+    expect(samples.every((row) => (row['reserved_slots'] as int) <= 32), true);
+    expect(
+      samples.every((row) => (row['physical_requests'] as int) <= 8),
+      true,
+    );
+    expect(samples.every((row) => row['lookahead_pieces'] == 128), true);
+    expect(samples.every((row) => row['max_buffered_pieces'] == 32), true);
     expect(
       samples.every(
         (row) =>
@@ -287,6 +776,18 @@ void main() {
 
   for (final mode in [
     'native check',
+    'queued interfaces',
+    'busy android',
+    'busy windows',
+    'busy incomplete',
+    'busy truncated',
+    'busy no checks',
+    'busy inbound',
+    'busy small',
+    'busy public sent',
+    'late public checks',
+    'queued after release',
+    'inbound after release',
     'delayed native check',
     'deadline',
     'server early',
@@ -299,6 +800,13 @@ void main() {
       () async {
         multisourceFixture(peer: true);
         final publishesEarly = mode == 'disabled' || mode == 'server early';
+        final busy = mode.startsWith('busy ');
+        final queued = mode == 'queued after release';
+        final inbound = mode == 'inbound after release';
+        final lateChecks = mode == 'late public checks' || queued || inbound;
+        var postReleaseReads = 0;
+        final afterRelease = Completer<void>();
+        if (lateChecks) harness.peerReconnectAdvice = true;
         if (mode == 'server early') harness.earlyIcePolicies[_other] = true;
         if (mode == 'invalid policy') harness.earlyIcePolicies[_other] = 'true';
         if (mode == 'second peer early') {
@@ -325,6 +833,20 @@ void main() {
         ];
         harness.remoteCandidateText = remote;
         harness.signalRemoteCandidates = true;
+        if (mode == 'queued interfaces') {
+          harness.signalOfferHook = (_) async {
+            for (var i = 1; i <= 3; i++) {
+              harness.remoteCandidates.add({
+                'from_peer_id': _other,
+                'candidate': {
+                  'candidate': 'candidate:$i 1 udp 200 192.168.1.$i 5000 typ host',
+                  'sdpMid': '0',
+                  'sdpMLineIndex': 0,
+                },
+              });
+            }
+          };
+        }
         harness.stalledIcePeerIds.add(_other);
         var delayedOfferCompleted = false;
         if (mode == 'delayed native check') {
@@ -333,24 +855,70 @@ void main() {
             delayedOfferCompleted = true;
           };
         }
-        harness.iceStats = () async => [
-          StatsReport('pair', 'candidate-pair', 0, {
-            'requestsSent': 1,
-            'localCandidateId': 'local',
-            'remoteCandidateId': 'remote',
-          }),
-          StatsReport('local', 'local-candidate', 0, {
-            'address': '192.168.1.2',
-            'protocol': 'udp',
-            'candidateType': 'host',
-          }),
-          StatsReport('remote', 'remote-candidate', 0, {
-            'address': '9.9.9.9',
-            'port': mode == 'deadline' ? 6001 : 6000,
-            'protocol': 'udp',
-            'candidateType': 'srflx',
-          }),
-        ];
+        harness.iceStats = () async {
+          if (lateChecks &&
+              harness.logs.any((e) => e.code == 'receiver_first_ice_deadline')) {
+            postReleaseReads++;
+            if (postReleaseReads == (queued ? 2 : 1)) afterRelease.complete();
+          }
+          if (busy) {
+            // The native checklist is sending to other interfaces. No
+            // public check has started unless that path explicitly wins.
+            final count = switch (mode) {
+              'busy small' => 7,
+              'busy truncated' => 65,
+              _ => 8,
+            };
+            return [
+              StatsReport('local', 'local-candidate', 0, {
+                'address': '192.168.1.2',
+                'protocol': 'udp',
+                'candidateType': 'host',
+              }),
+              for (var i = 0; i < count; i++) ...[
+                StatsReport('remote$i', 'remote-candidate', 0, {
+                  'address': i == 0 ? '9.9.9.9' : '192.168.1.${i + 10}',
+                  'port': 6000,
+                  'protocol': 'udp',
+                  'candidateType': i == 0 ? 'srflx' : 'host',
+                }),
+                StatsReport('pair$i', 'candidate-pair', 0, {
+                  'localCandidateId': 'local',
+                  'remoteCandidateId': 'remote$i',
+                  'requestsSent': mode == 'busy no checks' ||
+                          (i == 0 && mode != 'busy public sent')
+                      ? 0
+                      : 1,
+                  'requestsReceived': i == 1 && mode == 'busy inbound' ? 1 : 0,
+                  'responsesSent': 0,
+                  if (i != 1 || mode != 'busy incomplete') 'responsesReceived': 0,
+                }),
+              ],
+            ];
+          }
+          return [
+            StatsReport('pair', 'candidate-pair', 0, {
+              'requestsSent': 1,
+              if (inbound && postReleaseReads > 0) 'requestsReceived': 1,
+              'localCandidateId': 'local',
+              'remoteCandidateId': 'remote',
+            }),
+            StatsReport('local', 'local-candidate', 0, {
+              'address': '192.168.1.2',
+              'protocol': 'udp',
+              'candidateType': 'host',
+            }),
+            StatsReport('remote', 'remote-candidate', 0, {
+              'address': '9.9.9.9',
+              'port': mode == 'deadline' ||
+                      lateChecks && !(queued && postReleaseReads >= 2)
+                  ? 6001
+                  : 6000,
+              'protocol': 'udp',
+              'candidateType': 'srflx',
+            }),
+          ];
+        };
         final published = <String?>[];
         final ended = Completer<void>();
         harness.candidatePost = (request) async {
@@ -376,9 +944,13 @@ void main() {
           hybridStartup: true,
           enableP8P: true,
           p8pReceiverFirstIce: mode != 'disabled',
+          isWindows: mode == 'busy windows',
+          platformSupported: true,
           fastSignaling: true,
           sourceTimeout: const Duration(seconds: 5),
         );
+        harness.precomputedDigest = harness.payloadSha;
+        harness.precomputedManifest = harness.manifestJson;
         final cancel = CancelToken();
         final transfer = replacementDownload(
           cancelToken: cancel,
@@ -413,7 +985,12 @@ void main() {
                 .queryParameters['ice_publish_early'],
             mode == 'disabled' ? null : '1',
           );
-          expect(published, [startsWith('candidate:1 '), local, null]);
+          expect(
+            published,
+            publishesEarly
+                ? [startsWith('candidate:1 '), null]
+                : [startsWith('candidate:1 '), local, null],
+          );
           if (mode == 'second peer early') {
             final secondOffer = harness.requests.firstWhere(
               (r) =>
@@ -428,23 +1005,51 @@ void main() {
               (peer) => peer.target == _other,
             );
             expect(peer.remoteSet, true);
-            expect(
-              peer.addedCandidates.map((candidate) => candidate.candidate),
-              contains(remote),
-            );
+            final added = peer.addedCandidates.map((c) => c.candidate);
+            expect(added, contains(remote));
+            if (mode == 'queued interfaces') {
+              expect(added, [
+                remote,
+                for (var i = 1; i <= 3; i++)
+                  'candidate:$i 1 udp 200 192.168.1.$i 5000 typ host',
+              ]);
+            }
             expect(
               peer.channel.state,
               RTCDataChannelState.RTCDataChannelConnecting,
             );
             expect(harness.iceStatsReads, greaterThan(0));
-            expect(
-              harness.logs.map((e) => e.code),
-              contains(
-                mode == 'deadline'
-                    ? 'receiver_first_ice_deadline'
-                    : 'receiver_first_ice_check_sent',
-              ),
-            );
+            final waitsForDeadline =
+                mode == 'deadline' ||
+                lateChecks ||
+                (busy && mode != 'busy public sent');
+            final expectedRelease = switch (mode) {
+              'busy android' => 'receiver_first_ice_busy',
+              _ when waitsForDeadline => 'receiver_first_ice_deadline',
+              _ => 'receiver_first_ice_check_sent',
+            };
+            expect(harness.logs.map((e) => e.code), contains(expectedRelease));
+            if (busy) {
+              expect(
+                harness.logs
+                    .map((e) => e.code)
+                    .where((code) => code.startsWith('receiver_first_ice_')),
+                [expectedRelease],
+              );
+              expect(harness.paths, isNot(contains('peer-close')));
+            }
+            if (lateChecks) {
+              await afterRelease.future.timeout(
+                const Duration(milliseconds: 600),
+              );
+              if (queued || inbound) {
+                // The next 200 ms tick must stop once the public check is
+                // observed or an inbound packet protects this connection.
+                await Future<void>.delayed(const Duration(milliseconds: 260));
+                expect(postReleaseReads, queued ? 2 : 1);
+                expect(harness.paths, isNot(contains('peer-close')));
+              }
+            }
             if (mode == 'delayed native check') {
               expect(delayedOfferCompleted, true);
               expect(
@@ -514,7 +1119,9 @@ void main() {
           const Duration(seconds: 4),
         );
         expect(offer['sdp'], contains('a=$local\r\n'));
-        expect(offer['sdp'], contains('a=end-of-candidates\r\n'));
+        // The inline public endpoint survives the full 32-candidate queue.
+        // Those host candidates still need to reach the peer before EOC.
+        expect(offer['sdp'], isNot(contains('a=end-of-candidates')));
       } finally {
         cancel.cancel();
         await observed;
@@ -583,7 +1190,14 @@ void main() {
         // The Answer stays blocked, so neither connection nor remote statistics
         // can release this EOC. LAN-only gathering must publish it immediately.
         await ended.future.timeout(ReceiverFirstIce.checkWindow ~/ 2);
-        expect(published, [local, null]);
+        expect(published, [null]);
+        final offer = harness.requests.firstWhere(
+          (request) =>
+              request.uri.pathSegments.last == 'signal' &&
+              (request.data as Map)['type'] == 'offer' &&
+              (request.data as Map)['peer_id'] == _other,
+        );
+        expect((offer.data as Map)['sdp'], contains(local));
         expect(
           harness.logs.map((event) => event.code),
           isNot(contains('receiver_first_ice_deadline')),
@@ -691,9 +1305,191 @@ void main() {
   }
 
   for (final scenario in const [
+    'ack-lost',
+    'before-post-cancel',
+    'stale-generation',
+    'close-before-late-accept',
+  ]) {
+    test('final ICE offer cleanup $scenario', () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.stalledIcePeerIds.add(_other);
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(milliseconds: 450),
+      );
+      final cancel = CancelToken();
+      String? firstId, finalId, remoteAttempt;
+      final released = <String>[];
+      const laterId = 'ffffffffffffffffffffffffffffffff';
+      final releaseLateOffer = Completer<void>();
+      final lateAccepted = Completer<void>();
+      Timer? lateAcceptanceTimer;
+      harness.signalOfferHook = (request) async {
+        final body = request.data as Map;
+        if (body['type'] != 'offer') return;
+        final id = body['peer_attempt_id'] as String;
+        if (firstId == null) {
+          firstId = id;
+          remoteAttempt = id;
+        } else {
+          finalId = id;
+          if (scenario == 'stale-generation') {
+            // A later remote generation owns the pair. A failed final Offer
+            // must never retire that owner's connection, even after polling.
+            remoteAttempt = laterId;
+            harness.rejectSignal = true;
+            harness.peerCloseExpectedAttempt = laterId;
+          } else if (scenario == 'close-before-late-accept') {
+            // The HTTP operation ignores local cancellation until the service
+            // accepts it. Its state is still unknown at the first close POST.
+            harness.peerCloseExpectedAttempt = firstId;
+            await releaseLateOffer.future;
+          }
+        }
+      };
+      harness.acceptedSignalReplyFailure = (request) {
+        final body = request.data as Map;
+        if (body['type'] != 'offer' ||
+            body['previous_peer_attempt_id'] == null) {
+          return null;
+        }
+        // This hook runs after the fake service queued the Offer's Answer and
+        // after markOffer assigned the real local owner. Only the ACK is lost.
+        remoteAttempt = body['peer_attempt_id'] as String;
+        if (scenario == 'close-before-late-accept') {
+          harness.peerCloseExpectedAttempt = remoteAttempt;
+          if (!lateAccepted.isCompleted) lateAccepted.complete();
+        }
+        return DioException(
+          requestOptions: request,
+          type: DioExceptionType.connectionError,
+          error: const SocketException('Accepted final Offer lost its ACK'),
+        );
+      };
+      harness.beforeCreateOffer = (_) {
+        if (scenario == 'before-post-cancel' && firstId != null) {
+          cancel.cancel('cancel final generation before Offer POST');
+        }
+      };
+      harness.stalePeerCloseHook = (request) {
+        if (scenario != 'close-before-late-accept' ||
+            lateAcceptanceTimer != null) {
+          return;
+        }
+        expect((request.data as Map)['peer_attempt_id'], finalId);
+        // The real server rejects an unknown exact generation with HTTP 409.
+        // Acceptance races that reply, within the existing 150 ms poll wait.
+        lateAcceptanceTimer = Timer(const Duration(milliseconds: 20), () {
+          if (!releaseLateOffer.isCompleted) releaseLateOffer.complete();
+        });
+      };
+      harness.peerReconnectClose = (request) async {
+        final id = (request.data as Map)['peer_attempt_id'] as String;
+        expect(id, remoteAttempt);
+        released.add(id);
+        remoteAttempt = null;
+        return true;
+      };
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      try {
+        await harness
+            .downloadPrefix(
+              cancelToken: cancel,
+              bootstrapPiece: (_) async => null,
+              bootstrapHandoff: () async {},
+              p8pRangePiece: (_, _) async =>
+                  throw const HttpException('no fixture HTTP'),
+            )
+            .then<Object>((value) => value, onError: (Object error) => error)
+            .timeout(const Duration(seconds: 12));
+        await harness.client.close().timeout(const Duration(seconds: 4));
+        final offers = harness.requests.where(
+          (request) =>
+              request.uri.pathSegments.last == 'signal' &&
+              (request.data as Map)['type'] == 'offer',
+        );
+        final closes = harness.requests.where(
+          (request) => request.uri.pathSegments.last == 'peer-close',
+        );
+        expect(released.first, firstId);
+        expect(
+          closes.where(
+            (request) => (request.data as Map)['peer_attempt_id'] == firstId,
+          ).length,
+          inInclusiveRange(1, 8),
+        );
+        expect(harness.peakOrdinaryOwners, 1);
+        expect(harness.peers.every((peer) => peer.closed && peer.disposed), true);
+        if (scenario == 'before-post-cancel') {
+          expect(offers, hasLength(1));
+          expect(closes, hasLength(1));
+          expect(released, [firstId]);
+        } else {
+          expect(offers, hasLength(2));
+          expect(finalId, isNot(firstId));
+          final finalCloses = closes.where(
+            (request) => (request.data as Map)['peer_attempt_id'] == finalId,
+          );
+          if (scenario != 'stale-generation') {
+            expect(finalCloses, isNotEmpty);
+          }
+          expect(finalCloses.length, lessThanOrEqualTo(8));
+          expect(
+            finalCloses.every(
+              (request) => request.headers['Authorization'] ==
+                  'Bearer $_self.secret_not_logged',
+            ),
+            true,
+          );
+          if (scenario == 'stale-generation') {
+            expect(finalId, isNot(laterId));
+            expect(released, [firstId]);
+            expect(remoteAttempt, laterId);
+            expect(harness.rejectedStalePeerCloses, finalCloses.length);
+            expect(
+              closes.any(
+                (request) =>
+                    (request.data as Map)['peer_attempt_id'] == laterId,
+              ),
+              false,
+            );
+          } else {
+            expect(released, [firstId, finalId]);
+            expect(remoteAttempt, isNull);
+            if (scenario == 'close-before-late-accept') {
+              expect(lateAccepted.isCompleted, true);
+              expect(finalCloses.length, greaterThanOrEqualTo(2));
+              expect(harness.rejectedStalePeerCloses, 1);
+            }
+          }
+          expect(
+            harness.paths.lastIndexOf('leave'),
+            greaterThan(harness.paths.lastIndexOf('peer-close')),
+          );
+        }
+      } finally {
+        cancel.cancel('final Offer cleanup fixture');
+        lateAcceptanceTimer?.cancel();
+        if (!releaseLateOffer.isCompleted) releaseLateOffer.complete();
+        await harness.client.close().timeout(const Duration(seconds: 4));
+        if (scenario == 'close-before-late-accept' && finalId != null) {
+          await lateAccepted.future.timeout(const Duration(seconds: 1));
+        }
+      }
+    });
+  }
+
+  for (final scenario in const [
     'success',
+    'pending-long-poll',
     'stale-messages',
     'second-fails',
+    'second-close-pending',
     'close-pending',
     'dispose-failed',
     'cancel-close',
@@ -702,16 +1498,37 @@ void main() {
   ]) {
     test('ordinary ICE reconnect $scenario', () async {
       multisourceFixture(peer: true);
+      harness.manifestOverride['attempt_diagnostics_supported'] = true;
       harness.seedBusy = true;
       harness.trackPeerOwners = true;
       harness.peerReconnectAdvice = scenario != 'legacy';
+      if (scenario == 'success' || scenario == 'pending-long-poll') {
+        // The reconnect assertions need a real verified replacement piece.
+        // Eliminate artificial latency in the mock sender on busy hosts.
+        harness.pieceDelay = Duration.zero;
+      }
+      if (scenario == 'second-fails') {
+        harness.manifestOverride['peer_shared_deadline_supported'] = true;
+        harness.iceStats = () async => [
+          StatsReport('pair', 'candidate-pair', 1, {
+            'state': 'in-progress',
+            'requestsSent': harness.iceStatsReads,
+            'requestsReceived': 0,
+            'responsesSent': 0,
+            'responsesReceived': 0,
+          }),
+        ];
+      }
       if (scenario == 'short-budget') {
         harness.enableTrickle(budgetMs: 5000);
         harness.manifestOverride['p2p_background_connect_timeout_ms'] = 5000;
       }
       harness.signalRemoteCandidates = true;
+      const host = 'candidate:1 1 udp 1 192.0.2.12 5123 typ host';
+      const mapped = 'candidate:2 1 udp 1 8.8.8.8 5123 typ srflx';
       harness.localIceCandidates = [
-        RTCIceCandidate('candidate:1 1 udp 1 192.0.2.12 5123 typ host', '0', 0),
+        RTCIceCandidate(host, '0', 0),
+        if (scenario == 'second-fails') RTCIceCandidate(mapped, '0', 0),
       ];
       harness.stalledIcePeerIds.add(_other);
       harness.failOrdinaryDispose = scenario == 'dispose-failed';
@@ -722,6 +1539,14 @@ void main() {
       );
       final cancel = CancelToken();
       String? firstId;
+      final reconnectTrace = <Map<String, Object?>>[];
+      if (scenario == 'success') {
+        attachP8PLabOptions(
+          harness.client,
+          peerBodyOnly: false,
+          trace: reconnectTrace.add,
+        );
+      }
       harness.signalOfferHook = (r) async {
         final body = r.data as Map;
         if (body['type'] != 'offer') return;
@@ -745,36 +1570,87 @@ void main() {
           });
         }
       };
+      var closePolls = 0;
+      var pendingResponseSent = false;
+      var scheduledExtraBackoff = false;
       harness.peerReconnectClose = (r) async {
-        expect((r.data as Map)['peer_attempt_id'], firstId);
+        final id = (r.data as Map)['peer_attempt_id'];
+        final known = harness.requests
+            .where(
+              (request) =>
+                  request.uri.pathSegments.last == 'signal' &&
+                  (request.data as Map)['type'] == 'offer',
+            )
+            .map((request) => (request.data as Map)['peer_attempt_id']);
+        expect(known, contains(id));
+        if (scenario != 'second-fails' && scenario != 'second-close-pending') {
+          expect(id, firstId);
+        }
+        if (scenario == 'pending-long-poll' && id == firstId) {
+          if (++closePolls == 1) {
+            // This response alone consumes more than the first 150 ms interval.
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            pendingResponseSent = true;
+            return false;
+          }
+          expect(
+            scheduledExtraBackoff,
+            isFalse,
+            reason: 'The first poll already consumed its 150 ms interval.',
+          );
+        }
         if (scenario == 'cancel-close') cancel.cancel('fixture cancelled');
-        if (scenario != 'second-fails') {
+        if (scenario != 'second-fails' && scenario != 'second-close-pending') {
           harness.stalledIcePeerIds.remove(_other);
         }
-        return scenario != 'close-pending' && scenario != 'cancel-close';
+        return scenario != 'close-pending' &&
+            scenario != 'cancel-close' &&
+            !(scenario == 'second-close-pending' && id != firstId);
       };
       harness.precomputedDigest = harness.payloadSha;
       harness.precomputedManifest = harness.manifestJson;
       final watch = Stopwatch()..start();
+      Future<int> download() => harness.downloadPrefix(
+        cancelToken: cancel,
+        bootstrapPiece: (_) async => null,
+        bootstrapHandoff: () async {},
+        p8pRangePiece: (index, token) async {
+          final start = index * 1048576;
+          return Uint8List.sublistView(
+            harness.bytes,
+            start,
+            (start + 1048576).clamp(0, harness.bytes.length),
+          );
+        },
+      );
       int result;
       try {
-        result = await harness.downloadPrefix(
-          cancelToken: cancel,
-          bootstrapPiece: (_) async => null,
-          bootstrapHandoff: () async {},
-          p8pRangePiece: (index, token) async {
-            final start = index * 1048576;
-            return Uint8List.sublistView(
-              harness.bytes,
-              start,
-              (start + 1048576).clamp(0, harness.bytes.length),
-            );
-          },
-        );
+        if (scenario == 'pending-long-poll') {
+          // Observe an actual retry timer rather than asserting wall-clock time
+          // between two HTTP fixture callbacks on a potentially busy worker.
+          result = await runZoned(
+            download,
+            zoneSpecification: ZoneSpecification(
+              createTimer: (self, parent, zone, duration, callback) {
+                if (pendingResponseSent &&
+                    closePolls == 1 &&
+                    duration == const Duration(milliseconds: 150)) {
+                  scheduledExtraBackoff = true;
+                }
+                return parent.createTimer(zone, duration, callback);
+              },
+            ),
+          );
+        } else {
+          result = await download();
+        }
       } on DioException catch (error) {
         if (scenario != 'cancel-close') rethrow;
         expect(error.type, DioExceptionType.cancel);
         result = 0;
+      }
+      if (scenario == 'second-fails' || scenario == 'second-close-pending') {
+        await harness.client.close();
       }
       final offers = harness.requests
           .where(
@@ -785,8 +1661,10 @@ void main() {
           .toList();
       final retried = const {
         'success',
+        'pending-long-poll',
         'stale-messages',
         'second-fails',
+        'second-close-pending',
       }.contains(scenario);
       final negotiated = scenario != 'legacy' && scenario != 'short-budget';
       final negotiationEvents = harness.logs
@@ -811,13 +1689,100 @@ void main() {
             second = offers.last.data as Map;
         expect(second['previous_peer_attempt_id'], first['peer_attempt_id']);
         expect(second['peer_attempt_id'], isNot(first['peer_attempt_id']));
+        expect(first['attempt_alias'], matches(RegExp(r'^peer[1-4]$')));
+        expect(second['attempt_alias'], first['attempt_alias']);
         expect(harness.peakOrdinaryOwners, 1);
+        if (scenario == 'second-fails' || scenario == 'second-close-pending') {
+          // Local disposal alone leaves the final remote ICE generation
+          // running until its 25s uploader watchdog. It must receive and ACK
+          // retirement before this session bearer is released by /leave.
+          final closes = harness.requests
+              .where((request) => request.uri.pathSegments.last == 'peer-close')
+              .toList();
+          expect(
+            closes.map((request) => (request.data as Map)['peer_attempt_id']),
+            contains(second['peer_attempt_id']),
+          );
+          if (scenario == 'second-fails') {
+            Iterable<String?> published(Map offer) => harness.requests
+                .where(
+                  (request) =>
+                      request.uri.pathSegments.last == 'candidate' &&
+                      (request.data as Map)['peer_attempt_id'] ==
+                          offer['peer_attempt_id'],
+                )
+                .map((request) {
+                  final candidate = (request.data as Map)['candidate'] as Map?;
+                  return candidate?['candidate'] as String?;
+                });
+            expect(published(first), [host, mapped, null]);
+            expect(published(second), [mapped, host, null]);
+            final snapshots = harness.logs.where(
+              (event) => event.code == 'peer_failure_detail' &&
+                  event.attempt == first['attempt_alias'],
+            );
+            expect(snapshots, hasLength(2));
+            expect(snapshots.last.metrics['ice_stats_age_ms'], lessThan(750));
+            expect(
+              snapshots.last.metrics['ice_requests_sent'],
+              harness.iceStatsReads,
+            );
+          }
+          final lastClose = harness.paths.lastIndexOf('peer-close');
+          final leave = harness.paths.lastIndexOf('leave');
+          expect(lastClose, greaterThanOrEqualTo(0));
+          expect(leave, greaterThan(lastClose));
+          if (scenario == 'second-close-pending') {
+            final finalCloses = closes.where(
+              (request) =>
+                  (request.data as Map)['peer_attempt_id'] ==
+                  second['peer_attempt_id'],
+            );
+            expect(finalCloses.length, inInclusiveRange(1, 8));
+            expect(
+              finalCloses.every(
+                (request) => request.cancelToken?.isCancelled == true,
+              ),
+              true,
+            );
+          }
+        }
+        if (scenario == 'success') {
+          final priorCloses = harness.requests.where(
+            (request) =>
+                request.uri.pathSegments.last == 'peer-close' &&
+                (request.data as Map)['peer_attempt_id'] == firstId,
+          );
+          expect(priorCloses, hasLength(1));
+          expect(
+            (priorCloses.single.data as Map)['wait_ms'],
+            inInclusiveRange(1, 1200),
+          );
+          final received = reconnectTrace.where(
+            (e) => e['event'] == 'piece_persisted' && e['source'] == 'peer',
+          );
+          expect(received, isNotEmpty);
+          expect(
+            received.every((e) => e['attempt'] == first['attempt_alias']),
+            true,
+          );
+          final profiles = harness.logs.where(
+            (e) => e.code == 'source_profile',
+          );
+          expect(
+            profiles.any((e) => e.attempt == first['attempt_alias']),
+            true,
+          );
+        }
         expect(
           harness.requests.where((r) => r.uri.pathSegments.last == 'session'),
           hasLength(1),
         );
       }
-      if (scenario == 'success' || scenario == 'stale-messages') {
+      if (scenario == 'pending-long-poll') expect(closePolls, 2);
+      if (scenario == 'success' ||
+          scenario == 'pending-long-poll' ||
+          scenario == 'stale-messages') {
         expect(result, harness.bytes.length);
         expect(
           sha256.convert(await harness.part.readAsBytes()).toString(),
@@ -1289,6 +2254,898 @@ void main() {
     });
   }
 
+  for (final publicCheck in [true, false]) {
+    test('busy zero-reply retry waits for its public check ($publicCheck)', () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.signalRemoteCandidates = true;
+      harness.stalledIcePeerIds.add(_other);
+      const local = 'candidate:2 1 udp 100 1.1.1.1 5000 typ srflx';
+      const remote = 'candidate:3 1 udp 100 9.9.9.9 6000 typ srflx';
+      harness.offerSdpOverride =
+          'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
+          'a=mid:0\r\na=$local\r\n';
+      harness.localIceCandidates = [RTCIceCandidate(local, '0', 0)];
+      harness.remoteCandidateText = remote;
+      final offers = <Map>[];
+      harness.signalOfferHook = (request) async {
+        final offer = request.data as Map;
+        if (offer['peer_id'] == _other) offers.add(offer);
+      };
+      final retryChecks = Stopwatch();
+      harness.remoteSetHook = (peer) {
+        if (peer.target == _other && offers.length == 2) retryChecks.start();
+      };
+      var firstPublished = false;
+      harness.iceStats = () async {
+        final checked = offers.length == 2
+            ? publicCheck && retryChecks.elapsedMilliseconds >= 350
+            : firstPublished;
+        return [
+          StatsReport('local', 'local-candidate', 0, {
+            'address': '192.168.1.2', 'protocol': 'udp', 'candidateType': 'host',
+          }),
+          for (var i = 0; i < 8; i++) ...[
+            StatsReport('r$i', 'remote-candidate', 0, {
+              'address': i == 0 ? '9.9.9.9' : '192.168.1.${i + 10}',
+              'port': 6000, 'protocol': 'udp', 'candidateType': i == 0 ? 'srflx' : 'host',
+            }),
+            StatsReport('p$i', 'candidate-pair', 0, {
+              'localCandidateId': 'local', 'remoteCandidateId': 'r$i',
+              'state': 'in-progress', 'requestsSent': i != 0 || checked ? 3 : 0,
+              'requestsReceived': 0, 'responsesSent': 0, 'responsesReceived': 0,
+            }),
+          ],
+        ];
+      };
+      final releases = <String>[];
+      harness.candidatePost = (request) async {
+        final body = request.data as Map;
+        if (body['peer_id'] != _other || !jsonEncode(body).contains(local)) {
+          return;
+        }
+        releases.addAll(harness.logs
+            .where((e) => e.code.startsWith('receiver_first_ice_'))
+            .skip(releases.length).map((e) => e.code));
+        if (offers.length == 1) {
+          firstPublished = true;
+        } else {
+          harness.peers.lastWhere((p) => p.target == _other).channel.open();
+        }
+      };
+      harness.peerReconnectClose = (_) async => true;
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        p8pReceiverFirstIce: true,
+        fastSignaling: true,
+        platformSupported: true,
+        isWindows: false,
+      );
+      try {
+        final received = await harness.downloadPrefix(
+          bootstrapPiece: (_) async => null,
+          bootstrapHandoff: () async {},
+          p8pRangePiece: (_, _) async => throw const HttpException('no fixture HTTP'),
+        );
+        expect(received, harness.bytes.length);
+        expect(offers, hasLength(2));
+        expect(offers.last['previous_peer_attempt_id'], offers.first['peer_attempt_id']);
+        expect(offers.every((o) => !(o['sdp'] as String).contains(local)), true);
+        expect(releases, [
+          'receiver_first_ice_busy',
+          publicCheck ? 'receiver_first_ice_check_sent' : 'receiver_first_ice_deadline',
+        ]);
+        expect(harness.logs.any((e) => e.code == 'peer_reconnect_zero_reply'), true);
+        expect(harness.peakOrdinaryOwners, 1);
+      } finally {
+        await harness.client.close();
+      }
+    });
+  }
+
+  for (final evidence in const [
+    'zero-reply',
+    'missing-receive-counter',
+    'inbound-progress',
+    'public-not-acked',
+    'private-only',
+    'truncated-zero',
+    'no-checks-sent',
+    'candidate-window',
+    'late-reply-during-refresh',
+    'private-checks-only',
+    'wrong-public-target',
+    'public-checks-late',
+    'public-pair-waiting',
+    'ipv6-alternative',
+    'unknown-candidate-address',
+    'public-checks-after-first-sample',
+    'public-pair-queued-then-zero',
+    'refresh-missing-then-zero',
+    'late-reply-after-first-sample',
+  ]) {
+    test('ICE zero reply observation protects $evidence', () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.manifestOverride['peer_fast_signal_poll_ms'] = 100;
+      harness.signalRemoteCandidates = true;
+      const public = 'candidate:9 1 udp 1 8.8.8.8 5123 typ srflx';
+      harness.localIceCandidates = [
+        RTCIceCandidate(
+          evidence == 'private-only'
+              ? 'candidate:9 1 udp 1 192.168.1.2 5123 typ host'
+              : public,
+          '0',
+          0,
+        ),
+      ];
+      harness.remoteCandidateText = public;
+      harness.stalledIcePeerIds.add(_other);
+      var snapshots = 0;
+      final nativeCheckClock = Stopwatch()..start();
+      harness.iceStats = () async {
+        snapshots++;
+        if (evidence == 'late-reply-during-refresh' && snapshots == 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+        final sentPublic =
+            evidence != 'private-checks-only' &&
+            // The late-public fixture starts with a private-only sample,
+            // regardless of how long its setup takes on a busy test host.
+            (evidence != 'public-checks-late' || snapshots >= 2) &&
+            (evidence != 'public-checks-after-first-sample' || snapshots >= 3);
+        return [
+          StatsReport('local', 'local-candidate', 1, {
+            'address': '192.168.1.2',
+            'protocol': 'udp',
+            'candidateType': 'host',
+          }),
+          StatsReport('local2', 'local-candidate', 1, {
+            'address': '192.168.1.3',
+            'protocol': 'udp',
+            'candidateType': 'host',
+          }),
+          StatsReport('remote', 'remote-candidate', 1, {
+            'address': evidence == 'wrong-public-target'
+                ? '9.9.9.9'
+                : '8.8.8.8',
+            'port': 5123,
+            'protocol': 'udp',
+            'candidateType': 'srflx',
+          }),
+          StatsReport('private-remote', 'remote-candidate', 1, {
+            'address': '192.168.2.2',
+            'port': 5123,
+            'protocol': 'udp',
+            'candidateType': 'host',
+          }),
+          if (!sentPublic)
+            StatsReport('private-pair', 'candidate-pair', 1, {
+              'localCandidateId': 'local',
+              'remoteCandidateId': 'private-remote',
+              'state': 'in-progress',
+              'requestsSent': 12,
+              'requestsReceived': 0,
+              'responsesSent': 0,
+              'responsesReceived': 0,
+            }),
+          if (evidence == 'public-pair-waiting' ||
+              evidence == 'public-pair-queued-then-zero')
+            StatsReport('waiting-pair', 'candidate-pair', 1, {
+              'localCandidateId': 'local2',
+              'remoteCandidateId': 'remote',
+              'state': evidence == 'public-pair-queued-then-zero' &&
+                      nativeCheckClock.elapsedMilliseconds >= 1800
+                  ? 'in-progress' : 'waiting',
+              'requestsSent': evidence == 'public-pair-queued-then-zero' &&
+                      snapshots >= 3 ? 12 : 0,
+              'requestsReceived': 0,
+              'responsesSent': 0,
+              'responsesReceived': 0,
+            }),
+          if (evidence == 'ipv6-alternative' ||
+              evidence == 'unknown-candidate-address') ...[
+            StatsReport('alternative-local', 'local-candidate', 1, {
+              'address': evidence == 'ipv6-alternative'
+                  ? '2001:4860:4860::8844'
+                  : '192.168.1.3',
+              'protocol': 'udp',
+              'candidateType': 'host',
+            }),
+            StatsReport('alternative-remote', 'remote-candidate', 1, {
+              if (evidence == 'ipv6-alternative')
+                'address': '2001:4860:4860::8888',
+              'port': 5124,
+              'protocol': 'udp',
+              'candidateType': 'srflx',
+            }),
+            StatsReport('alternative-pair', 'candidate-pair', 1, {
+              'localCandidateId': 'alternative-local',
+              'remoteCandidateId': 'alternative-remote',
+              'state': 'waiting',
+              'requestsSent': 0,
+              'requestsReceived': 0,
+              'responsesSent': 0,
+              'responsesReceived': 0,
+            }),
+          ],
+          ...List.generate(
+            evidence == 'truncated-zero' ? 65 : 1,
+            (index) => StatsReport('pair$index', 'candidate-pair', 1, {
+              'localCandidateId': 'local',
+              'remoteCandidateId': 'remote',
+              'state': 'in-progress',
+              'requestsSent': evidence == 'no-checks-sent' || !sentPublic
+                  ? 0
+                  : 12,
+              if (evidence != 'missing-receive-counter' &&
+                  !((evidence == 'refresh-missing-then-zero' ||
+                     evidence == 'late-reply-after-first-sample') && snapshots == 2))
+                'requestsReceived': evidence == 'inbound-progress' ? 1 : 0,
+              'responsesSent': 0,
+              'responsesReceived':
+                  (evidence == 'late-reply-during-refresh' && snapshots >= 2) ||
+                  (evidence == 'late-reply-after-first-sample' && snapshots >= 3)
+                  ? 1
+                  : 0,
+            }),
+          ),
+        ];
+      };
+      if (evidence == 'public-not-acked' || evidence == 'candidate-window') {
+        var held = false;
+        harness.candidatePost = (request) async {
+          if ((request.data as Map)['peer_id'] == _other &&
+              !held &&
+              jsonEncode(request.data).contains('typ srflx')) {
+            held = true;
+            await Future<void>.delayed(
+              Duration(
+                milliseconds: evidence == 'candidate-window' ? 850 : 3100,
+              ),
+            );
+          }
+        };
+      }
+      Timer? opens;
+      if (evidence == 'inbound-progress' ||
+          evidence == 'late-reply-during-refresh' ||
+          evidence == 'late-reply-after-first-sample') {
+        harness.remoteSetHook = (peer) {
+          opens = Timer(const Duration(milliseconds: 2300), () {
+            if (!peer.closed) peer.channel.open();
+          });
+        };
+      }
+      final clock = Stopwatch()..start(), offers = <int>[];
+      harness.signalOfferHook = (_) async =>
+          offers.add(clock.elapsedMilliseconds);
+      harness.peerReconnectClose = (_) async {
+        harness.stalledIcePeerIds.remove(_other);
+        return true;
+      };
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(seconds: 6),
+      );
+      try {
+        final received = await harness.downloadPrefix(
+          bootstrapPiece: (_) async => null,
+          bootstrapHandoff: () async {},
+          p8pRangePiece: (_, _) async =>
+              throw const HttpException('no fixture HTTP'),
+        );
+        expect(received, harness.bytes.length);
+        expect(harness.part.readAsBytesSync(), harness.bytes);
+        if (evidence == 'inbound-progress' ||
+            evidence == 'late-reply-during-refresh' ||
+            evidence == 'late-reply-after-first-sample') {
+          expect(offers, hasLength(1));
+          expect(harness.paths, isNot(contains('peer-close')));
+        } else {
+          expect(offers, hasLength(2));
+          final gap = offers[1] - offers[0];
+          expect(
+            gap,
+            evidence == 'public-checks-after-first-sample' ||
+                    evidence == 'public-pair-queued-then-zero'
+                ? inInclusiveRange(1500, 3500)
+                : evidence == 'refresh-missing-then-zero'
+                ? inInclusiveRange(1500, 2800)
+                : evidence == 'public-checks-late'
+                ? inInclusiveRange(2400, 3300)
+                : evidence == 'zero-reply' || evidence == 'candidate-window'
+                ? inInclusiveRange(
+                    evidence == 'candidate-window' ? 1800 : 1450,
+                    2500,
+                  )
+                : greaterThanOrEqualTo(3900),
+            reason:
+                'Early recovery requires complete zero-reply evidence '
+                'and both exchanged public candidates; offer gap=$gap ms',
+          );
+        }
+        expect(harness.peakOrdinaryOwners, 1);
+      } finally {
+        opens?.cancel();
+        await harness.client.close();
+        await Future.wait(
+          harness.peers.map((p) => p.disposeCompleted.future),
+        ).timeout(const Duration(seconds: 3));
+      }
+    });
+  }
+
+  for (final scenario in [
+    'coalesced stale zero snapshot',
+    'new public candidate acknowledged during refresh',
+  ]) {
+    test('ICE recovery retains the original peer on $scenario', () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.signalRemoteCandidates = true;
+      harness.manifestOverride['peer_fast_signal_poll_ms'] = 100;
+      harness.manifestOverride['candidate_batch_supported'] = false;
+      harness.emitGatherCallbacks = false;
+      const firstPublic = 'candidate:1 1 udp 1 8.8.8.8 5123 typ srflx';
+      const nextPublic = 'candidate:2 1 udp 1 8.8.4.4 6123 typ srflx';
+      const marker = 'candidate:3 1 udp 1 192.168.1.2 6124 typ host';
+      harness.localIceCandidates = [RTCIceCandidate(firstPublic, '0', 0)];
+      harness.remoteCandidateText = firstPublic;
+      harness.stalledIcePeerIds.add(_other);
+
+      List<StatsReport> snapshot({bool received = false}) => [
+        StatsReport('local', 'local-candidate', 1, {
+          'address': '192.168.1.2',
+          'protocol': 'udp',
+          'candidateType': 'host',
+        }),
+        StatsReport('remote', 'remote-candidate', 1, {
+          'address': '8.8.8.8',
+          'port': 5123,
+          'protocol': 'udp',
+          'candidateType': 'srflx',
+        }),
+        StatsReport('pair', 'candidate-pair', 1, {
+          'localCandidateId': 'local',
+          'remoteCandidateId': 'remote',
+          'state': 'in-progress',
+          'requestsSent': 3,
+          'requestsReceived': 0,
+          'responsesSent': 0,
+          'responsesReceived': received ? 1 : 0,
+        }),
+      ];
+
+      final staleRead = scenario == 'coalesced stale zero snapshot';
+      final held = Completer<List<StatsReport>>();
+      final readAge = Stopwatch();
+      final posted = <String>[];
+      var reads = 0, offers = 0;
+      late _FakePeer firstOwner;
+      Timer? opens;
+      void releaseSnapshot() {
+        if (held.isCompleted) return;
+        readAge.stop();
+        held.complete(snapshot());
+        opens = Timer(const Duration(milliseconds: 300), () {
+          if (!firstOwner.closed) firstOwner.channel.open();
+        });
+      }
+
+      harness.signalOfferHook = (_) async {
+        offers++;
+      };
+      harness.remoteSetHook = (peer) {
+        if (peer.target == _other && offers == 1) firstOwner = peer;
+      };
+      harness.candidatePost = (request) async {
+        final body = request.data as Map;
+        if (body['peer_id'] != _other) return;
+        final candidate = body['candidate'];
+        if (candidate is! Map) return;
+        final value = candidate['candidate'] as String;
+        posted.add(value);
+        // The writer awaits the previous POST and records its ACK before
+        // it can deliver this next candidate to the signaling service.
+        if (value == marker) releaseSnapshot();
+      };
+      harness.iceStats = () async {
+        reads++;
+        if (reads == 1) return snapshot();
+        if (reads > 2) return snapshot(received: true);
+        readAge.start();
+        if (!staleRead) {
+          firstOwner.onIceCandidate?.call(RTCIceCandidate(nextPublic, '0', 0));
+          firstOwner.onIceCandidate?.call(RTCIceCandidate(marker, '0', 0));
+        }
+        return held.future;
+      };
+      harness.peerReconnectClose = (_) async {
+        harness.stalledIcePeerIds.remove(_other);
+        return true;
+      };
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(seconds: 6),
+      );
+      Future<int> download() => harness.downloadPrefix(
+        bootstrapPiece: (_) async => null,
+        bootstrapHandoff: () async {},
+        p8pRangePiece: (_, _) async => throw const HttpException('no HTTP'),
+      );
+      try {
+        final received = staleRead
+            ? await runZoned(
+                download,
+                zoneSpecification: ZoneSpecification(
+                  createTimer: (self, parent, zone, duration, callback) {
+                    // Release the old native result exactly as a later stats
+                    // waiter subscribes. All production timers run unmodified.
+                    if (duration == const Duration(milliseconds: 150) &&
+                        readAge.isRunning &&
+                        readAge.elapsed > duration) {
+                      scheduleMicrotask(releaseSnapshot);
+                    }
+                    return parent.createTimer(zone, duration, callback);
+                  },
+                ),
+              )
+            : await download();
+        expect(received, harness.bytes.length);
+        expect(harness.part.readAsBytesSync(), harness.bytes);
+        expect(held.isCompleted, true);
+        if (staleRead) {
+          expect(readAge.elapsedMilliseconds, greaterThan(150));
+        } else {
+          expect(posted, containsAllInOrder([firstPublic, nextPublic, marker]));
+          expect(
+            readAge.elapsedMilliseconds,
+            lessThan(150),
+            reason: 'The candidate ACK must overlap a live refresh.',
+          );
+        }
+        expect(offers, 1);
+        expect(harness.peakOrdinaryOwners, 1);
+        expect(harness.paths, isNot(contains('peer-close')));
+        expect(
+          harness.logs.any((e) => e.code == 'peer_reconnect_zero_reply'),
+          false,
+        );
+      } finally {
+        opens?.cancel();
+        if (!held.isCompleted) held.complete(snapshot());
+        await harness.client.close();
+        await Future.wait(
+          harness.peers.map((p) => p.disposeCompleted.future),
+        ).timeout(const Duration(seconds: 3));
+      }
+    });
+  }
+
+  test(
+    'ICE zero reply cancellation during refresh starts no replacement',
+    () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.signalRemoteCandidates = true;
+      const public = 'candidate:9 1 udp 1 8.8.8.8 5123 typ srflx';
+      harness.localIceCandidates = [RTCIceCandidate(public, '0', 0)];
+      harness.remoteCandidateText = public;
+      harness.stalledIcePeerIds.add(_other);
+      final cancel = CancelToken(), clock = Stopwatch();
+      harness.signalOfferHook = (_) async => clock.start();
+      Timer? cancels;
+      var snapshots = 0;
+      int? cancelledAt;
+      harness.iceStats = () async {
+        if (++snapshots == 2) {
+          cancels = Timer(const Duration(milliseconds: 20), () {
+            cancelledAt = clock.elapsedMilliseconds;
+            cancel.cancel('cancel early zero-reply refresh');
+          });
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        return [
+          StatsReport('pair', 'candidate-pair', 1, {
+            'state': 'in-progress',
+            'requestsSent': 12,
+            'requestsReceived': 0,
+            'responsesSent': 0,
+            'responsesReceived': 0,
+          }),
+        ];
+      };
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(seconds: 6),
+      );
+      try {
+        await expectLater(
+          harness.downloadPrefix(
+            cancelToken: cancel,
+            bootstrapPiece: (_) async => null,
+            bootstrapHandoff: () async {},
+            p8pRangePiece: (_, _) async =>
+                throw const HttpException('no fixture HTTP'),
+          ),
+          throwsA(isA<DioException>()),
+        );
+        expect(cancelledAt, inInclusiveRange(1450, 2600));
+        expect(
+          harness.requests.where(
+            (r) =>
+                r.uri.pathSegments.last == 'signal' &&
+                (r.data as Map)['type'] == 'offer',
+          ),
+          hasLength(1),
+        );
+        expect(harness.paths, isNot(contains('peer-close')));
+        expect(
+          harness.logs.any((e) => e.code == 'peer_reconnect_zero_reply'),
+          false,
+        );
+      } finally {
+        cancels?.cancel();
+        await harness.client.close();
+        await Future.wait(
+          harness.peers.map((p) => p.disposeCompleted.future),
+        ).timeout(const Duration(seconds: 3));
+      }
+    },
+  );
+
+  test('ICE peer creation preserves an existing fast signal timer', () async {
+    multisourceFixture(peer: true);
+    harness.manifestOverride['peer_fast_signal_poll_ms'] = 250;
+    harness.precomputedDigest = harness.payloadSha;
+    harness.precomputedManifest = harness.manifestJson;
+    final discovery = Completer<void>(), creation = Completer<void>();
+    final firstPoll = Completer<void>(), created = Completer<void>();
+    harness.peersGate = discovery.future;
+    harness.creationGate = creation.future;
+    harness.onPeerCreated = () {
+      if (!created.isCompleted) created.complete();
+    };
+    var reads = 0;
+    harness.signalPoll = () async {
+      reads++;
+      if (!firstPoll.isCompleted) firstPoll.complete();
+    };
+    attachP8PLabOptions(harness.client, peerBodyOnly: true, trace: (_) {});
+    final cancel = CancelToken();
+    final download = harness
+        .downloadPrefix(
+          cancelToken: cancel,
+          bootstrapPiece: (_) async => null,
+          bootstrapHandoff: () async {},
+          p8pRangePiece: (_, _) async => throw StateError('peer-only fixture'),
+        )
+        .then<Object>((value) => value, onError: (Object error) => error);
+    try {
+      await firstPoll.future.timeout(const Duration(seconds: 3));
+      // The empty response has returned and installed the startup fast timer.
+      // No SHA work or native creation can consume the remaining interval.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final before = reads;
+      discovery.complete();
+      await created.future.timeout(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(
+        reads,
+        before,
+        reason:
+            'An already-fast timer owns the next read; peer creation '
+            'must not insert an empty read before its Offer exists',
+      );
+    } finally {
+      if (!discovery.isCompleted) discovery.complete();
+      if (!creation.isCompleted) creation.complete();
+      cancel.cancel('fast cadence observation complete');
+      await harness.client.close();
+      await download;
+      await Future.wait(
+        harness.peers.map((peer) => peer.disposeCompleted.future),
+      ).timeout(const Duration(seconds: 3));
+    }
+  });
+
+  for (final cadence in ['idle-gap', 'in-flight']) {
+    test('ICE recovery resumes signal polling after $cadence', () async {
+      multisourceFixture(peer: true);
+      harness.seedBusy = true;
+      harness.trackPeerOwners = true;
+      harness.peerReconnectAdvice = true;
+      harness.advertiseSecondPeer = true;
+      harness.manifestOverride['peer_fast_signal_poll_ms'] = 100;
+      harness.bytes = Uint8List(64 * 1048576 + 79);
+      for (var i = 0; i < harness.bytes.length; i++) {
+        harness.bytes[i] = i % 251;
+      }
+      harness.advertisedPieces = List.generate(65, (i) => i);
+      harness.pieceDelay = const Duration(milliseconds: 650);
+      harness.stalledIcePeerIds.add(_second);
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      final clock = Stopwatch()..start();
+      final retirementPollStarted = Completer<void>();
+      final releaseRetirementPoll = Completer<void>();
+      final retirementPollFinished = Completer<void>();
+      final retryAnswer = Completer<void>();
+      var inFlight = 0, peak = 0, secondAnswers = 0;
+      int? retryOfferedMs, retryAnswerMs;
+      harness.signalPoll = () async {
+        inFlight++;
+        if (inFlight > peak) peak = inFlight;
+        var heldForRetirement = false;
+        try {
+          if (!retirementPollStarted.isCompleted &&
+              clock.elapsedMilliseconds >= 3000) {
+            heldForRetirement = true;
+            retirementPollStarted.complete();
+            await releaseRetirementPoll.future;
+          }
+          if (cadence == 'in-flight') {
+            await Future<void>.delayed(const Duration(milliseconds: 90));
+          }
+        } finally {
+          inFlight--;
+          if (heldForRetirement) retirementPollFinished.complete();
+        }
+      };
+      harness.peerReconnectClose = (_) async {
+        await retirementPollStarted.future.timeout(const Duration(seconds: 1));
+        releaseRetirementPoll.complete();
+        if (cadence == 'idle-gap') {
+          // Complete the preheld physical read before replacement creation.
+          // This does not depend on which cadence the old owner last chose.
+          await retirementPollFinished.future.timeout(
+            const Duration(seconds: 1),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        harness.stalledIcePeerIds.remove(_second);
+        return true;
+      };
+      harness.signalOfferHook = (request) async {
+        final body = request.data as Map;
+        if (body['peer_id'] == _second &&
+            body['previous_peer_attempt_id'] != null) {
+          retryOfferedMs = clock.elapsedMilliseconds;
+        }
+      };
+      harness.remoteSetHook = (peer) {
+        if (peer.target == _second && ++secondAnswers == 2) {
+          retryAnswerMs = clock.elapsedMilliseconds;
+          retryAnswer.complete();
+        }
+      };
+      harness.client = harness.makeClient(
+        hybridStartup: true,
+        enableP8P: true,
+        sourceTimeout: const Duration(seconds: 6),
+      );
+      final cancel = CancelToken();
+      final download = harness
+          .downloadPrefix(
+            cancelToken: cancel,
+            bootstrapPiece: (_) async => null,
+            bootstrapHandoff: () async {},
+            p8pRangePiece: (_, _) async =>
+                throw const HttpException('no fixture HTTP'),
+          )
+          .then<Object>((value) => value, onError: (Object error) => error);
+      try {
+        await retryAnswer.future.timeout(const Duration(seconds: 9));
+        expect(retryOfferedMs, isNotNull);
+        expect(
+          retryAnswerMs! - retryOfferedMs!,
+          lessThan(450),
+          reason:
+              'A new ICE generation must not inherit the idle timer; '
+              'answer delay=${retryAnswerMs! - retryOfferedMs!}ms',
+        );
+        expect(peak, 1, reason: 'Never overlap physical signals requests');
+        expect(harness.peakOrdinaryOwners, lessThanOrEqualTo(2));
+      } finally {
+        if (!releaseRetirementPoll.isCompleted) {
+          releaseRetirementPoll.complete();
+        }
+        cancel.cancel('poll recovery fixture complete');
+        await harness.client.close();
+        await download;
+        await Future.wait(
+          harness.peers.map((p) => p.disposeCompleted.future),
+        ).timeout(const Duration(seconds: 3));
+      }
+    });
+  }
+
+  for (final windows in [true, false]) {
+    test(
+      'two zero-reply peers use the platform reconnect allowance windows=$windows',
+      () async {
+        multisourceFixture(peer: true);
+        harness.enableTrickle(budgetMs: 9000);
+        harness.manifestOverride['p2p_background_connect_timeout_ms'] = 9000;
+        harness.manifestOverride['peer_fast_signal_poll_ms'] = 100;
+        harness.seedBusy = true;
+        harness.trackPeerOwners = true;
+        harness.peerReconnectAdvice = true;
+        harness.advertiseSecondPeer = true;
+        harness.stalledIcePeerIds.addAll([_other, _second]);
+        harness.pieceDelay = const Duration(seconds: 2);
+        harness.iceStats = () async => [
+          StatsReport('pair', 'candidate-pair', 1, {
+            'state': 'in-progress',
+            'requestsSent': 2,
+            'requestsReceived': 0,
+            'responsesSent': 0,
+            'responsesReceived': 0,
+          }),
+        ];
+        harness.precomputedDigest = harness.payloadSha;
+        harness.precomputedManifest = harness.manifestJson;
+        final firstOffers = <String, String>{};
+        final retryOffers = <String, String>{};
+        final closeRequests = <String>{};
+        final closeAcknowledged = <String>{};
+        final renewedAnswers = <String>{};
+        final disposals = {
+          for (final id in [_other, _second]) id: Completer<void>(),
+        };
+        final closeGates = {
+          for (final id in [_other, _second]) id: Completer<void>(),
+        };
+        for (final entry in disposals.entries) {
+          harness.ordinaryDisposeGates[entry.key] = entry.value.future;
+        }
+        harness.peerReconnectClose = (request) async {
+          final body = request.data as Map;
+          final id = body['peer_id'] as String;
+          final generation = body['peer_attempt_id'] as String;
+          if (retryOffers[id] == generation) return true;
+          expect(generation, firstOffers[id]);
+          closeRequests.add(id);
+          await closeGates[id]!.future;
+          closeAcknowledged.add(id);
+          harness.stalledIcePeerIds.remove(id);
+          return true;
+        };
+        harness.signalOfferHook = (request) async {
+          final body = request.data as Map;
+          final id = body['peer_id'] as String;
+          final generation = body['peer_attempt_id'] as String;
+          final previous = body['previous_peer_attempt_id'];
+          if (previous == null) {
+            expect(firstOffers.containsKey(id), isFalse);
+            firstOffers[id] = generation;
+          } else {
+            expect(previous, firstOffers[id]);
+            expect(generation, isNot(previous));
+            expect(retryOffers.containsKey(id), isFalse);
+            expect(closeAcknowledged, contains(id));
+            expect(
+              harness.peers.firstWhere((p) => p.target == id).disposed,
+              isTrue,
+            );
+            retryOffers[id] = generation;
+          }
+        };
+        harness.remoteSetHook = (peer) {
+          final id = peer.target;
+          if (id != null && retryOffers.containsKey(id)) renewedAnswers.add(id);
+        };
+        harness.client = harness.makeClient(
+          hybridStartup: true,
+          enableP8P: true,
+          isWindows: windows,
+          platformSupported: true,
+          allowSharing: false,
+          sourceTimeout: const Duration(seconds: 6),
+        );
+        final cancel = CancelToken();
+        final download = harness
+            .downloadPrefix(
+              cancelToken: cancel,
+              bootstrapPiece: (_) async => null,
+              bootstrapHandoff: () async {},
+              p8pRangePiece: (_, _) async =>
+                  throw const HttpException('no fixture HTTP'),
+            )
+            .then<Object>((value) => value, onError: (Object error) => error);
+        Future<void> waitUntil(
+          bool Function() condition,
+          Duration timeout,
+        ) async {
+          final watch = Stopwatch()..start();
+          while (!condition() && watch.elapsed < timeout) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          expect(
+            condition(),
+            isTrue,
+            reason: jsonEncode(harness.logs.map((e) => e.toJson()).toList()),
+          );
+        }
+
+        try {
+          final expected = windows ? 2 : 1;
+          await waitUntil(
+            () => closeRequests.length >= expected,
+            const Duration(seconds: 6),
+          );
+          expect(firstOffers.keys.toSet(), {_other, _second});
+          expect(closeRequests, hasLength(expected));
+          expect(retryOffers, isEmpty);
+
+          // Server ACK alone must not free either old native owner. Hold both
+          // disposals until after the independently identified close requests.
+          for (final id in closeRequests.toList()) {
+            closeGates[id]!.complete();
+          }
+          await waitUntil(
+            () => closeAcknowledged.length == expected,
+            const Duration(seconds: 1),
+          );
+          expect(retryOffers, isEmpty);
+          for (final id in closeRequests.toList()) {
+            disposals[id]!.complete();
+          }
+          await waitUntil(
+            () => renewedAnswers.length >= expected,
+            const Duration(seconds: 4),
+          );
+          if (!windows) {
+            // Observe the other original attempt through the task deadline so
+            // this assertion detects a second recovery scheduled after the first.
+            await waitUntil(
+              () =>
+                  harness.logs
+                      .where((e) => e.code == 'peer_connect_timeout')
+                      .length >=
+                  2,
+              const Duration(seconds: 8),
+            );
+          }
+          expect(retryOffers.keys.toSet(), closeAcknowledged);
+          expect(retryOffers, hasLength(expected));
+          expect(renewedAnswers, closeAcknowledged);
+          expect(harness.peakOrdinaryOwners, lessThanOrEqualTo(2));
+        } finally {
+          for (final gate in [...closeGates.values, ...disposals.values]) {
+            if (!gate.isCompleted) gate.complete();
+          }
+          cancel.cancel('dual reconnect fixture complete');
+          await harness.client.close();
+          await download;
+          await Future.wait(harness.peers.map((p) => p.disposeCompleted.future))
+              .timeout(const Duration(seconds: 3));
+        }
+      },
+    );
+  }
+
   for (final scenario in const ['progress', 'late-answer', 'healthy-sibling']) {
     test('ordinary ICE reconnect preserves $scenario', () async {
       multisourceFixture(peer: true);
@@ -1432,6 +3289,10 @@ void main() {
       harness.rejectedPeerIds.clear();
       harness.seedBusy = true;
       harness.manifestOverride['p2p_connect_timeout_ms'] = 8000;
+      // Build the fixture metadata before measuring how long it takes the
+      // actual discovery path to post its first two offers.
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
       harness.client = harness.makeClient(
         hybridStartup: true,
         enableP8P: true,
@@ -1595,6 +3456,10 @@ void main() {
       }
       await answerGate.future;
     };
+    // Production responses already contain the release digest and piece
+    // manifest. Do fixture hashing before the two-second offer observation.
+    harness.precomputedDigest = harness.payloadSha;
+    harness.precomputedManifest = harness.manifestJson;
     final download = replacementDownload(
       rangeDelay: const Duration(milliseconds: 150),
     );
@@ -1643,6 +3508,10 @@ void main() {
       () async {
         replacementFixture(supported: supported);
         harness.rejectedPeerIds.clear();
+        // The fixture hashes the release locally. Prepare that metadata before
+        // timing the two offers, just as the production manifest already has it.
+        harness.precomputedDigest = harness.payloadSha;
+        harness.precomputedManifest = harness.manifestJson;
         harness.client = harness.makeClient(
           hybridStartup: true,
           enableP8P: true,
@@ -1685,6 +3554,9 @@ void main() {
     'four-peer trial cancellation owns all pending native factories',
     () async {
       replacementFixture();
+      // Prepare the server fixture before starting the ownership deadline.
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
       harness.client = harness.makeClient(
         hybridStartup: true,
         enableP8P: true,
@@ -2041,10 +3913,14 @@ void main() {
       harness.rejectedPeerIds.clear();
       harness.stalledIcePeerIds.add(_second);
       harness.seedBusy = false;
-      harness.bytes = Uint8List.fromList(
-        List.generate(24 * 1048576 + 79, (i) => i % 251),
-      );
-      harness.advertisedPieces = List.generate(25, (i) => i);
+      // Span two bounded lookahead windows so the far-edge peer must receive
+      // a second request before completion. Keep the actual body-failure,
+      // concurrent ICE owner and replacement assertions unchanged below.
+      harness.bytes = Uint8List(256 * 1048576 + 79);
+      for (var i = 0; i < harness.bytes.length; i++) {
+        harness.bytes[i] = i % 251;
+      }
+      harness.advertisedPieces = List.generate(257, (i) => i);
       harness.advertisedPeerIds = [_other, _second];
       harness.pieceDelay = const Duration(milliseconds: 220);
       harness.precomputedDigest = sha256.convert(harness.bytes).toString();
@@ -2114,11 +3990,13 @@ void main() {
       }
       expect(harness.peers.every((peer) => peer.disposed), isTrue);
     },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   Future<void> admittedBodyFailureCase({
     bool holdSecondClose = false,
     bool cancelDuringClose = false,
+    bool cancelAfterReplacement = false,
     bool supported = true,
     bool expectImmediateReplacement = false,
   }) async {
@@ -2137,11 +4015,25 @@ void main() {
       harness.manifestJson,
     );
     final secondClose = Completer<void>(), thirdOffer = Completer<void>();
+    final secondRetiring = Completer<void>();
+    int? offersAtCancellation;
     final secondFailed = Completer<void>(), cancel = CancelToken();
     final afterHandoff = Stopwatch();
     Duration? replacementDelay;
     if (holdSecondClose) {
       harness.ordinaryDisposeGates[_second] = secondClose.future;
+      if (cancelDuringClose) {
+        // Keep both original admission owners until cancellation is requested.
+        // Otherwise a legitimate pre-cancel replacement races this fixture.
+        if (!cancelAfterReplacement) {
+          harness.ordinaryDisposeGates[_other] = secondClose.future;
+        }
+        harness.ordinaryDisposeStarted = (id) {
+          if (id == _second && !secondRetiring.isCompleted) {
+            secondRetiring.complete();
+          }
+        };
+      }
       harness.signalOfferHook = (request) async {
         if ((request.data as Map)['peer_id'] == _third &&
             !thirdOffer.isCompleted) {
@@ -2159,6 +4051,9 @@ void main() {
       if (target == _other || target == _second) {
         reads.update(target!, (count) => count + 1, ifAbsent: () => 1);
         if (reads[target]! > 1) {
+          if (cancelAfterReplacement && target == _second) {
+            await thirdOffer.future.timeout(const Duration(seconds: 4));
+          }
           await channel.close();
           if (target == _second && !secondFailed.isCompleted) {
             secondFailed.complete();
@@ -2198,7 +4093,27 @@ void main() {
     if (holdSecondClose) {
       try {
         if (cancelDuringClose) {
-          await secondFailed.future.timeout(const Duration(seconds: 6));
+          await Future.wait([
+            secondFailed.future,
+            secondRetiring.future,
+          ]).timeout(const Duration(seconds: 6));
+          offersAtCancellation = harness.requests
+              .where(
+                (r) =>
+                    r.uri.pathSegments.last == 'signal' &&
+                    (r.data as Map)['type'] == 'offer',
+              )
+              .length;
+          if (!cancelAfterReplacement) {
+            expect(
+              harness.peers.any(
+                (p) => p.target == _third || p.target == _fourth,
+              ),
+              false,
+              reason:
+                  'Both original owners still hold admission before cancellation',
+            );
+          }
           cancel.cancel('fixture cancellation during actual retirement');
           await _settle();
         } else {
@@ -2215,10 +4130,25 @@ void main() {
     if (cancelDuringClose) {
       expect(downloadError, isA<DioException>());
       expect(CancelToken.isCancel(downloadError as DioException), true);
-      expect(
-        harness.peers.any((p) => p.target == _third || p.target == _fourth),
-        false,
-      );
+      if (cancelAfterReplacement) {
+        expect(thirdOffer.isCompleted, true);
+        expect(offersAtCancellation, isNotNull);
+        expect(
+          harness.requests
+              .where(
+                (r) =>
+                    r.uri.pathSegments.last == 'signal' &&
+                    (r.data as Map)['type'] == 'offer',
+              )
+              .length,
+          offersAtCancellation,
+        );
+      } else {
+        expect(
+          harness.peers.any((p) => p.target == _third || p.target == _fourth),
+          false,
+        );
+      }
       await harness.client.close();
       expect(harness.peers.every((p) => p.disposed), true);
       expect(harness.peakOrdinaryOwners, lessThanOrEqualTo(2));
@@ -2282,10 +4212,10 @@ void main() {
     final profile = harness.logs.lastWhere(
       (e) => e.code == 'multisource_profile',
     );
-    expect(profile.metrics['peak_reservations'], lessThanOrEqualTo(4));
+    _expectBoundedResources(profile.metrics);
     expect(
       profile.metrics['peak_reserved_bytes'],
-      lessThanOrEqualTo(4 * 1048576),
+      lessThanOrEqualTo(32 * 1048576),
     );
     await harness.client.close();
     expect(harness.peers.every((p) => p.disposed), true);
@@ -2310,6 +4240,14 @@ void main() {
     'P8P cancellation during admitted source retirement starts no replacement',
     () =>
         admittedBodyFailureCase(holdSecondClose: true, cancelDuringClose: true),
+  );
+  test(
+    'P8P cancellation after a legitimate replacement starts no new offer',
+    () => admittedBodyFailureCase(
+      holdSecondClose: true,
+      cancelDuringClose: true,
+      cancelAfterReplacement: true,
+    ),
   );
   test(
     'P8P body replacement requires the negotiated optional capability',
@@ -2365,6 +4303,10 @@ void main() {
     if (!seedProof) harness.dropIndex = 0;
     harness.manifestOverride['p2p_connect_timeout_ms'] = 2000;
     harness.pieceDelay = const Duration(milliseconds: 80);
+    // Build the fixture's hashes before starting the connection clock. The
+    // mock manifest must not spend the startup budget hashing 8 MiB in Dart.
+    harness.precomputedDigest = harness.payloadSha;
+    harness.precomputedManifest = harness.manifestJson;
     // Keep deliberately gated body reads alive while testing the separate
     // two-second startup/connection clock, rather than their piece deadline.
     harness.client = harness.makeClient(
@@ -2540,11 +4482,8 @@ void main() {
         ),
         true,
       );
-      expect(
-        harness.logs
-            .lastWhere((e) => e.code == 'multisource_profile')
-            .metrics['peak_reservations'],
-        lessThanOrEqualTo(4),
+      _expectBoundedResources(
+        harness.logs.lastWhere((e) => e.code == 'multisource_profile').metrics,
       );
       expect(harness.peers.every((p) => p.disposed), true);
     },
@@ -2802,19 +4741,30 @@ void main() {
     'P8P cancellation during candidate retirement starts no replacement',
     () async {
       replacementFixture();
-      final gate = Completer<void>();
+      final gate = Completer<void>(), retiring = Completer<void>();
+      final retiringIds = <String>{};
       final cancel = CancelToken();
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
       harness.ordinaryDisposeGate = gate.future;
-      final download = replacementDownload(cancelToken: cancel);
-      try {
-        final until = Stopwatch()..start();
-        while (harness.requests
-                    .where((r) => r.uri.pathSegments.last == 'signal')
-                    .length <
-                2 &&
-            until.elapsed < const Duration(seconds: 2)) {
-          await Future<void>.delayed(const Duration(milliseconds: 5));
+      harness.ordinaryDisposeStarted = (id) {
+        if (id == _other || id == _second) retiringIds.add(id!);
+        if (retiringIds.length == 2 && !retiring.isCompleted) {
+          retiring.complete();
         }
+      };
+      final download = replacementDownload(cancelToken: cancel);
+      // Attach the cancellation observer before cancellation can complete it.
+      final cancelled = expectLater(download, throwsA(isA<DioException>()));
+      try {
+        await retiring.future.timeout(const Duration(seconds: 2));
+        expect(gate.isCompleted, false);
+        expect(
+          harness.requests
+              .where((r) => r.uri.pathSegments.last == 'signal')
+              .length,
+          2,
+        );
         cancel.cancel('candidate_cancel');
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(
@@ -2824,10 +4774,9 @@ void main() {
           2,
         );
       } finally {
+        cancel.cancel('fixture cleanup');
         if (!gate.isCompleted) gate.complete();
-        try {
-          await download;
-        } catch (_) {}
+        await cancelled;
       }
       expect(
         harness.requests
@@ -2908,8 +4857,8 @@ void main() {
       final profile = harness.logs
           .lastWhere((e) => e.code == 'multisource_profile')
           .metrics;
-      expect(profile['peak_reservations'], lessThanOrEqualTo(4));
-      expect(profile['peak_reserved_bytes'], lessThanOrEqualTo(4 * 1048576));
+      _expectBoundedResources(profile);
+      expect(profile['peak_reserved_bytes'], lessThanOrEqualTo(32 * 1048576));
       final reads = harness.paths.where((p) => p == 'peers').length;
       await Future<void>.delayed(const Duration(milliseconds: 2100));
       expect(
@@ -2967,6 +4916,74 @@ void main() {
       }
     },
   );
+
+  test('P8P late peer retries once within its original connection budget', () async {
+    multisourceFixture();
+    const fullPieces = 40, chunk = 1048576;
+    harness.bytes = Uint8List(fullPieces * chunk + 79);
+    harness.advertisedPieces = List.generate(fullPieces + 1, (i) => i);
+    harness.leasePeerCapable = true;
+    harness.pieceDelay = const Duration(milliseconds: 750);
+    harness.enableTrickle(budgetMs: 8000);
+    harness.peerReconnectAdvice = true;
+    harness.trackPeerOwners = true;
+    harness.stalledIcePeerIds.add(_other);
+    harness.precomputedDigest = harness.payloadSha;
+    harness.precomputedManifest = harness.manifestJson;
+    final offers = <Map>[];
+    final closes = <Object?>[];
+    final offerTimes = <int>[];
+    final watch = Stopwatch()..start();
+    harness.signalOfferHook = (request) async {
+      final body = request.data as Map;
+      if (body['type'] == 'offer') {
+        offers.add(body);
+        offerTimes.add(watch.elapsedMilliseconds);
+      }
+    };
+    harness.peerReconnectClose = (request) async {
+      final body = request.data as Map;
+      closes.add(body['peer_attempt_id']);
+      harness.stalledIcePeerIds.remove(_other);
+      return true;
+    };
+    final result = await harness.downloadPrefix(
+      bootstrapPiece: (_) async => null,
+      bootstrapHandoff: () async {
+        harness.advertisePeer = true;
+      },
+      p8pRangePiece: (index, token) async {
+        await Future.any([
+          Future<void>.delayed(const Duration(milliseconds: 900)),
+          token.whenCancel,
+        ]);
+        if (token.isCancelled) throw token.cancelError!;
+        return Uint8List.sublistView(
+          harness.bytes,
+          index * chunk,
+          ((index + 1) * chunk).clamp(0, harness.bytes.length),
+        );
+      },
+    );
+    expect(result, harness.bytes.length);
+    expect(sha256.convert(await harness.part.readAsBytes()).toString(),
+        harness.info.sha256);
+    expect(offers, hasLength(2));
+    final first = offers.first['peer_attempt_id'];
+    expect(first, isNotNull);
+    expect(closes, contains(first));
+    expect(offers.last['previous_peer_attempt_id'], first);
+    expect(offers.last['peer_attempt_id'], isNot(first));
+    expect(offerTimes.first, greaterThanOrEqualTo(1900));
+    expect(offerTimes.last - offerTimes.first, lessThan(8000));
+    expect(harness.peakOrdinaryOwners, 1);
+    expect(harness.logs.any((e) => e.source == 'peer' && e.code == 'piece_verified'),
+        true);
+    expect(harness.peers.every((p) => p.closed && p.disposed), true);
+    _expectBoundedResources(
+      harness.logs.lastWhere((e) => e.code == 'multisource_profile').metrics,
+    );
+  });
 
   for (final iceStalled in [false, true]) {
     test(
@@ -3082,7 +5099,10 @@ void main() {
         );
       }
 
+      final progress = AppUpgradeHttpsBootstrapProgress()
+        ..received(cachedPieces * 1048576, sameRoute: true);
       final length = await harness.downloadPrefix(
+        bootstrapProgress: progress,
         bootstrapReceivedBytes: () => cachedPieces * 1048576,
         bootstrapHandoff: () async {
           expect(harness.part.existsSync(), false);
@@ -3111,8 +5131,8 @@ void main() {
           .toList();
       expect(
         requested.first,
-        3,
-        reason: 'The proof stays inside the original four-piece lookahead',
+        Platform.isWindows ? cachedPieces + 1 : 3,
+        reason: 'Windows can prove the peer on a piece beyond the live HTTP cursor',
       );
       expect(
         requested.skip(1).where((index) => index < cachedPieces),
@@ -3124,7 +5144,7 @@ void main() {
       final metrics = harness.logs
           .lastWhere((event) => event.code == 'multisource_profile')
           .metrics;
-      expect(metrics['peak_reservations'], lessThanOrEqualTo(4));
+      _expectBoundedResources(metrics);
       final sources = harness.logs
           .where((event) => event.code == 'source_profile')
           .toList();
@@ -3145,10 +5165,10 @@ void main() {
       );
       expect(metrics.keys.any((key) => key.startsWith('source_peer')), false);
 
-      expect(metrics['peak_reserved_bytes'], lessThanOrEqualTo(4 * 1048576));
+      expect(metrics['peak_reserved_bytes'], lessThanOrEqualTo(32 * 1048576));
       expect(
         harness.client.lastBootstrapUsedBytes,
-        (cachedPieces - 1) * 1048576,
+        (Platform.isWindows ? cachedPieces : cachedPieces - 1) * 1048576,
       );
       expect(harness.peers.every((peer) => peer.closed), true);
     },
@@ -3893,6 +5913,123 @@ void main() {
     expect(harness.parsedManifest().serverOfferCancel, false);
   });
 
+  test(
+    'verified overlap stops partial HTTPS but waits for stream retirement',
+    () async {
+      multisourceFixture();
+      harness.precomputedDigest = harness.payloadSha;
+      harness.precomputedManifest = harness.manifestJson;
+      final info = harness.info;
+      final partial = Completer<void>();
+      harness.seedGate = partial.future;
+      final retiring = Completer<void>(), release = Completer<void>();
+      final body = StreamController<Uint8List>(
+        onCancel: () {
+          retiring.complete();
+          return release.future;
+        },
+      )..add(Uint8List.sublistView(harness.bytes, 0, 65536));
+      final http = Dio(), telemetry = Dio(), token = CancelToken();
+      final reason = Completer<Object?>();
+      var requests = 0;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            final first = requests++ == 0;
+            if (first) {
+              unawaited(
+                request.cancelToken!.whenCancel.then<void>(
+                  (error) => reason.complete(error.error),
+                ),
+              );
+            }
+            final range = RegExp(
+              r'^bytes=(\d+)-(\d+)$',
+            ).firstMatch(request.headers[HttpHeaders.rangeHeader] as String)!;
+            final start = int.parse(range[1]!), end = int.parse(range[2]!);
+            final headers = {
+              'content-range': ['bytes $start-$end/${harness.bytes.length}'],
+              'etag': [info.downloadEtag],
+            };
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 206,
+                headers: Headers.fromMap(headers),
+                data: ResponseBody(
+                  first
+                      ? body.stream
+                      : Stream.value(
+                          Uint8List.sublistView(harness.bytes, start, end + 1),
+                        ),
+                  206,
+                  headers: headers,
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      telemetry.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) => handler.resolve(
+            Response(requestOptions: request, statusCode: 201),
+          ),
+        ),
+      );
+      final client = AppUpgradeV40DownloadClient(
+        dio: http,
+        p2pClient: harness.client,
+        httpsHeadStart: true,
+        supportDirectoryLoader: () async => directory,
+        serviceEvents: AppUpgradeServiceEvents(dio: telemetry),
+      );
+      final download = client.download(
+        info: info,
+        url: _url,
+        backupUrl: null,
+        refreshRelease: () async => info,
+        cancelToken: token,
+        onProgress: (received, _) {
+          if (received >= 65536 && !partial.isCompleted) partial.complete();
+        },
+      );
+      download.ignore();
+      try {
+        await retiring.future.timeout(const Duration(seconds: 8));
+        expect(
+          await reason.future.timeout(const Duration(seconds: 2)),
+          'handoff_verified_overlap',
+        );
+        expect(requests, 1);
+        expect(
+          harness.logs.where((e) => e.code == 'handoff_verified_overlap'),
+          hasLength(1),
+        );
+        expect(harness.logs.any((e) => e.code == 'probe_verified'), true);
+        expect(harness.logs.any((e) => e.code == 'multisource_started'), false);
+        release.complete();
+        final file = await download.timeout(const Duration(seconds: 12));
+        expect(
+          sha256.convert(await file.readAsBytes()).toString(),
+          info.sha256,
+        );
+        expect(client.lastBootstrapBodyBytes, 65536);
+        expect(harness.logs.any((e) => e.code == 'multisource_started'), true);
+      } finally {
+        token.cancel('overlap fixture cleanup');
+        if (!release.isCompleted) release.complete();
+        if (!partial.isCompleted) partial.complete();
+        unawaited(body.close());
+        try {
+          await download;
+        } catch (_) {}
+        http.close(force: true);
+        telemetry.close(force: true);
+      }
+    },
+  );
+
   const routePython = String.fromEnvironment('P8P_ROUTE_PYTHON');
   const routeScript = String.fromEnvironment('P8P_ROUTE_SCRIPT');
   if (routePython.isNotEmpty && routeScript.isNotEmpty) {
@@ -4218,10 +6355,10 @@ void main() {
         for (final profile in harness.logs.where(
           (event) => event.metrics.containsKey('peak_reservations'),
         )) {
-          expect(profile.metrics['peak_reservations'], lessThanOrEqualTo(4));
+          _expectBoundedResources(profile.metrics);
           expect(
             profile.metrics['peak_reserved_bytes'],
-            lessThanOrEqualTo(4 * 1048576),
+            lessThanOrEqualTo(32 * 1048576),
           );
         }
         expect(
@@ -4258,9 +6395,15 @@ void main() {
           expect(downloader.lastHttpsBodyBytes, greaterThan(0));
         }
         if (fault == 'range-truncated' || fault == 'node-and-range-loss') {
+          final truncated = origin.exchanges.where(
+            (request) => request.truncated,
+          );
+          expect(truncated, hasLength(1));
+          final request = truncated.single;
           expect(
-            origin.exchanges.where((request) => request.truncated),
-            hasLength(1),
+            request.offeredBytes,
+            lessThan(request.end - request.start + 1),
+            reason: 'The origin must close before it sends the declared range',
           );
           expect(
             harness.logs.any((event) => event.code == 'multisource_started'),
@@ -4595,10 +6738,10 @@ void main() {
           for (final profile in fixture.logs.where(
             (event) => event.metrics.containsKey('peak_reservations'),
           )) {
-            expect(profile.metrics['peak_reservations'], lessThanOrEqualTo(4));
+            _expectBoundedResources(profile.metrics);
             expect(
               profile.metrics['peak_reserved_bytes'],
-              lessThanOrEqualTo(4 * 1048576),
+              lessThanOrEqualTo(32 * 1048576),
             );
           }
         }
@@ -4674,10 +6817,10 @@ void main() {
         final profile = harness.logs.lastWhere(
           (e) => e.code == 'multisource_profile',
         );
-        expect(profile.metrics['peak_reservations'], lessThanOrEqualTo(4));
+        _expectBoundedResources(profile.metrics);
         expect(
           profile.metrics['peak_reserved_bytes'],
-          lessThanOrEqualTo(4 * 1048576),
+          lessThanOrEqualTo(32 * 1048576),
         );
         expect(harness.peers.every((p) => p.closed), true);
       } finally {
@@ -4889,6 +7032,28 @@ void main() {
       () async {
         multisourceFixture(peer: peer);
         harness.manifestOverride['attempt_diagnostics_supported'] = true;
+        harness.trackPeerOwners = true;
+        final ordinaryProbeIssued = Completer<void>();
+        if (peer) {
+          // This checks one event per actual transport. An 8 MiB file can
+          // otherwise finish within one lookahead before the second source
+          // ever requests a body, depending on the negotiation cadence.
+          harness.beforeLeasedPiece = (channel, _, stopped) async {
+            final owner = harness.peers.singleWhere(
+              (candidate) => identical(candidate.channel, channel),
+            );
+            if (owner.target == _other) {
+              if (!ordinaryProbeIssued.isCompleted) {
+                ordinaryProbeIssued.complete();
+              }
+            } else {
+              await Future.any([
+                ordinaryProbeIssued.future,
+                stopped,
+              ]).timeout(const Duration(seconds: 3));
+            }
+          };
+        }
         final httpPieces = <int>[];
         var handoff = false;
         var verified = false;
@@ -4966,6 +7131,7 @@ void main() {
             .where((e) => e.code == 'first_payload_received')
             .toList();
         final expectedAliases = {'seed', if (peer) 'peer1'};
+        if (peer) expect(ordinaryProbeIssued.isCompleted, true);
         expect(payloadEvents.map((e) => e.attempt).toSet(), expectedAliases);
         for (final alias in expectedAliases) {
           final event = payloadEvents.singleWhere((e) => e.attempt == alias);
@@ -4992,8 +7158,8 @@ void main() {
             .where((e) => e.metrics.containsKey('peak_reservations'))
             .last
             .metrics;
-        expect(metrics['peak_reservations'], lessThanOrEqualTo(4));
-        expect(metrics['peak_reserved_bytes'], lessThanOrEqualTo(4 * 1048576));
+        _expectBoundedResources(metrics);
+        expect(metrics['peak_reserved_bytes'], lessThanOrEqualTo(32 * 1048576));
       },
     );
   }
@@ -5604,6 +7770,36 @@ void main() {
     },
   );
 
+  test('first connected ICE path is sampled before channel timeout', () async {
+    multisourceFixture(peer: true);
+    harness.seedBusy = true;
+    harness.channelOpenDelay = const Duration(seconds: 12);
+    harness.manifestOverride['peer_shared_deadline_supported'] = false;
+    harness.precomputedDigest = harness.payloadSha;
+    harness.precomputedManifest = harness.manifestJson;
+    harness.iceStats = () async => [
+      StatsReport('pair', 'candidate-pair', 1, {
+        'state': 'succeeded',
+        'requestsSent': 5,
+        'requestsReceived': 4,
+        'responsesSent': 4,
+        'responsesReceived': 3,
+      }),
+    ];
+
+    await replacementDownload();
+    await harness.client.close();
+    final failure = harness.logs.singleWhere(
+      (event) => event.code == 'peer_failure_detail' && event.attempt == 'peer1',
+    );
+    expect(failure.metrics['attempt_ice_state'], 2);
+    expect(failure.metrics['attempt_channel_opened'], 0);
+    expect(failure.metrics['ice_pairs_succeeded'], 1);
+    expect(failure.metrics['ice_responses_received'], 3);
+    expect(failure.metrics['ice_stats_age_ms'], lessThan(750));
+    expect(harness.peers.every((peer) => peer.disposed), isTrue);
+  });
+
   for (final scenario in ['late', 'absent', 'hard-limit', 'cancel']) {
     test(
       'late ICE candidate grace $scenario stays within ownership and budget',
@@ -5708,6 +7904,8 @@ void main() {
         harness.stalledIcePeerIds.add(_other);
         harness.enableTrickle(budgetMs: 3000);
         harness.manifestOverride['p2p_background_connect_timeout_ms'] = 3000;
+        harness.precomputedDigest = harness.payloadSha;
+        harness.precomputedManifest = harness.manifestJson;
         final snapshotStarted = Completer<void>();
         final delayed = Completer<List<StatsReport>>();
         harness.iceStats = () async {
@@ -6293,12 +8491,14 @@ void main() {
   ]) {
     test('HTTPS head start $scenario preserves integrity and accounting', () async {
       harness.enableTrickle();
-      final prefixWritten = scenario == 'multi-prefix'
-          ? Completer<void>()
-          : null;
+      final prefixBeforePeers = switch (scenario) {
+        'multi-prefix' => 3 * AppUpgradeP2PManifest.chunkSize,
+        'resume-partial' => 2 * AppUpgradeP2PManifest.chunkSize,
+        _ => 0,
+      };
+      final prefixWritten = prefixBeforePeers > 0 ? Completer<void>() : null;
       if (prefixWritten != null) {
-        // This case requires a three-piece HTTP prefix before P2P joins.
-        // A fixed remote-description delay races asynchronous disk writes.
+        // Hold peer setup until the HTTPS writer has reported the target prefix.
         harness.sessionGate = prefixWritten.future;
         addTearDown(() {
           if (!prefixWritten.isCompleted) prefixWritten.complete();
@@ -6531,9 +8731,15 @@ void main() {
                               'test stream interrupted',
                             );
                           }
+                          final firstBlock = scenario == 'resume-partial'
+                              ? 64 * 1024
+                              : 0;
+                          if (firstBlock > 0) {
+                            yield Uint8List.sublistView(bytes, 0, firstBlock);
+                          }
                           yield Uint8List.sublistView(
                             bytes,
-                            0,
+                            firstBlock,
                             AppUpgradeP2PManifest.chunkSize * pieces -
                                 (scenario == 'resume-partial' ? 65536 : 0),
                           );
@@ -6613,7 +8819,7 @@ void main() {
           progress.add(received);
           if (prefixWritten != null &&
               !prefixWritten.isCompleted &&
-              received >= AppUpgradeP2PManifest.chunkSize * 3) {
+              received >= prefixBeforePeers) {
             prefixWritten.complete();
           }
           if (scenario == 'cancel-after-https-body' &&
@@ -6645,7 +8851,8 @@ void main() {
       }
       final file = await download;
       watch.stop();
-      expect(await file.readAsBytes(), harness.bytes);
+      final downloadedBytes = await file.readAsBytes();
+      expect(downloadedBytes, harness.bytes);
       final reusedHash = harness.logs.any(
         (e) => e.code == 'verified_hash_reused',
       );
@@ -6878,6 +9085,10 @@ void main() {
           reason: 'Do not count mixed completion as pure HTTP coverage',
         );
       } else if (scenario == 'resume-partial') {
+        // This intermediate update can only come from the first resumed HTTPS
+        // block. Peer setup is held until the next complete piece boundary.
+        expect(progress, contains(initialBytes + 64 * 1024));
+        expect(sha256.convert(downloadedBytes).toString(), harness.info.sha256);
         expect(httpRequests.length, 1);
         expect(
           downloader.lastBootstrapUsedBytes,
@@ -7313,6 +9524,22 @@ Future<void> _settle() async {
 
 /// Simulated signaling/service responses plus framed DataChannels verify the
 /// production scheduler. They intentionally do not claim real ICE/NAT success.
+
+void _expectBoundedResources(Map<String, int> metrics) {
+  final reserved = metrics['peak_reservations'] ?? 0;
+  final physical = metrics['peak_physical_requests'] ?? 0;
+  expect(reserved, lessThanOrEqualTo(32));
+  expect(metrics['peak_reserved_bytes'] ?? 0, lessThanOrEqualTo(32 * 1048576));
+  expect(physical, lessThanOrEqualTo(8));
+  if (reserved > 0) expect(physical, greaterThan(0));
+  if (reserved > 4) {
+    expect(metrics['prefetch_window_pieces'], 128);
+    expect(metrics['max_buffered_reservations'], 32);
+    expect(metrics['max_physical_requests'], 8);
+  }
+  expect(metrics['repeat_reserved_bytes'] ?? 0, lessThanOrEqualTo(2 * 1048576));
+}
+
 class _LifetimeAdapter implements HttpClientAdapter {
   int closeCalls = 0;
   @override
@@ -7329,6 +9556,7 @@ class _LifetimeAdapter implements HttpClientAdapter {
 
 class _Harness {
   bool peerReconnectAdvice = false;
+  int peerDiscoveryUnavailable = 0;
   Future<bool> Function(RequestOptions)? peerReconnectClose;
   String? offerSdpOverride;
   Map<String, Object>? diversityAdvice;
@@ -7355,6 +9583,11 @@ class _Harness {
   final peerCandidateKeys = <String, Object>{};
   final earlyIcePolicies = <String, Object>{};
   Future<void> Function(RequestOptions)? signalOfferHook;
+  DioException? Function(RequestOptions)? acceptedSignalReplyFailure;
+  void Function(_FakePeer)? beforeCreateOffer;
+  String? peerCloseExpectedAttempt;
+  int rejectedStalePeerCloses = 0;
+  void Function(RequestOptions)? stalePeerCloseHook;
   Future<void> Function(_FakeChannel)? beforeLeaseHello;
   Future<void>? ordinaryDisposeGate;
   void Function(String?)? ordinaryDisposeStarted;
@@ -7548,6 +9781,8 @@ class _Harness {
     AppUpgradeReceiveBufferFactory? receiveBufferFactory,
     bool p8pReceiverFirstIce = false,
     bool allowSharing = true,
+    bool? isWindows,
+    bool? platformSupported,
     Duration sourceTimeout = const Duration(seconds: 3),
     Duration? sharingDuration = Duration.zero,
     AppUpgradeP2PTimeouts? timeouts,
@@ -7571,7 +9806,9 @@ class _Harness {
     p8pSourcePortDiversity: p8pSourcePortDiversity,
     p8pReceiverFirstIce: p8pReceiverFirstIce,
     fastSignaling: fastSignaling,
-    isAndroid: true,
+    isAndroid: isWindows != true,
+    isWindows: isWindows,
+    platformSupported: platformSupported,
     networkReader: () async => network,
     networkEvents: events.stream,
     allowSharing: allowSharing,
@@ -7609,8 +9846,10 @@ class _Harness {
     Future<Uint8List?> Function(int)? bootstrapPiece,
     Future<void> Function()? bootstrapHandoff,
     int Function()? bootstrapReceivedBytes,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
     void Function()? bootstrapRejected,
     Future<Uint8List> Function(int, CancelToken)? p8pRangePiece,
+    Future<void> Function()? beforeP2PWrite,
     void Function(int, int)? onProgress,
     void Function()? onFileVerified,
   }) => client.downloadVerifiedPrefix(
@@ -7625,8 +9864,10 @@ class _Harness {
     bootstrapPiece: bootstrapPiece,
     bootstrapHandoff: bootstrapHandoff,
     bootstrapReceivedBytes: bootstrapReceivedBytes,
+    bootstrapProgress: bootstrapProgress,
     bootstrapRejected: bootstrapRejected,
     p8pRangePiece: p8pRangePiece,
+    beforeP2PWrite: beforeP2PWrite,
     onFileVerified: onFileVerified,
   );
 
@@ -7677,6 +9918,10 @@ class _Harness {
         if (sessionUnauthorized) {
           status = 401;
           data = {'error': 'invalid_session'};
+        } else if (peerDiscoveryUnavailable > 0) {
+          peerDiscoveryUnavailable--;
+          status = 503;
+          data = {'error': 'http_error'};
         } else if (peersDisabled) {
           status = 503;
           data = {'error': 'p2p_disabled'};
@@ -7728,8 +9973,17 @@ class _Harness {
         signals.clear();
         remoteCandidates.clear();
       case 'peer-close':
-        status = 202;
-        data = {'closed': await peerReconnectClose?.call(request) ?? false};
+        if (peerCloseExpectedAttempt != null &&
+            (request.data as Map)['peer_attempt_id'] !=
+                peerCloseExpectedAttempt) {
+          rejectedStalePeerCloses++;
+          stalePeerCloseHook?.call(request);
+          status = 409;
+          data = {'error': 'stale_peer_attempt'};
+        } else {
+          status = 202;
+          data = {'closed': await peerReconnectClose?.call(request) ?? false};
+        }
       case 'signal':
         if (signalOfferHook != null) await signalOfferHook!(request);
         markOffer(request, false);
@@ -7784,6 +10038,13 @@ class _Harness {
                 },
               ]);
             }
+          }
+        }
+        if (status == 202) {
+          final failure = acceptedSignalReplyFailure?.call(request);
+          if (failure != null) {
+            handler.reject(failure);
+            return;
           }
         }
       case 'server-offer':
@@ -7941,6 +10202,7 @@ class _FakePeer extends RTCPeerConnection {
   Future<RTCSessionDescription> createOffer([
     Map<String, dynamic>? constraints,
   ]) async {
+    harness.beforeCreateOffer?.call(this);
     expect(constraints?['mandatory'], {
       'OfferToReceiveAudio': false,
       'OfferToReceiveVideo': false,

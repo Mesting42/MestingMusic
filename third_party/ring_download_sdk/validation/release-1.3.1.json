@@ -1,0 +1,36 @@
+{
+  "regression": {
+    "passed": 976,
+    "suites": 42,
+    "log_sha256": "95695ec8657e7f3820e6cc161fa7f1d8468be74baaff0ac8999dd9a87cc12cc4"
+  },
+  "performance": {
+    "baseline": {
+      "qualified_rounds": 6,
+      "median_ms": 61345.5,
+      "worst_ms": 107314,
+      "longest_verified_gap_ms": 2835,
+      "longest_persisted_gap_ms": 3030
+    },
+    "candidate": {
+      "qualified_rounds": 6,
+      "median_ms": 52179.0,
+      "worst_ms": 63700,
+      "longest_verified_gap_ms": 2012,
+      "longest_persisted_gap_ms": 3029
+    }
+  },
+  "windows_lab_rounds": 12,
+  "mixed_audit_sha256": "31d9c0c746826f0b7337cb20ede99ffcf200290af04335c04e423e1cb2560430",
+  "public_exe": {
+    "rounds": 5,
+    "normal": 3,
+    "cancel": 2,
+    "installer_not_executed": true,
+    "receipt_sha256": "4d0d069d3a3adf38f82ee7fc2a8cfbe7df5ff966dbe1eb7bae6e08ab127501bf",
+    "initial_fixture_attempt": {
+      "status": "session_http_503_https_fallback",
+      "receipt_sha256": "491fe6ed45deef36a4511879b98817e250bb2e5c956a8536c49bb01b04e78388"
+    }
+  }
+}

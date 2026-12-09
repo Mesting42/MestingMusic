@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/persistence/app_preferences.dart';
+import 'desktop_exit_dialog.dart';
 
 enum DesktopCaptionStyle { macOS, windows }
 
@@ -36,6 +38,8 @@ class DesktopWindowChrome extends StatefulWidget {
   const DesktopWindowChrome({
     required this.child,
     required this.integrated,
+    this.navigatorKey,
+    this.preferences,
     this.style = DesktopCaptionStyle.macOS,
     this.overPlayer = const AlwaysStoppedAnimation(false),
     super.key,
@@ -43,6 +47,8 @@ class DesktopWindowChrome extends StatefulWidget {
 
   final Widget child;
   final bool integrated;
+  final GlobalKey<NavigatorState>? navigatorKey;
+  final SharedPreferences? preferences;
   final DesktopCaptionStyle style;
   final ValueListenable<bool> overPlayer;
 
@@ -92,7 +98,9 @@ class DesktopWindowChrome extends StatefulWidget {
 
 class _DesktopWindowChromeState extends State<DesktopWindowChrome> {
   static const _channel = MethodChannel('com.mesting.music/window_chrome');
+  static const _skipExitPrompt = 'desktop.window.skipExitPrompt';
   bool _maximized = false;
+  bool _closePending = false;
 
   @override
   void initState() {
@@ -100,9 +108,12 @@ class _DesktopWindowChromeState extends State<DesktopWindowChrome> {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'maximized' && call.arguments is bool) {
         _accept(call.arguments as bool);
+      } else if (call.method == 'requestClose') {
+        unawaited(_requestClose());
       }
     });
     unawaited(_command('maximized'));
+    unawaited(_command('enableCloseConfirmation'));
   }
 
   void _accept(bool value) {
@@ -115,6 +126,27 @@ class _DesktopWindowChromeState extends State<DesktopWindowChrome> {
       if (value != null) _accept(value);
     } on MissingPluginException {
       // Widget tests still render the controls without the Win32 runner.
+    }
+  }
+
+  Future<void> _requestClose() async {
+    if (!mounted || _closePending) return;
+    _closePending = true;
+    try {
+      final preferences = widget.preferences;
+      if (preferences?.getBool(_skipExitPrompt) != true) {
+        final overlay = widget.navigatorKey?.currentState?.overlay;
+        if (overlay == null) {
+          await _command('close');
+          return;
+        }
+        final remember = await showDesktopExitDialog(overlay.context);
+        if (remember == null || !mounted) return;
+        if (remember) await preferences?.setBool(_skipExitPrompt, true);
+      }
+      if (mounted) await _command('close');
+    } finally {
+      _closePending = false;
     }
   }
 
@@ -179,7 +211,7 @@ class _DesktopWindowChromeState extends State<DesktopWindowChrome> {
                           icon: Icons.close,
                           overPlayer: overPlayer,
                           close: true,
-                          onPressed: () => _command('close'),
+                          onPressed: _requestClose,
                         ),
                       ]
                     : [
@@ -187,7 +219,7 @@ class _DesktopWindowChromeState extends State<DesktopWindowChrome> {
                           label: '关闭窗口',
                           color: const Color(0xFFFF625E),
                           icon: Icons.close_rounded,
-                          onPressed: () => _command('close'),
+                          onPressed: _requestClose,
                         ),
                         _WindowButton(
                           label: '最小化',

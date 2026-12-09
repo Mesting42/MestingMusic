@@ -75,7 +75,24 @@ class P8PLabTrace {
     }
   }
 
-  void observeSource(String alias, String kind, int Function()? readBodyBytes) {
+  void observeSource(
+    String alias,
+    String kind,
+    int Function()? readBodyBytes, {
+    bool replaceUnverified = false,
+  }) {
+    final previous = _sources[alias];
+    if (replaceUnverified &&
+        previous != null &&
+        previous.kind == kind &&
+        previous.verifiedBytes == 0 &&
+        previous.persistedBytes == 0 &&
+        (previous.readBodyBytes?.call() ?? 0) == 0) {
+      // An ICE-only generation delivered no body. Observe its actual successor
+      // rather than retaining the closed generation's zero-byte getter.
+      _sources[alias] = _SourceCounters(kind, readBodyBytes);
+      return;
+    }
     _sources.putIfAbsent(alias, () => _SourceCounters(kind, readBodyBytes));
   }
 
@@ -84,6 +101,19 @@ class P8PLabTrace {
   void httpBodyReceived(int delta) => _httpRangeBytes += delta;
 
   void pieceVerified(P8PLease lease) => _piece('piece_verified', lease);
+
+  // Keep legacy piece_persisted timings comparable. A physical write beyond
+  // a gap releases RAM but earns no resumable bytes until that gap closes.
+  void pieceWritten(P8PLease lease, P8PLeaseBook book) {
+    record('piece_written', {
+      'attempt': _sourceAlias(lease),
+      'piece_index': lease.index,
+      'bytes': lease.bytes,
+      'written_bytes': book.writtenBytes,
+      'persisted_bytes': book.persistedBytes,
+      'written_ahead_pieces': book.writtenAheadPieces,
+    });
+  }
 
   void piecePersisted(P8PLease lease) => _piece('piece_persisted', lease);
 
@@ -108,12 +138,26 @@ class P8PLabTrace {
   String _sourceAlias(P8PLease lease) =>
       lease.source == 'https' ? 'https' : _aliases[lease.source] ?? 'unknown';
 
-  void startBody(P8PLeaseBook book, {required int Function() bootstrapBytes}) {
+  void startBody(
+    P8PLeaseBook book, {
+    required int Function() bootstrapBytes,
+    int Function()? activeRequestOwners,
+  }) {
     observeSource('https', 'https', () => bootstrapBytes() + _httpRangeBytes);
     _body = () => {
       'persisted_bytes': book.persistedBytes,
+      'written_bytes': book.writtenBytes,
+      'written_ahead_pieces': book.writtenAheadPieces,
       'reserved_slots': book.reservations,
       'repeat_reserved_bytes': book.repeatReservedBytes,
+      if (book.prefetchEnabled) ...{
+        'physical_requests':
+            activeRequestOwners?.call() ?? book.activeReservations,
+        'max_physical_requests': book.maxReservations,
+        'ready_pieces': book.readyReservations,
+        'lookahead_pieces': book.lookaheadPieces,
+        'max_buffered_pieces': book.maxBufferedReservations,
+      },
       'sources': [
         for (final entry in _sources.entries)
           {

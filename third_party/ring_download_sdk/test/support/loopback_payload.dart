@@ -85,7 +85,8 @@ class LoopbackPayload {
       );
       await Future<void>.delayed(headerDelay);
       request.response.statusCode = match == null ? 200 : 206;
-      request.response.contentLength = end - start + 1;
+      final rangeLength = end - start + 1;
+      request.response.contentLength = rangeLength;
       request.response.headers.set('etag', '"release-test"');
       request.response.headers.set('x-download-session-id', '0123456789abcdef');
       if (match != null) {
@@ -94,17 +95,19 @@ class LoopbackPayload {
           'bytes $start-$end/${bytes.length}',
         );
       }
-      final bounded = end - start + 1 <= 1048576;
-      if (truncateFirstPiece && bounded && !firstTruncation.isCompleted) {
+      final bounded = rangeLength <= 1048576;
+      if (truncateFirstPiece && bounded) {
+        // Claim the one-shot fault before another request can enter on await.
+        truncateFirstPiece = false;
         current.truncated = true;
-        final count = (end - start + 1).clamp(1, 32768);
+        final count = (rangeLength - 1).clamp(0, 32768);
         // Detach before sending headers. This creates an incomplete wire body
         // without triggering HttpResponse's own Content-Length validation.
         final socket = await request.response.detachSocket(writeHeaders: false);
         socket.add(
           utf8.encode(
             'HTTP/1.1 206 Partial Content\r\n'
-            'Content-Length: ${end - start + 1}\r\n'
+            'Content-Length: $rangeLength\r\n'
             'Content-Range: bytes $start-$end/${bytes.length}\r\n'
             'ETag: "release-test"\r\nConnection: close\r\n\r\n',
           ),

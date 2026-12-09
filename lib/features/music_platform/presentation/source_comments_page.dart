@@ -199,6 +199,7 @@ class SourceCommentsPage extends ConsumerStatefulWidget {
     this.discoveryLoading = false,
     this.discoveryMessage,
     this.retryDiscovery,
+    this.inPlayer = false,
     super.key,
   });
   final Track track;
@@ -207,6 +208,9 @@ class SourceCommentsPage extends ConsumerStatefulWidget {
   final bool discoveryLoading;
   final String? discoveryMessage;
   final VoidCallback? retryDiscovery;
+
+  /// Use the host player's frame, leaving its playback controls in place.
+  final bool inPlayer;
   @override
   ConsumerState<SourceCommentsPage> createState() => _SourceCommentsPageState();
 }
@@ -241,122 +245,207 @@ class _SourceCommentsPageState extends ConsumerState<SourceCommentsPage> {
       }
     }
     if (requests.isEmpty) {
-      return PlatformPageFrame(
-        musicChrome: false,
-        title: '评论',
-        subtitle: widget.track.title,
-        child: const Center(child: Text('当前音源未提供可核对的评论区')),
+      final empty = Center(
+        child: discovery?.isLoading == true && widget.inPlayer
+            ? const CupertinoActivityIndicator()
+            : const Text('当前音源未提供可核对的评论区'),
       );
+      return widget.inPlayer
+          ? empty
+          : PlatformPageFrame(
+              musicChrome: false,
+              title: '评论',
+              subtitle: widget.track.title,
+              child: empty,
+            );
     }
+    const slots = [TrackSource.netease, TrackSource.kugou];
     final sources = [
-      for (final source in [TrackSource.netease, TrackSource.kugou])
+      for (final source in slots)
         if (requests.containsKey(source)) source,
     ];
     final selected = requests.containsKey(_selected)
         ? _selected
         : sources.first;
     _visited.add(selected);
-    final selector = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: Column(
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: sources.length == 1
-                ? const SizedBox.shrink()
-                : MusicGlassSegments<TrackSource>(
-                    groupValue: selected,
-                    children: {
-                      for (final source in sources)
-                        source: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 8,
-                            horizontal: 12,
-                          ),
-                          child: Text(
-                            source == TrackSource.netease ? '网易云' : '酷狗',
-                          ),
-                        ),
-                    },
-                    onValueChanged: (source) {
-                      if (source != null) {
-                        FocusScope.of(context).unfocus();
-                        setState(() => _selected = source);
-                      }
-                    },
+    void selectSource(TrackSource source) {
+      if (source == _selected) return;
+      FocusScope.of(context).unfocus();
+      setState(() => _selected = source);
+    }
+
+    // Keep the switch present on the very first frame for a known platform
+    // recording. A missing counterpart is not a playable/commentable page.
+    final playerSources = widget.resources == null ? slots : sources;
+    final canSwitch = sources.length > 1;
+    final selector = widget.inPlayer
+        ? playerSources.length < 2
+              ? const SizedBox.shrink()
+              : Center(
+                  child: Semantics(
+                    enabled: canSwitch,
+                    hint: canSwitch
+                        ? null
+                        : discovery?.isLoading == true
+                        ? '正在匹配另一平台的评论'
+                        : '当前歌曲暂无另一平台的评论',
+                    child: IgnorePointer(
+                      ignoring: !canSwitch,
+                      child: MusicGlassSegments<TrackSource>(
+                        key: const ValueKey('player-comment-sources'),
+                        groupValue: selected,
+                        children: {
+                          for (final source in playerSources)
+                            source: Text(
+                              source == TrackSource.netease ? '网易云' : '酷狗',
+                            ),
+                        },
+                        onValueChanged: (source) {
+                          if (source != null && requests.containsKey(source)) {
+                            selectSource(source);
+                          }
+                        },
+                      ),
+                    ),
                   ),
-          ),
-          if (discovery?.isLoading == true || widget.discoveryLoading)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('正在核对另一平台的对应评论'),
+                )
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: sources.length == 1
+                      ? const SizedBox.shrink()
+                      : MusicGlassSegments<TrackSource>(
+                          groupValue: selected,
+                          children: {
+                            for (final source in sources)
+                              source: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                  horizontal: 12,
+                                ),
+                                child: Text(
+                                  source == TrackSource.netease ? '网易云' : '酷狗',
+                                ),
+                              ),
+                          },
+                          onValueChanged: (source) {
+                            if (source != null) {
+                              FocusScope.of(context).unfocus();
+                              setState(() => _selected = source);
+                            }
+                          },
+                        ),
+                ),
+                if (discovery?.isLoading == true || widget.discoveryLoading)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('正在核对另一平台的对应评论'),
+                  ),
+                if (widget.discoveryMessage?.isNotEmpty == true)
+                  TextButton(
+                    onPressed: widget.retryDiscovery,
+                    child: Text('${widget.discoveryMessage}，点此重试'),
+                  ),
+                if (discovery?.hasError == true ||
+                    discovery?.value?.warnings.isNotEmpty == true)
+                  TextButton(
+                    onPressed: () => ref.invalidate(
+                      linkedMusicRecordingsProvider(widget.track),
+                    ),
+                    child: const Text('另一平台资源核对未完成，点此重试'),
+                  ),
+              ],
             ),
-          if (widget.discoveryMessage?.isNotEmpty == true)
-            TextButton(
-              onPressed: widget.retryDiscovery,
-              child: Text('${widget.discoveryMessage}，点此重试'),
-            ),
-          if (discovery?.hasError == true ||
-              discovery?.value?.warnings.isNotEmpty == true)
-            TextButton(
-              onPressed: () =>
-                  ref.invalidate(linkedMusicRecordingsProvider(widget.track)),
-              child: const Text('另一平台资源核对未完成，点此重试'),
-            ),
-        ],
-      ),
-    );
+          );
     // The route frame and selector exist once, outside the moving viewport.
     // Fixed source slots survive asynchronous counterpart discovery; each
     // retained content page owns its own list, pagination and composer draft.
-    const slots = [TrackSource.netease, TrackSource.kugou];
-    return PlatformPageFrame(
-      key: const ValueKey('source-comments-frame'),
-      musicChrome: false,
-      title: requests[selected]!.kind == PlatformCommentKind.mv
-          ? 'MV评论'
-          : '歌曲评论',
-      subtitle: widget.track.title,
-      child: Column(
-        children: [
-          selector,
-          Expanded(
-            child: BetaSwipePages(
-              key: const ValueKey('source-comments-content'),
-              index: slots.indexOf(selected),
-              length: slots.length,
-              swipeEnabled: sources.length > 1,
-              onChanged: (index) {
-                final source = slots[index];
-                if (requests.containsKey(source) && _selected != source) {
-                  FocusScope.of(context).unfocus();
-                  setState(() => _selected = source);
-                }
-              },
-              itemBuilder: (context, index) {
-                final source = slots[index];
-                return KeyedSubtree(
-                  key: ValueKey(source),
-                  child:
-                      _visited.contains(source) && requests.containsKey(source)
-                      ? _SourceCommentBody(
-                          key: ValueKey(requests[source]!.identity),
-                          request: requests[source]!,
-                        )
-                      : const SizedBox.shrink(),
-                );
-              },
+    final content = LayoutBuilder(
+      builder: (context, bounds) {
+        // At large text sizes or on narrow phones the sources get their own
+        // centered row, so they cannot cover the title or action targets.
+        final sharedHeader =
+            widget.inPlayer &&
+            playerSources.length > 1 &&
+            bounds.maxWidth >=
+                200 + MediaQuery.textScalerOf(context).scale(140);
+        final pager = BetaSwipePages(
+          key: const ValueKey('source-comments-content'),
+          index: slots.indexOf(selected),
+          length: slots.length,
+          swipeEnabled: sources.length > 1,
+          onChanged: (index) {
+            final source = slots[index];
+            if (requests.containsKey(source) && _selected != source) {
+              FocusScope.of(context).unfocus();
+              setState(() => _selected = source);
+            }
+          },
+          itemBuilder: (context, index) {
+            final source = slots[index];
+            return KeyedSubtree(
+              key: ValueKey(source),
+              child: _visited.contains(source) && requests.containsKey(source)
+                  ? _SourceCommentBody(
+                      key: ValueKey(requests[source]!.identity),
+                      request: requests[source]!,
+                      inPlayer: widget.inPlayer,
+                      sharesSourceHeader: sharedHeader,
+                    )
+                  : const SizedBox.shrink(),
+            );
+          },
+        );
+        return Column(
+          children: [
+            if (!sharedHeader) selector,
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  pager,
+                  if (sharedHeader)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 48,
+                      child: selector,
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
+    return widget.inPlayer
+        ? content
+        : PlatformPageFrame(
+            key: const ValueKey('source-comments-frame'),
+            musicChrome: false,
+            title: requests[selected]!.kind == PlatformCommentKind.mv
+                ? 'MV评论'
+                : '歌曲评论',
+            subtitle: widget.track.title,
+            child: content,
+          );
   }
 }
 
 class _SourceCommentBody extends ConsumerWidget {
-  const _SourceCommentBody({required this.request, super.key});
+  const _SourceCommentBody({
+    required this.request,
+    required this.inPlayer,
+    required this.sharesSourceHeader,
+    super.key,
+  });
+
   final SourceCommentRequest request;
+  final bool inPlayer, sharesSourceHeader;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final value = ref.watch(sourceCommentBindingProvider(request));
@@ -368,6 +457,8 @@ class _SourceCommentBody extends ConsumerWidget {
         repository: binding.repository,
         sourceCurrent: binding.current,
         embedded: true,
+        inPlayer: inPlayer,
+        sharesSourceHeader: sharesSourceHeader,
         onSourceLogin: () async {
           try {
             await ensureSourceLogin(

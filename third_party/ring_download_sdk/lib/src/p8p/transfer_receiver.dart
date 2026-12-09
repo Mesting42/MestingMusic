@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../core/services/app_upgrade_p2p_piece_store.dart';
 import '../core/services/app_upgrade_p2p_protocol.dart';
 import 'diagnostics.dart';
 import 'leases.dart';
@@ -18,8 +19,10 @@ class P8PTransferTicket {
   final _stopped = Completer<void>();
   Future<void> get verified => _verified.future;
   Future<void> get stopped => _stopped.future;
-  Uint8List? _buffer;
+  ReceivedPieceBuffer? _buffer;
   int _received = 0;
+  int _discardedAfterCancel = 0;
+  bool get drainingAfterCancel => _discardedAfterCancel > 0;
   int get receivedBytes => _received;
   bool _cancelled = false;
 }
@@ -35,7 +38,9 @@ class P8PTransferReceiver {
     this.onDiagnostic,
     this.onLifecycle,
     this.singleRequest = false,
+    this.observeCancelDrain = false,
     this.onPacedPrefetchReady,
+    this.onBodyProgressMilestone,
   }) {
     if (!P8PTransferProtocol.wireId(book.generation)) {
       throw ArgumentError('P8P generation outside wire bounds');
@@ -49,7 +54,9 @@ class P8PTransferReceiver {
   final P8PDiagnosticObserver? onDiagnostic;
   final P8PLifecycleObserver? onLifecycle;
   final bool singleRequest;
+  final bool observeCancelDrain;
   final void Function()? onPacedPrefetchReady;
+  final void Function()? onBodyProgressMilestone;
   static const _prefetchTailBytes = 128 * 1024;
   bool _firstHeaderObserved = false;
   bool _failureObserved = false;
@@ -221,7 +228,7 @@ class P8PTransferReceiver {
             value['size'] != ticket.lease.bytes) {
           throw const FormatException('p8p_invalid_piece_size');
         }
-        ticket._buffer = Uint8List(ticket.lease.bytes);
+        ticket._buffer = ReceivedPieceBuffer(ticket.lease.bytes);
         if (!_firstHeaderObserved) {
           _firstHeaderObserved = true;
           if (onLifecycle != null) {
@@ -235,7 +242,8 @@ class P8PTransferReceiver {
         if (ticket._buffer == null || ticket._received != ticket.lease.bytes) {
           throw const FormatException('p8p_piece_length_mismatch');
         }
-        if (!writer.submit(ticket.lease, ticket._buffer!)) {
+        final owned = ticket._buffer!.seal(writer.store, ticket.lease.index);
+        if (!writer.submit(ticket.lease, owned)) {
           cancel(ticket);
           return;
         }
@@ -265,9 +273,18 @@ class P8PTransferReceiver {
         }
         return;
       }
-      if (ticket._cancelled) return;
-      if (!book.accepts(ticket.lease)) {
-        cancel(ticket);
+      // The ledger can retire a lease before the next coordinator poll.
+      // Count this first in-flight frame too when it belongs to its tail.
+      if (!ticket._cancelled && !book.accepts(ticket.lease)) cancel(ticket);
+      if (ticket._cancelled) {
+        // Ordered frames may already be in flight ahead of the cancel ACK.
+        // Track only contiguous bytes for this ticket; never retain its body.
+        if (observeCancelDrain &&
+            ticket._received > 0 &&
+            frame.offset == ticket._received + ticket._discardedAfterCancel &&
+            frame.offset + frame.body.length <= ticket.lease.bytes) {
+          ticket._discardedAfterCancel += frame.body.length;
+        }
         return;
       }
       if (ticket._buffer == null ||
@@ -275,13 +292,17 @@ class P8PTransferReceiver {
           ticket._received + frame.body.length > ticket.lease.bytes) {
         throw const FormatException('p8p_invalid_piece_frame');
       }
-      ticket._buffer!.setRange(
-        ticket._received,
-        ticket._received + frame.body.length,
-        frame.body,
-      );
+      ticket._buffer!.add(frame.body);
       final previous = ticket._received;
       ticket._received += frame.body.length;
+      if (onBodyProgressMilestone != null) {
+        // First bytes establish prefix progress. At half a piece the
+        // coordinator can reassess a second request for a proven peer.
+        final half = ticket.lease.bytes ~/ 2;
+        if (previous == 0 || (previous < half && ticket._received >= half)) {
+          onBodyProgressMilestone!();
+        }
+      }
       if (onPacedPrefetchReady != null &&
           !singleRequest &&
           _sourceCapacity == 2 &&

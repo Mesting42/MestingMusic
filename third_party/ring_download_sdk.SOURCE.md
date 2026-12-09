@@ -1,3 +1,9 @@
+# 2026-12-08 Mesting Music Windows 1.0.38 · Ring Download SDK 1.3.5
+
+- Official archive: https://download.csnas.asia/static/ring-download-sdk-1.3.5.zip
+- Archive SHA-256: `9b9860929b82964be8b2353f8c23b168886844363f87c3e48d9afadd13fe5488`
+- Windows retains the existing `music-windows` release identity, EXE handoff and sharing settings.
+
 # 2026-11-27 Mesting Music Windows 1.0.15 · Ring Download SDK 1.2.7
 
 - Official archive: https://download.csnas.asia/static/ring-download-sdk-1.2.7.zip

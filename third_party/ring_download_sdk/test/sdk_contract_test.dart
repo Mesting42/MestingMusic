@@ -33,6 +33,27 @@ void main() {
   });
   tearDown(() async => directory.delete(recursive: true));
 
+  test('receiver-first ICE uses the platform default and accepts overrides', () {
+    expect(
+      const RingDownloadConfig(appId: 'alpha').p8pReceiverFirstIce,
+      Platform.isAndroid || Platform.isWindows,
+    );
+    expect(
+      const RingDownloadConfig(
+        appId: 'alpha',
+        p8pReceiverFirstIce: false,
+      ).p8pReceiverFirstIce,
+      isFalse,
+    );
+    expect(
+      const RingDownloadConfig(
+        appId: 'alpha',
+        p8pReceiverFirstIce: true,
+      ).p8pReceiverFirstIce,
+      isTrue,
+    );
+  });
+
   test('SDK status version matches source package metadata', () async {
     // The same test may be invoked by a host project from its own root.
     // Resolve the imported package instead of reading the host's pubspec.

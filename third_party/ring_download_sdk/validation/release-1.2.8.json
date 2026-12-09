@@ -1,0 +1,178 @@
+{
+  "version": "1.2.8",
+  "channel": "stable",
+  "released_at": "2026-11-28",
+  "based_on_formal_sdk": {
+    "version": "1.2.7",
+    "sha256": "574135da710f36de53b79e63a266247c31ce80ce4864df9705dd6386efdd6253"
+  },
+  "regression": {
+    "formal_full_tests": 825,
+    "passed": true,
+    "raw_log_sha256": "42640aa923d502404b5b6bd0067b27d3b78e7208b91ec02161b0387104bc3ca3",
+    "algorithm_inputs_unchanged": true,
+    "formal_version_only_runtime_delta": true,
+    "formal_version_contract_passed": true,
+    "static_analysis": "passed",
+    "full_825_repeated_for_metadata": false
+  },
+  "android": {
+    "real_native_lab": true,
+    "fixture_bytes": 203230780,
+    "fixture_sha256": "4deeda335e3be186d89e1f3e7cdd9c860a167e0d88db4527a72bbeef563fe5f7",
+    "fixed_pairs": 6,
+    "full_SHA_and_cleanup_passed": true,
+    "original_performance_gates": {
+      "median_improved": true,
+      "worst_not_degraded": true,
+      "longest_verified_gap_not_degraded": true,
+      "longest_persisted_gap_not_degraded": true
+    },
+    "performance": {
+      "baseline": {
+        "median_ms": 16497.5,
+        "worst_ms": 20333,
+        "longest_verified_gap_ms": 932,
+        "longest_persisted_gap_ms": 951,
+        "app_extra_bytes": 6548462,
+        "repeat_reserved_bytes": 1048576
+      },
+      "candidate": {
+        "median_ms": 9993.5,
+        "worst_ms": 11327,
+        "longest_verified_gap_ms": 314,
+        "longest_persisted_gap_ms": 574,
+        "app_extra_bytes": 6302397,
+        "repeat_reserved_bytes": 0
+      }
+    },
+    "median_time_reduction_percent": 39.42415517502652,
+    "B_independent_full_downloads_ms": [
+      24578,
+      23506,
+      21724
+    ],
+    "B_independent_HTTPS_seed_bytes": 0,
+    "stricter_each_mixed_round_every_node_16MiB_passed": false,
+    "all_six_mixed_rounds_B_D_useful": true,
+    "known_under_16MiB_exception": {
+      "round": "02-all",
+      "B_verified_bytes": 7147068,
+      "channel_open_ms": 8644
+    },
+    "sustained_path_review_passed": true,
+    "startup_ICE_timeouts": {
+      "baseline": 2,
+      "candidate": 2
+    },
+    "recovered_startup_ICE": [
+      {
+        "round": "02-all",
+        "startup_timeout_ms": 4337,
+        "channel_open_ms": 8644,
+        "verified_bytes": 7147068
+      },
+      {
+        "round": "10-all",
+        "startup_timeout_ms": 4337,
+        "channel_open_ms": 8604,
+        "verified_bytes": 19729980
+      }
+    ],
+    "installed_host_APKs_replaced": false,
+    "original_APK_restored": true,
+    "B_source_unit_config_unchanged": true
+  },
+  "windows": {
+    "native_build": true,
+    "native_rtc": true,
+    "mock_rtc": false,
+    "public_API": true,
+    "fixture": {
+      "app_slug": "music-windows",
+      "version": "1.0.18",
+      "version_code": 240,
+      "android_version_code": null,
+      "filename": "Mesting-Music-1.0.18-Windows-x64-Setup.exe",
+      "file_size": 93523494,
+      "sha256": "2e103978212de2f46f789ed101a581c54d24ebddab1c22dc75122e97b301a8b9"
+    },
+    "rounds": [
+      {
+        "round": 1,
+        "cancel": false,
+        "passed": true,
+        "disposeMs": 0,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "transferMs": 23019,
+        "sha256": "2e103978212de2f46f789ed101a581c54d24ebddab1c22dc75122e97b301a8b9",
+        "bytes": 93523494,
+        "peerVerifiedBytes": 14880294,
+        "seedVerifiedBytes": 24117248
+      },
+      {
+        "round": 2,
+        "cancel": false,
+        "passed": true,
+        "disposeMs": 0,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "transferMs": 23549,
+        "sha256": "2e103978212de2f46f789ed101a581c54d24ebddab1c22dc75122e97b301a8b9",
+        "bytes": 93523494,
+        "peerVerifiedBytes": 23268902,
+        "seedVerifiedBytes": 22020096
+      },
+      {
+        "round": 3,
+        "cancel": false,
+        "passed": true,
+        "disposeMs": 0,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "transferMs": 21880,
+        "sha256": "2e103978212de2f46f789ed101a581c54d24ebddab1c22dc75122e97b301a8b9",
+        "bytes": 93523494,
+        "peerVerifiedBytes": 22220326,
+        "seedVerifiedBytes": 19922944
+      },
+      {
+        "round": 4,
+        "cancel": true,
+        "passed": true,
+        "disposeMs": 183,
+        "nativeReleaseReceipts": 3,
+        "nativeCleanupErrors": [],
+        "transferMs": null,
+        "sha256": null,
+        "bytes": null,
+        "peerVerifiedBytes": 0,
+        "seedVerifiedBytes": 2097152
+      }
+    ],
+    "installer_executed": false,
+    "native_source_receipt": "f96374fbf98ff61382cd4b482671c6b869d2175d51847e033641672d73f405cc",
+    "raw_receipt_sha256": "ff177f7b777306dcd596c965b408936d8ec16b362b72d1b8ba947e0243a35230",
+    "event_log_sha256": "d9cf798bc6d1dfa7162df5c725bb6ed729e757acffb2eddc692e38a59102fc76"
+  },
+  "resource_contract": {
+    "max_physical_requests": 8,
+    "max_combined_buffers": 32,
+    "max_combined_bytes": 33554432,
+    "selection_lookahead_pieces": 128,
+    "request_deadline_seconds": 8,
+    "repeat_payload_budget_bytes": 2097152,
+    "cancelled_requests_keep_ownership_until_stopped": true,
+    "legacy_low_level_four_slot_callers_supported": true
+  },
+  "HTTPS_immediate": true,
+  "external_COS_independent": true,
+  "public_API_and_wire_unchanged": true,
+  "limitations": [
+    "Initial ICE can still fail and recover; six pairs do not estimate its population frequency. Neither bandwidth saturation nor all-network reliability is established.",
+    "One stricter per-mixed-round 16 MiB node gate remains failed and is preserved; the original sustained path requirement passed using three independent B full downloads. User explicitly deferred occasional startup ICE root-cause work.",
+    "Six fixed Android pairs measure one tablet/network/file, not all-network performance or a population ICE failure rate. Windows trials are functional qualification, not a paired speed comparison.",
+    "Existing installed LifeRing and music APKs do not update themselves when a source SDK is released."
+  ]
+}

@@ -43,6 +43,7 @@ void main() {
     bool failLifecycle = false,
     bool failObserver = false,
     bool Function()? hasRecentHttpsProgress,
+    bool androidMixedDownload = false,
   }) async {
     directory = await Directory.systemTemp.createTemp('p8p-coordinator-');
     payload = Uint8List.fromList(
@@ -92,6 +93,7 @@ void main() {
       hedgeAfter: hedgeAfter,
       stopGrace: stopGrace,
       hasRecentHttpsProgress: hasRecentHttpsProgress,
+      androidMixedDownload: androidMixedDownload,
       onLifecycle: traceLifecycle
           ? (event) {
               lifecycle.add(event);
@@ -208,6 +210,42 @@ void main() {
       expect(coordinator.metrics['requests'], 1);
     },
   );
+
+  test('bootstrap cache hits persist without pricing the HTTPS link', () async {
+    var now = 1000;
+    await setup(2, readClock: () => now);
+    coordinator.add(
+      P8PHttpPieceSource(
+        writer,
+        (_, _) async => throw StateError('expected progress reader'),
+        readWithProgress: (index, _, received) async {
+          final bytes = piece(index);
+          if (index == 0) return store.verifyOwnedPiece(index, bytes);
+          now += 5000;
+          received(bytes.length);
+          return bytes;
+        },
+        mayReadLocalCache: true,
+      ),
+      diagnosticAlias: 'https',
+    );
+    final cached = coordinator.probe(0, 'https')!;
+    await cached.verified;
+    await cached.stopped;
+    await writer.idle;
+    expect(book.persistedBytes, chunk);
+    expect(store.metrics['piece_verify_calls'], 1);
+    expect(coordinator.metrics['source_https_verified_bytes'], chunk);
+    expect(coordinator.hasVerifiedSource('https'), isFalse);
+
+    final network = coordinator.probe(1, 'https')!;
+    await network.verified;
+    await network.stopped;
+    await writer.idle;
+    expect(coordinator.hasVerifiedSource('https'), isTrue);
+    expect(book.complete, isTrue);
+    expect(await store.completeAndVerified(), isTrue);
+  });
 
   test('failed source diagnostics cannot credit verified bytes', () async {
     var now = 0;
@@ -768,6 +806,50 @@ void main() {
     expect(book.request(0, 'node', timeout: const Duration(seconds: 1)), null);
   });
 
+  for (final cause in ['explicit cancellation', 'verified hedge winner']) {
+    test('late HTTP deferral after $cause preserves cancellation', () async {
+      var now = 0;
+      await setup(
+        3,
+        paused: true,
+        readClock: () => now,
+        requestTimeout: const Duration(seconds: 8),
+      );
+      final response = Completer<Uint8List>();
+      final http = P8PHttpPieceSource(writer, (_, _) => response.future);
+      coordinator.add(http, diagnosticAlias: 'https');
+      final request = coordinator.probe(0, 'https')!;
+      final observed = expectLater(
+        request.verified,
+        throwsA(isA<P8PLeaseCancelled>()),
+      );
+      if (cause == 'explicit cancellation') {
+        request.cancel();
+      } else {
+        now = 1000000;
+        final winner = book.request(
+          0,
+          'ordinary',
+          timeout: const Duration(seconds: 8),
+          hedge: true,
+          hedgeAfter: Duration.zero,
+        )!;
+        expect(writer.submit(winner, piece(0)), true);
+        expect(book.accepts(request.lease), false);
+      }
+      final retryCharge = book.repeatReservedBytes;
+      response.completeError(P8PSourceDeferred(const Duration(seconds: 2)));
+      await observed;
+      await request.stopped;
+      expect(coordinator.activeRequestOwners, 0);
+      expect(http.closed, false);
+      expect(coordinator.metrics['source_failures'] ?? 0, 0);
+      expect(coordinator.metrics['source_deferred'] ?? 0, 0);
+      expect(coordinator.metrics['source_https_cancelled'], 1);
+      expect(book.repeatReservedBytes, retryCharge);
+    });
+  }
+
   test(
     'cancellation closes a deferred source without waiting or retrying',
     () async {
@@ -1326,6 +1408,177 @@ void main() {
       expect(coordinator.metrics['source_failures'] ?? 0, 0);
     },
   );
+
+  for (final scenario in [
+    'ack',
+    'no_ack',
+    'deadline',
+    'silent',
+    'disabled',
+    'before_poll',
+    'cold',
+  ]) {
+    test('cancelled RTC body retains its slot until stop: $scenario', () async {
+      var now = 0;
+      await setup(
+        3,
+        paused: true,
+        readClock: () => now,
+        requestTimeout: const Duration(seconds: 8),
+        stopGrace: const Duration(seconds: 1),
+      );
+      final receiver = P8PTransferReceiver(
+        source: 'peer',
+        writer: writer,
+        observeCancelDrain: scenario != 'disabled',
+        send: (_) async {},
+        closeTransport: () async {},
+      );
+      void control(String type, Map<String, Object?> fields) {
+        receiver.acceptControl(jsonEncode({
+          'type': type,
+          'version': 1,
+          'generation': 1,
+          ...fields,
+        }));
+      }
+      final ready = receiver.connect(const Duration(seconds: 1));
+      control('hello', {'sha256': manifest.sha256, 'max_inflight': 4});
+      await ready;
+      coordinator.add(P8PRtcPieceSource(receiver));
+      final request = coordinator.probe(0, 'peer')!;
+      final id = request.lease.id;
+      final failed = expectLater(request.verified, throwsA(isA<StateError>()));
+      void frame(int generation, int offset) => receiver.acceptBinary(
+        P8PTransferProtocol.encode(generation, id, offset, Uint8List(1024)),
+      );
+      control('piece-start', {'request_id': id, 'index': 0, 'size': chunk});
+      final started = scenario != 'cold';
+      if (started) frame(1, 0);
+      now = scenario == 'deadline' ? 6500000 : 1000000;
+      book.cancel(request.lease);
+      if (scenario == 'before_poll') frame(1, 1024);
+      coordinator.poll();
+      frame(2, 1024); // A different generation cannot extend the grace.
+      frame(1, 0); // Neither can a duplicate.
+      frame(1, 4096); // Or a frame after a gap.
+      expect(request.drainingAfterCancel, scenario == 'before_poll');
+      if (scenario != 'silent') frame(1, started ? 1024 : 0);
+      final draining = started && scenario != 'silent' && scenario != 'disabled';
+      final acknowledges = scenario == 'ack' || scenario == 'before_poll';
+      expect(request.drainingAfterCancel, draining);
+      expect(request.receivedBytes, started ? 1024 : 0);
+      expect(receiver.bufferedBytes, 0);
+      expect(book.reservations, 1);
+
+      now += 1000000;
+      coordinator.poll();
+      expect(receiver.closed, !draining);
+      if (draining) {
+        expect(book.reservations, 1);
+        if (acknowledges) {
+          control('cancelled', {'request_id': id});
+        } else {
+          now = scenario == 'deadline' ? 7999999 : 2999999;
+          coordinator.poll();
+          expect(receiver.closed, isFalse);
+          frame(1, 2048); // Fresh traffic cannot reset the hard limit.
+          now++;
+          coordinator.poll();
+          expect(receiver.closed, isTrue);
+        }
+      }
+      await failed;
+      await request.stopped;
+      expect(book.reservations, 0);
+      expect(book.persistedBytes, 0);
+      expect(book.repeatReservedBytes, 0);
+      if (acknowledges) {
+        expect(receiver.closed, isFalse);
+        final next = coordinator.probe(2, 'peer')!;
+        final fields = {'request_id': next.lease.id, 'index': next.lease.index};
+        final bytes = piece(2);
+        control('piece-start', {...fields, 'size': bytes.length});
+        receiver.acceptBinary(
+          P8PTransferProtocol.encode(1, next.lease.id, 0, bytes),
+        );
+        control('piece-end', fields);
+        await next.verified;
+        await next.stopped;
+      }
+    });
+  }
+
+  for (final scenario in [
+    'verified replacement',
+    'cancel without race',
+    'replacement also cancelled',
+    'seed race',
+  ]) {
+    test('Android late body after $scenario', () async {
+      final ordinary = scenario != 'seed race';
+      var now = 0;
+      await setup(
+        3,
+        paused: true,
+        readClock: () => now,
+        requestTimeout: const Duration(seconds: 8),
+        stopGrace: const Duration(seconds: 1),
+        androidMixedDownload: true,
+      );
+      final receiver = P8PTransferReceiver(
+        source: ordinary ? 'node' : 'server',
+        writer: writer,
+        observeCancelDrain: true,
+        send: (_) async {},
+        closeTransport: () async {},
+      );
+      void control(String type, Map<String, Object?> fields) {
+        receiver.acceptControl(jsonEncode({
+          'type': type, 'version': 1, 'generation': 1, ...fields,
+        }));
+      }
+      final ready = receiver.connect(const Duration(seconds: 1));
+      control('hello', {'sha256': manifest.sha256, 'max_inflight': 4});
+      await ready;
+      coordinator.add(P8PRtcPieceSource(receiver), ordinaryPeer: ordinary);
+      final request = coordinator.probe(0, receiver.source)!;
+      final id = request.lease.id;
+      final failed = expectLater(request.verified, throwsA(isA<StateError>()));
+      control('piece-start', {'request_id': id, 'index': 0, 'size': chunk});
+      void frame(int offset) => receiver.acceptBinary(
+        P8PTransferProtocol.encode(1, id, offset, Uint8List(1024)),
+      );
+      frame(0);
+      if (scenario == 'cancel without race') {
+        book.cancel(request.lease);
+      } else {
+        final replacement = coordinator.claimCachedPrefix(0)!;
+        if (scenario == 'replacement also cancelled') {
+          book.cancel(replacement);
+          book.acknowledgeStopped(replacement);
+          book.cancel(request.lease);
+        } else {
+          expect(writer.submit(replacement, piece(0)), isTrue);
+        }
+      }
+      coordinator.poll();
+      frame(1024);
+      expect(request.drainingAfterCancel, isTrue);
+      now = const Duration(seconds: 1).inMicroseconds;
+      coordinator.poll();
+      final getsExtraGrace = scenario == 'verified replacement';
+      expect(receiver.closed, !getsExtraGrace);
+      if (getsExtraGrace) {
+        expect(book.leasePhase(request.lease), P8PLeasePhase.cancelling);
+        control('cancelled', {'request_id': id});
+      }
+      await failed;
+      await request.stopped;
+      expect(book.leasePhase(request.lease), isNull);
+      expect(request.receivedBytes, 1024);
+    });
+  }
 
   for (final scenario in ['ack', 'no_ack', 'repeat', 'alternative']) {
     final acknowledge = scenario != 'no_ack';

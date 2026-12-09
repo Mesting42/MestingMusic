@@ -127,6 +127,11 @@ class BetaAnchoredMenu<T> extends StatefulWidget {
     required this.onSelected,
     this.minimumWidth = 90,
     this.matchTriggerWidth = false,
+    this.itemLabel,
+    this.isSelected,
+    this.sectionBreakBefore,
+    this.menuWidth,
+    this.triggerIcon,
     super.key,
   });
   final String tooltip;
@@ -134,8 +139,18 @@ class BetaAnchoredMenu<T> extends StatefulWidget {
   final List<T> values;
   final String Function(T) label;
   final ValueChanged<T> onSelected;
+
+  /// Combined menus can keep one trigger label and mark both active sections.
   final double minimumWidth;
   final bool matchTriggerWidth;
+  final String Function(T)? itemLabel;
+  final bool Function(T)? isSelected, sectionBreakBefore;
+  final double? menuWidth;
+
+  /// An icon trigger retains the caller's toolbar geometry while using this
+  /// same glass menu and selection animation.
+  final IconData? triggerIcon;
+
   @override
   State<BetaAnchoredMenu<T>> createState() => _BetaAnchoredMenuState<T>();
 }
@@ -145,8 +160,12 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
 
   // All compact filters share the same 90 dp menu at default text size.
   double _width(BuildContext context) =>
-      widget.minimumWidth +
+      (widget.menuWidth ?? widget.minimumWidth) +
       (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 22) * 4;
+
+  String _itemLabel(T value) => (widget.itemLabel ?? widget.label)(value);
+  bool _isSelected(T value) =>
+      widget.isSelected?.call(value) ?? value == widget.value;
 
   Future<void> _open() async {
     final box = _anchor.currentContext!.findRenderObject()! as RenderBox;
@@ -156,7 +175,6 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
         // Filter menus do not edit text. Taking route focus and restoring it
         // reopens an IME that Android Back hid while its editor stayed focused.
         requestFocus: false,
-        // Share the Android comment filter's reversible geometry on Windows.
         anchor: box.localToGlobal(Offset.zero) & box.size,
         width: widget.matchTriggerWidth
             ? box.size.width
@@ -167,10 +185,12 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final value in widget.values)
+              for (final value in widget.values) ...[
+                if (widget.sectionBreakBefore?.call(value) ?? false)
+                  const Divider(height: 1, indent: 9, endIndent: 9),
                 Semantics(
                   button: true,
-                  selected: value == widget.value,
+                  selected: _isSelected(value),
                   child: InkWell(
                     onTap: () => Navigator.pop(menu, value),
                     child: ConstrainedBox(
@@ -184,11 +204,11 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
                           children: [
                             Expanded(
                               child: Text(
-                                widget.label(value),
+                                _itemLabel(value),
                                 style: const TextStyle(fontSize: 13),
                               ),
                             ),
-                            if (value == widget.value) ...[
+                            if (_isSelected(value)) ...[
                               const SizedBox(width: 3),
                               const Icon(Icons.check_rounded, size: 16),
                             ],
@@ -198,6 +218,7 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),
@@ -229,7 +250,9 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       menuPadding: const EdgeInsets.symmetric(vertical: 6),
       items: [
-        for (final value in widget.values)
+        for (final value in widget.values) ...[
+          if (widget.sectionBreakBefore?.call(value) ?? false)
+            const PopupMenuDivider(),
           PopupMenuItem<T>(
             value: value,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -241,7 +264,7 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
                 ],
                 Expanded(
                   child: Text(
-                    widget.label(value),
+                    _itemLabel(value),
                     maxLines: 1,
                     style: const TextStyle(
                       fontSize: MusicTypography.subheadlineSize,
@@ -252,70 +275,75 @@ class _BetaAnchoredMenuState<T> extends State<BetaAnchoredMenu<T>> {
               ],
             ),
           ),
+        ],
       ],
     );
     if (mounted && selected != null) widget.onSelected(selected);
   }
 
   @override
-  Widget build(BuildContext context) =>
-      isWindowsDesktop || DistributionChannel.isBeta
-      ? Tooltip(
-          message: widget.tooltip,
-          child: BetaGlassButton(
-            key: _anchor,
-            label: widget.tooltip,
-            height: 44,
-            onPressed: _open,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    widget.label(widget.value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    if (widget.triggerIcon case final icon?) {
+      return IconButton(
+        key: _anchor,
+        tooltip: widget.tooltip,
+        onPressed: _open,
+        icon: Icon(icon, size: 18),
+      );
+    }
+    return isWindowsDesktop || DistributionChannel.isBeta
+        ? Tooltip(
+            message: widget.tooltip,
+            child: BetaGlassButton(
+              key: _anchor,
+              label: widget.tooltip,
+              height: 44,
+              onPressed: _open,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.label(widget.value),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(Icons.expand_more_rounded, size: 18),
-              ],
+                  const SizedBox(width: 6),
+                  const Icon(Icons.expand_more_rounded, size: 18),
+                ],
+              ),
             ),
-          ),
-        )
-      : Tooltip(
-          message: widget.tooltip,
-          child: TextButton(
-            key: _anchor,
-            onPressed: _open,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(90, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              foregroundColor: Theme.of(context).colorScheme.onSurface,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerLow,
-              shape: const StadiumBorder(),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // The label can shrink when adjacent filters share a narrow row.
-                Flexible(
-                  child: Text(
+          )
+        : Tooltip(
+            message: widget.tooltip,
+            child: TextButton(
+              key: _anchor,
+              onPressed: _open,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(90, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                foregroundColor: Theme.of(context).colorScheme.onSurface,
+                backgroundColor: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerLow,
+                shape: const StadiumBorder(),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
                     widget.label(widget.value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: MusicTypography.subheadlineSize,
                       fontWeight: MusicTypography.bodyWeight,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(Icons.expand_more_rounded, size: 18),
-              ],
+                  const SizedBox(width: 6),
+                  const Icon(Icons.expand_more_rounded, size: 18),
+                ],
+              ),
             ),
-          ),
-        );
+          );
+  }
 }

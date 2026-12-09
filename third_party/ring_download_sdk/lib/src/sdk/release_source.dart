@@ -180,22 +180,7 @@ RingDownloadRequest parseHostedRelease(
     androidVersionCode: windows ? null : build,
     versionCode: windows ? build : null,
     etag: etag,
-    releaseNotes: _hostedReleaseNotes(
-      data['release_notes'] ?? data['releaseNotes'],
-    ),
   );
   request.validate(appId: appId);
   return request;
-}
-
-// Ignore malformed optional copy without blocking a verified download.
-List<String> _hostedReleaseNotes(Object? value) {
-  if (value is! List) return const [];
-  return List.unmodifiable(
-    value
-        .whereType<String>()
-        .map((note) => note.trim())
-        .where((note) => note.isNotEmpty && note.length <= 1000)
-        .take(40),
-  );
 }

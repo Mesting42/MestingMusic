@@ -698,6 +698,8 @@ class _MusicPresentation extends ConsumerWidget {
                       appRouter.routeInformationProvider.value.uri.path;
                   return DesktopWindowChrome(
                     style: captionStyle,
+                    navigatorKey: appRootNavigatorKey,
+                    preferences: ref.watch(sharedPreferencesProvider),
                     overPlayer: appRootCaptionOverPlayer,
                     integrated:
                         path == '/player' ||

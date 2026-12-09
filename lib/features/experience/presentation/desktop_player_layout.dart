@@ -18,6 +18,7 @@ class DesktopPlayerLayout extends StatelessWidget {
     required this.detailSwitch,
     required this.showCompactDetail,
     this.queueSelected = false,
+    this.commentsSelected = false,
     this.roomHeader,
     this.quality,
     super.key,
@@ -32,7 +33,13 @@ class DesktopPlayerLayout extends StatelessWidget {
       detail,
       detailSwitch;
   final bool showCompactDetail;
-  final bool queueSelected;
+  final bool queueSelected, commentsSelected;
+
+  String get _detailId => queueSelected
+      ? 'queue'
+      : commentsSelected
+      ? 'comments'
+      : 'lyrics';
   final Widget? roomHeader, quality;
 
   Widget _playback({bool wide = false}) => Column(
@@ -212,7 +219,7 @@ class DesktopPlayerLayout extends StatelessWidget {
                                     child: _switchDetail(
                                       context,
                                       detail,
-                                      id: queueSelected ? 'queue' : 'lyrics',
+                                      id: _detailId,
                                     ),
                                   ),
                                 ),
@@ -228,11 +235,7 @@ class DesktopPlayerLayout extends StatelessWidget {
                     : _switchDetail(
                         context,
                         compactDetail ? detail : _player(),
-                        id: queueSelected
-                            ? 'queue'
-                            : compactDetail
-                            ? 'lyrics'
-                            : 'player',
+                        id: compactDetail ? _detailId : 'player',
                       ),
               ),
               if (compactDetail)

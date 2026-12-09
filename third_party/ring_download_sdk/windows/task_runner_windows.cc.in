@@ -1,0 +1,59 @@
+#include <utility>
+@upstream_before_queue@
+namespace {
+
+// The upstream hidden window handles WM_NULL by draining this runner. A
+// sent message or an owner-thread timer can wake it if posted-message quota
+// is exhausted. Never invoke its callbacks on the producing thread.
+void CALLBACK RetryWake(HWND window, UINT, UINT_PTR timer, DWORD) {
+  KillTimer(window, timer);
+  SendMessageW(window, WM_NULL, 0, 0);
+}
+
+void WakeRunner(HWND window) {
+  if (PostMessageW(window, WM_NULL, 0, 0)) return;
+  const DWORD error = GetLastError();
+  if (window && error == ERROR_NOT_ENOUGH_QUOTA) {
+    const DWORD owner = GetWindowThreadProcessId(window, nullptr);
+    if (owner == GetCurrentThreadId()) {
+      if (SetTimer(window, 1, USER_TIMER_MINIMUM, RetryWake)) return;
+    } else if (owner && SendNotifyMessageW(window, WM_NULL, 0, 0)) {
+      return;
+    }
+  }
+  std::cerr << "Failed to wake WebRTC task runner; error_code: " << error
+            << std::endl;
+}
+
+}  // namespace
+
+void TaskRunnerWindows::EnqueueTask(TaskClosure task) {
+  {
+    std::lock_guard<std::mutex> lock(tasks_mutex_);
+    tasks_.push(std::move(task));
+  }
+  WakeRunner(window_handle_);
+}
+
+void TaskRunnerWindows::ProcessTasks() {
+  // Keep callbacks on the platform thread, in FIFO dispatch order. Never run
+  // an encoder or platform callback with receive producers locked out.
+  for (int processed = 0; processed < 32; ++processed) {
+    TaskClosure task;
+    {
+      std::lock_guard<std::mutex> lock(tasks_mutex_);
+      if (tasks_.empty()) return;
+      task = std::move(tasks_.front());
+      tasks_.pop();
+    }
+    task();
+  }
+  // Give other Windows messages a turn even under sustained RTC traffic.
+  {
+    std::lock_guard<std::mutex> lock(tasks_mutex_);
+    if (tasks_.empty()) return;
+  }
+  WakeRunner(window_handle_);
+}
+
+@upstream_after_queue@

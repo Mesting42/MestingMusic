@@ -56,12 +56,20 @@ DesktopWindowChrome::DesktopWindowChrome(HWND window, HWND view,
           result->Success(flutter::EncodableValue(IsZoomed(window_) != FALSE));
           return;
         }
+        if (call.method_name() == "enableCloseConfirmation") {
+          confirm_close_ = true;
+          result->Success();
+          return;
+        }
         WPARAM command;
         if (call.method_name() == "minimize") {
           command = SC_MINIMIZE;
         } else if (call.method_name() == "toggleMaximize") {
           command = IsZoomed(window_) ? SC_RESTORE : SC_MAXIMIZE;
         } else if (call.method_name() == "close") {
+          // Flutter confirmed the exit, or the updater has already obtained
+          // explicit consent. Let the resulting WM_CLOSE reach the runner.
+          close_approved_ = true;
           command = SC_CLOSE;
         } else {
           result->NotImplemented();
@@ -113,6 +121,12 @@ LRESULT DesktopWindowChrome::HitTest(HWND window, LPARAM lparam) {
 void DesktopWindowChrome::SetMinimumSize(HWND window, MINMAXINFO* limits) {
   limits->ptMinTrackSize.x = Pixels(window, 500);
   limits->ptMinTrackSize.y = Pixels(window, 405);
+}
+
+bool DesktopWindowChrome::RequestCloseConfirmation() {
+  if (!confirm_close_ || close_approved_) return false;
+  channel_.InvokeMethod("requestClose", nullptr);
+  return true;
 }
 
 void DesktopWindowChrome::NotifyWindowSize() {

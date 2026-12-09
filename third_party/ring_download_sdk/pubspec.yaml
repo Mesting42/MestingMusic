@@ -1,6 +1,6 @@
 name: ring_download_sdk
 description: Verified HTTPS and bounded peer-assisted Android and Windows downloads for Flutter.
-version: 1.2.7
+version: 1.3.5
 publish_to: none
 environment:
   sdk: '>=3.10.8 <4.0.0'
@@ -11,6 +11,8 @@ dependencies:
   dio: ^5.7.0
   flutter_webrtc: 1.6.2+hotfix.3
   crypto: ^3.0.6
+  ffi: ^2.2.0
+  jni: ^1.1.0
   path: ^1.9.1
   path_provider: ^2.1.4
   shared_preferences: ^2.2.3
@@ -29,3 +31,4 @@ flutter:
       windows:
         dartPluginClass: RingDownloadSdkWindows
         dartFileName: ring_download_sdk_windows.dart
+        ffiPlugin: true

@@ -108,6 +108,7 @@ class _CompactPlayerMenuContentState extends State<CompactPlayerMenuContent> {
   ];
   static const _appearance = {
     'player-orientation',
+    'fullscreen-cover',
     'lyric-visuals',
     'lyric-timing',
     'landscape-panel',

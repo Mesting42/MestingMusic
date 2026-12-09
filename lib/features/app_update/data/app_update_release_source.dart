@@ -12,14 +12,20 @@ abstract interface class AppUpdateReleaseSource {
 /// Public Ring Download metadata only. No administrator account, publishing
 /// credential, user login or P2P SDK belongs in this read-only client.
 class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
-  CsnasUpdateReleaseSource({required this.client, required this.packageName});
+  CsnasUpdateReleaseSource({
+    required this.client,
+    required this.packageName,
+    this.windows = false,
+  });
+  final bool windows;
+  String get _slug => windows ? 'music-windows' : 'music';
   final http.Client client;
   final String packageName;
   static final healthUrl = Uri.parse(
     'https://download.csnas.asia/api/app/music/health',
   );
 
-  static bool isDownloadUrl(Uri uri) =>
+  static bool isDownloadUrl(Uri uri, {String slug = 'music'}) =>
       uri.scheme == 'https' &&
       uri.port == 443 &&
       uri.userInfo.isEmpty &&
@@ -28,7 +34,7 @@ class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
         'download.csnas.asia',
         'download1.csnas.asia',
       }.contains(uri.host) &&
-      uri.path == '/music/download';
+      uri.path == '/$slug/download';
 
   @override
   Future<AppUpdateManifest> latest() async {
@@ -36,6 +42,7 @@ class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
       final response = await client
           .get(
             healthUrl.replace(
+              path: '/api/app/$_slug/health',
               queryParameters: {
                 't': '${DateTime.now().millisecondsSinceEpoch}',
               },
@@ -58,10 +65,21 @@ class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (data is! Map<String, dynamic> ||
           data['status'] != 'ok' ||
-          data['app_slug'] != 'music') {
+          data['app_slug'] != _slug) {
         throw const FormatException();
       }
-      final code = data['android_version_code'];
+      // SDK 1.3.5 exposes transfer identity only. The public metadata still
+      // carries publisher notes and the platform-specific build number.
+      if (windows &&
+          (data['platform'] != 'windows' ||
+              data['artifact_type'] != 'exe' ||
+              !'${data['filename'] ?? ''}'.toLowerCase().endsWith('.exe') ||
+              data['android_version_code'] != null ||
+              (data['android_version_code_major'] ?? 0) != 0 ||
+              data['android_long_version_code'] != null)) {
+        throw const FormatException();
+      }
+      final code = data[windows ? 'version_code' : 'android_version_code'];
       final size = data['file_size'];
       final name = data['version'];
       final hash = data['sha256'];
@@ -74,19 +92,20 @@ class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
           : null;
       if (code is! int ||
           code <= 0 ||
+          (windows && code > 0x7fffffff) ||
           size is! int ||
           size <= 0 ||
-          size > 350 * 1024 * 1024 ||
+          size > (windows ? 1024 : 350) * 1024 * 1024 ||
           name is! String ||
           name.trim().isEmpty ||
           name.length > 40 ||
           hash is! String ||
           !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash) ||
           primary == null ||
-          !isDownloadUrl(primary) ||
+          !isDownloadUrl(primary, slug: _slug) ||
           (backupText is String &&
               backupText.isNotEmpty &&
-              (backup == null || !isDownloadUrl(backup)))) {
+              (backup == null || !isDownloadUrl(backup, slug: _slug)))) {
         throw const FormatException();
       }
       final etag = data['etag'];
@@ -122,7 +141,7 @@ class CsnasUpdateReleaseSource implements AppUpdateReleaseSource {
       );
       final bundled = notesForMusicVersion(name);
       if (notes.isEmpty && bundled.isNotEmpty) notes = bundled;
-      if (notes.isEmpty) {
+      if (!windows && notes.isEmpty) {
         notes = await PublicApkReleaseNotes(client)
             .load(manifest)
             .timeout(const Duration(seconds: 10), onTimeout: () => const []);

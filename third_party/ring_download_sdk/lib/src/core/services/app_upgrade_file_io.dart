@@ -3,9 +3,11 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'app_upgrade_native_hash.dart';
+import 'app_upgrade_windows_hash.dart';
 
 /// Always scans the current file. Android app-private files may use the native
-/// worker; unsupported paths/platforms retain the original isolated Dart scan.
+/// worker; Windows uses a system hash in an isolate. Unsupported platforms and
+/// unavailable accelerators retain the original isolated Dart scan.
 /// Callers retain their independent size/digest and installation-time checks.
 Future<String> appUpgradeFileSha256(
   String filePath, {
@@ -27,10 +29,20 @@ Future<String> appUpgradeFileSha256(
     if (native != null) return native;
   }
   if (cancelled) throw const FileSystemException('file_hash_cancelled');
+  if (Platform.isWindows) {
+    final native = await _windowsFileSha256(filePath);
+    if (cancelled) throw const FileSystemException('file_hash_cancelled');
+    if (native != null) return native;
+  }
   final digest = await _dartFileSha256(filePath);
   if (cancelled) throw const FileSystemException('file_hash_cancelled');
   return digest;
 }
+
+Future<String?> _windowsFileSha256(String filePath) => Isolate.run(
+  () => AppUpgradeWindowsHash.tryFile(filePath),
+  debugName: 'app-upgrade-windows-sha256',
+);
 
 // Keep this closure independent of channel/cancellation state in its caller.
 Future<String> _dartFileSha256(String filePath) => Isolate.run(

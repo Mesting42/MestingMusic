@@ -3,10 +3,7 @@ import 'dart:io';
 
 import 'package:ring_download_sdk/ring_download_sdk.dart';
 
-import '../../../core/platform/distribution_channel.dart';
 import '../domain/app_update_models.dart';
-import '../domain/release_history.dart';
-import 'app_update_release_source.dart';
 import 'app_update_repository.dart';
 
 /// One lifecycle-aware SDK instance for Music's update feature. No user login,
@@ -18,7 +15,7 @@ abstract interface class AppUpdateStatisticsSource {
 }
 
 class RingAppUpdateTransport extends AppUpdateDownloadTransport
-    implements AppUpdateStatisticsSource, AppUpdateReleaseSource {
+    implements AppUpdateStatisticsSource {
   RingAppUpdateTransport({
     required UpdateDirectoryProvider directoryProvider,
     RingDownloadSdk Function(RingDownloadConfig)? sdkFactory,
@@ -89,43 +86,6 @@ class RingAppUpdateTransport extends AppUpdateDownloadTransport
     } catch (_) {
       _sdkFuture = null; // A temporary storage failure remains retryable.
       rethrow;
-    }
-  }
-
-  /// Windows compares the service's generic build code, never Android's code.
-  @override
-  Future<AppUpdateManifest> latest() async {
-    try {
-      final release = await (await _sdk()).latestRelease();
-      final build = release.versionCode;
-      if (build == null ||
-          build <= 0 ||
-          release.url.path != '/$_appId/download') {
-        throw const AppUpdateException('Windows 发布信息不完整', code: 'manifest');
-      }
-      return AppUpdateManifest(
-        packageName: DistributionChannel.packageName,
-        versionName: release.version,
-        versionCode: build,
-        minimumVersionCode: 1,
-        mandatory: false,
-        title: '发现新版本',
-        releaseNotes: release.releaseNotes.isNotEmpty
-            ? release.releaseNotes
-            : notesForMusicVersion(release.version),
-        apkUrl: release.url,
-        apkBackupUrl: release.backupUrl,
-        downloadEtag: release.etag,
-        sha256: release.sha256,
-        sizeBytes: release.fileSize,
-        publishedAt: DateTime.now().toUtc(),
-      );
-    } on RingDownloadException catch (error) {
-      throw switch (error.code) {
-        RingDownloadError.invalidMetadata || RingDownloadError.invalidRequest =>
-          const AppUpdateException('Windows 发布信息不完整', code: 'manifest'),
-        _ => const AppUpdateException('无法连接 Windows 更新服务', code: 'network'),
-      };
     }
   }
 

@@ -27,6 +27,20 @@ void main() {
   );
   setUp(() => now = 0);
 
+  test('race admission preserves an attempt and prices the real tail', () {
+    final book = make(attempts: 3);
+    expect(book.repeatBytesForStartAndRetry(3), 3);
+    final first = book.request(3, 'peer', timeout: timeout)!;
+    book.cancel(first);
+    book.acknowledgeStopped(first);
+    expect(book.repeatBytesForStartAndRetry(3), 6);
+    final second = book.request(3, 'seed', timeout: timeout)!;
+    book.cancel(second);
+    book.acknowledgeStopped(second);
+    expect(book.canRetry(3), isTrue);
+    expect(book.repeatBytesForStartAndRetry(3), isNull);
+  });
+
   test(
     'diagnostic view distinguishes cancelling loser from ready winner of same piece',
     () {
@@ -115,6 +129,21 @@ void main() {
     expect(() => make(repeat: -1), throwsArgumentError);
     expect(() => make(persisted: 5), throwsArgumentError);
     expect(() => make(budget: Duration.zero), throwsArgumentError);
+  });
+
+  test('late bodyless hedge refund after the winner was committed', () {
+    final book = make(repeat: 4);
+    final original = book.request(0, 'node', timeout: timeout)!;
+    now = 1100000;
+    final admission = book.request(0, 'https', timeout: timeout, hedge: true)!;
+    expect(book.rejectAdmission(admission), isTrue);
+    expect(book.verified(original), isTrue);
+    book.persisted(book.beginWrite()!);
+    expect(book.repeatReservedBytes, 4);
+    expect(book.acknowledgeStopped(admission), isTrue);
+    expect(book.repeatReservedBytes, 0);
+    expect(book.persistedPieces, 1);
+    expect(book.acknowledgeStopped(admission), isFalse);
   });
 
   test('bodyless admission exemptions are bounded across the entire task', () {

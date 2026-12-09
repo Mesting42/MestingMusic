@@ -51,11 +51,17 @@ class P8PLeaseBook {
     required this.pieceBytes,
     required int Function() clockMicros,
     this.maxReservations = 4,
+    int? prefetchWindowPieces,
+    int? prefetchLookaheadPieces,
     this.maxAttempts = 3,
     this.repeatBudgetBytes = 0,
     this.taskBudget = const Duration(minutes: 5),
     int persistedPieces = 0,
-  }) : _clock = clockMicros,
+  }) : maxBufferedReservations = prefetchWindowPieces ?? maxReservations,
+       lookaheadPieces =
+           prefetchLookaheadPieces ?? prefetchWindowPieces ?? maxReservations,
+       prefetchEnabled = prefetchWindowPieces != null,
+       _clock = clockMicros,
        _persisted = persistedPieces {
     if (contentKey.isEmpty ||
         contentKey.length > 1024 ||
@@ -65,7 +71,12 @@ class P8PLeaseBook {
         pieceBytes < 1 ||
         pieceBytes > 1024 * 1024 ||
         maxReservations < 1 ||
-        maxReservations > 4 ||
+        maxReservations > (prefetchEnabled ? 8 : 4) ||
+        maxBufferedReservations < maxReservations ||
+        maxBufferedReservations > 32 ||
+        lookaheadPieces < maxBufferedReservations ||
+        lookaheadPieces > 256 ||
+        (prefetchLookaheadPieces != null && !prefetchEnabled) ||
         maxAttempts < 1 ||
         maxAttempts > 8 ||
         repeatBudgetBytes < 0 ||
@@ -81,12 +92,21 @@ class P8PLeaseBook {
   final String contentKey, fileSha256;
   final int generation, fileBytes, pieceBytes;
   final int maxReservations, maxAttempts, repeatBudgetBytes;
+  // Selection distance is not an allocation. A distant slow request can run
+  // while the prefix advances, without retaining a payload for every skipped
+  // index. Ready payloads and physical owners still share the independent cap.
+  final int lookaheadPieces;
+  final bool prefetchEnabled;
+  final int maxBufferedReservations;
   final Duration taskBudget;
   final int Function() _clock;
   final _leases = <int, P8PLease>{};
   final _cancelling = <int>{};
   final _admissionRejected = <int>{};
   final _ready = <int, P8PLease>{};
+  // Receipts only, never payloads. The lookahead bound also bounds this map.
+  final _writtenAhead = <int, P8PLease>{};
+  int _aheadBytes = 0;
   final _attempts = <int, int>{};
   late final int _taskDeadline;
   int _lastNow = 0, _nextId = 0, _repeatReserved = 0, _persisted;
@@ -98,10 +118,17 @@ class P8PLeaseBook {
   int get pieceCount => (fileBytes + pieceBytes - 1) ~/ pieceBytes;
   int get persistedPieces => _persisted;
   int get persistedBytes => (_persisted * pieceBytes).clamp(0, fileBytes);
+  int get writtenBytes => persistedBytes + _aheadBytes;
+  int get writtenAheadPieces => _writtenAhead.length;
+  int get verifiedPendingPieces => readyReservations + writtenAheadPieces;
+  int get remainingNetworkPieces =>
+      pieceCount - _persisted - verifiedPendingPieces;
   int get repeatReservedBytes => _repeatReserved;
   bool get closed => _closed;
   bool get complete => _persisted == pieceCount;
   int get reservations => _leases.length + _ready.length;
+  int get activeReservations => _leases.length;
+  int get readyReservations => _ready.length;
 
   /// An immutable bounded ownership view. Reading it never expires a lease.
   List<P8PReservationSnapshot> get diagnosticReservations => List.unmodifiable([
@@ -135,7 +162,9 @@ class P8PLeaseBook {
 
   P8PPiecePhase phase(int index) {
     if (sizeOf(index) == 0) throw RangeError.index(index, this, 'index');
-    if (index < _persisted) return P8PPiecePhase.persisted;
+    if (index < _persisted || _writtenAhead.containsKey(index)) {
+      return P8PPiecePhase.persisted;
+    }
     if (_writing?.index == index) return P8PPiecePhase.writing;
     if (_ready.containsKey(index)) return P8PPiecePhase.ready;
     return _leases.values.any((lease) => lease.index == index)
@@ -158,9 +187,12 @@ class P8PLeaseBook {
     if (_closed ||
         complete ||
         now >= _taskDeadline ||
-        reservations >= maxReservations ||
+        activeReservations >= maxReservations ||
+        reservations >= maxBufferedReservations ||
         sizeOf(index) == 0 ||
         index < _persisted ||
+        (prefetchEnabled && index >= _persisted + lookaheadPieces) ||
+        _writtenAhead.containsKey(index) ||
         _ready.containsKey(index) ||
         source.isEmpty ||
         source.length > 128 ||
@@ -213,6 +245,56 @@ class P8PLeaseBook {
         attempts > 0 &&
         attempts < maxAttempts &&
         _repeatReserved + sizeOf(index) <= repeatBudgetBytes;
+  }
+
+  /// Repeat bytes required to start this piece and still replace it once if
+  /// its transport closes. A first attempt uses only a physical reservation.
+  int? repeatBytesForStartAndRetry(int index) {
+    final attempts = _attempts[index] ?? 0;
+    final bytes = sizeOf(index);
+    if (bytes == 0 || attempts + 2 > maxAttempts) return null;
+    return attempts == 0 ? bytes : 2 * bytes;
+  }
+
+  /// A missing writable prefix cannot use later pieces when its attempts or
+  /// finite repeat credit are exhausted. This query never releases ownership,
+  /// refunds credit or changes the deadline. A trusted zero-body HTTP owner may
+  /// still receive an admission rejection and refund its charged repeat only
+  /// after physical stop; price those limited possible refunds conservatively.
+  bool hasUnrecoverablePrefix({
+    Iterable<P8PLease> pendingBodylessAdmissions = const [],
+  }) {
+    if (_closed || complete || phase(_persisted) != P8PPiecePhase.missing) {
+      return false;
+    }
+    final attempts = _attempts[_persisted] ?? 0;
+    if (attempts == 0) return false;
+    if (attempts >= maxAttempts) return true;
+    var refund = 0;
+    final admissionSlots = 2 - _admissionRejections;
+    final possibleRefunds = <int>[];
+    final counted = <int>{};
+    for (final lease in pendingBodylessAdmissions) {
+      if (!counted.add(lease.id) ||
+          !identical(_leases[lease.id], lease) ||
+          lease.source != 'https' ||
+          !lease._repeatCharged) {
+        continue;
+      }
+      if (_admissionRejected.contains(lease.id)) {
+        refund += lease.bytes;
+      } else if (!_cancelling.contains(lease.id)) {
+        possibleRefunds.add(lease.bytes);
+      }
+    }
+    // One remaining rejection may apply to either live HTTP request. Wait
+    // whenever the largest legal refund can restore the missing prefix; the
+    // caller's iteration order cannot rule out that still-possible recovery.
+    possibleRefunds.sort((a, b) => b.compareTo(a));
+    for (final bytes in possibleRefunds.take(admissionSlots)) {
+      refund += bytes;
+    }
+    return _repeatReserved - refund + sizeOf(_persisted) > repeatBudgetBytes;
   }
 
   bool accepts(P8PLease lease) =>
@@ -268,11 +350,13 @@ class P8PLeaseBook {
     }
     _leases.remove(lease.id);
     if (_admissionRejected.remove(lease.id)) {
-      final attempts = _attempts[lease.index]! - 1;
-      if (attempts == 0) {
+      // A competing owner can commit and retire the index before this
+      // bodyless HTTP request physically stops. Its refund still applies.
+      final attempts = _attempts[lease.index];
+      if (attempts == null || attempts <= 1) {
         _attempts.remove(lease.index);
       } else {
-        _attempts[lease.index] = attempts;
+        _attempts[lease.index] = attempts - 1;
       }
       if (lease._repeatCharged) _repeatReserved -= lease.bytes;
     }
@@ -290,23 +374,50 @@ class P8PLeaseBook {
     }
   }
 
-  /// Ready/writing payloads still occupy their reservation until the single
-  /// contiguous writer commits them. Never use sparse file length as progress.
-  P8PWrite? beginWrite() {
+  /// Prefer the first hole. A positioned writer may also drain later buffers,
+  /// freeing their memory reservations without moving the resume boundary.
+  P8PWrite? beginWrite({bool positioned = false}) {
     expire();
     if (_closed || _writing != null) return null;
-    final ready = _ready[_persisted];
+    final ready =
+        _ready[_persisted] ??
+        (positioned && prefetchEnabled && _ready.isNotEmpty
+            ? _ready.values.first
+            : null);
     return ready == null ? null : (_writing = P8PWrite._(ready));
   }
 
-  void persisted(P8PWrite write) {
-    if (!identical(_writing, write) || write.index != _persisted) {
+  /// Return newly contiguous receipts in file order for useful-source credit.
+  List<P8PLease> persisted(P8PWrite write) {
+    if (!identical(_writing, write)) {
       throw StateError('P8P writer ownership changed');
     }
     _ready.remove(write.index);
     _attempts.remove(write.index);
-    _persisted++;
     _writing = null;
+    if (write.index != _persisted) {
+      _writtenAhead[write.index] = write.lease;
+      _aheadBytes += write.lease.bytes;
+      return const [];
+    }
+    final released = [write.lease];
+    _persisted++;
+    while (true) {
+      final next = _writtenAhead.remove(_persisted);
+      if (next == null) break;
+      _aheadBytes -= next.bytes;
+      released.add(next);
+      _persisted++;
+    }
+    return released;
+  }
+
+  void discardWrittenTail() {
+    if (!_closed || _writing != null) {
+      throw StateError('P8P writer still active');
+    }
+    _writtenAhead.clear();
+    _aheadBytes = 0;
   }
 
   void writeFailed(P8PWrite write) {

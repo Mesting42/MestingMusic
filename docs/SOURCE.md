@@ -2,8 +2,8 @@
 
 | 平台 | 维护分支 | 发布标签 |
 | --- | --- | --- |
-| Android 1.2.8（245） | `main` | [`v1.2.8`](https://github.com/Mesting42/MestingMusic/tree/v1.2.8) |
-| Windows 1.0.37（268） | `windows` | [`windows-v1.0.37-268`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.37-268) |
+| Android 1.2.11（249） | `main` | [`v1.2.11`](https://github.com/Mesting42/MestingMusic/tree/v1.2.11) |
+| Windows 1.0.38（269） | `windows` | [`windows-v1.0.38-269`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.38-269) |
 
 每个标签记录该平台的产品源码快照和随版本交付的说明。源码包含 Dart 应用、平台宿主、已跟踪的测试、依赖锁、本地依赖、资源和构建工具。签名材料、本机 SDK 配置、登录数据、构建缓存和内部诊断记录由维护者在仓库外管理。
 

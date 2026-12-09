@@ -1,0 +1,102 @@
+{
+  "version": "1.3.4",
+  "source_commit": "d364cca6ca45683cc9132cf2e822eea1d9393145",
+  "receiver_first_ice_defaults": {
+    "android": true,
+    "windows": true
+  },
+  "android_reference_sdk": "1.3.3",
+  "regression": {
+    "passed": 1041,
+    "suites": 45,
+    "exit_code": 0,
+    "elapsed_ms": 959300,
+    "log_sha256": "22566fc19671d5cf6752ba749fd376473adacc86b56528be03131a81d9586616"
+  },
+  "windows": {
+    "pairs": 6,
+    "baseline": {
+      "verified_rounds": 6,
+      "median_ms": 30874.0,
+      "worst_ms": 36491,
+      "longest_progress_gap_ms": 880,
+      "longest_rtc_sample_gap_ms": 2467,
+      "rounds_with_preliminary_node_evidence": 6,
+      "node_contribution_mib": {
+        "B-home": [
+          41.71,
+          45.0,
+          25.71,
+          37.0,
+          42.71,
+          20.71
+        ],
+        "D-Windows": [
+          0.0,
+          0.0,
+          27.0,
+          0.0,
+          0.0,
+          32.0
+        ]
+      },
+      "ice_connect_timeouts": 8,
+      "stop_grace_exceeded": 0,
+      "bounded_rounds": 6,
+      "qualified_two_peer_rounds": 2
+    },
+    "candidate": {
+      "verified_rounds": 6,
+      "median_ms": 30357.5,
+      "worst_ms": 36219,
+      "longest_progress_gap_ms": 886,
+      "longest_rtc_sample_gap_ms": 2905,
+      "rounds_with_preliminary_node_evidence": 6,
+      "node_contribution_mib": {
+        "B-home": [
+          18.71,
+          23.71,
+          20.71,
+          19.71,
+          21.71,
+          28.71
+        ],
+        "D-Windows": [
+          20.0,
+          23.0,
+          23.0,
+          24.0,
+          25.0,
+          30.0
+        ]
+      },
+      "ice_connect_timeouts": 0,
+      "stop_grace_exceeded": 0,
+      "bounded_rounds": 6,
+      "qualified_two_peer_rounds": 6
+    },
+    "windows_exe": {
+      "rounds": 3,
+      "full_downloads": 1,
+      "cancellations": 2,
+      "native_sha256": true,
+      "installer_not_executed": true
+    },
+    "audit_sha256": "1508a8dd6b3a0a15d137f085b3974bc8218d7c6eec46d38bd021a168ad3a35e5",
+    "webrtc_plugin_dll_sha256": "1fb4addfea7183db717c6db6d49903dca2f3d0915793d81a7957e816e1bfd30e",
+    "gates": {
+      "all_mixed_verified": true,
+      "candidate_every_peer_delivered_16_mib": true,
+      "all_coordinator_bounds_observed": true,
+      "median_faster": true,
+      "worst_round_no_regression": true,
+      "reported_progress_gap_no_regression": false,
+      "windows_exe_and_cancellations": true
+    },
+    "release_exception": {
+      "metric": "longest_reported_progress_gap_ms",
+      "difference_ms": 6,
+      "accepted_by_owner": true
+    }
+  }
+}

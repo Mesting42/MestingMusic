@@ -7,7 +7,7 @@
 <p><strong>An Apple Music–inspired player for Android and Windows, built with Flutter.</strong><br />
 在 Android 和 Windows 上使用网易云音乐、酷狗音乐与汽水音乐，体验 Apple Music 风格的播放器、大字歌词与液态玻璃界面。</p>
 
-[![Flutter 3.41.9](docs/readme-badges/flutter.svg)](docs/BUILD.md) [![Platform: Android and Windows](docs/readme-badges/platform.svg)](#正式版本) [![Android 1.2.8](docs/readme-badges/android.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) [![Windows 1.0.37](docs/readme-badges/windows.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268)
+[![Flutter 3.41.9](docs/readme-badges/flutter.svg)](docs/BUILD.md) [![Platform: Android and Windows](docs/readme-badges/platform.svg)](#正式版本) [![Android 1.2.11](docs/readme-badges/android.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.11) [![Windows 1.0.38](docs/readme-badges/windows.svg)](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.38-269)
 
 <p>
   <a href="docs/SOURCE.md">项目说明</a> ·
@@ -47,15 +47,15 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 | 系统 | 当前正式版 | Release 附件 |
 | --- | --- | --- |
-| Android ARM64 | 1.2.8（245） | [APK 与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.8) |
-| Windows 10/11 x64 | 1.0.37（268） | [安装版、便携版与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.37-268) |
+| Android ARM64 | 1.2.11（249） | [APK 与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/v1.2.11) |
+| Windows 10/11 x64 | 1.0.38（269） | [安装版、便携版与 SHA-256 校验文件](https://github.com/Mesting42/MestingMusic/releases/tag/windows-v1.0.38-269) |
 
 安装、覆盖升级、便携包解压及校验方法见[下载与安装](docs/DOWNLOAD.md)。
 
 ## <img src="docs/readme-icons/history.png" width="23" height="20" alt="" />版本历史
 
-- **Android 1.2.8**　改进头像同步，补齐比奇堡菜单、音乐库、搜索和底部导航配色，调整「我的」页装饰。
-- **Windows 1.0.37**　修复酷狗授权二维码，改进代理连接、好友资料和私信同步，并调整私聊输入区。
+- **Android 1.2.11**　修正横屏播放器玻璃菜单对齐，三列操作等距居中。
+- **Windows 1.0.38**　新增播放器右侧评论、全屏封面和退出确认，并更新 Ring 下载 SDK。
 
 [查看各版本的完整更新记录](CHANGELOG.md)
 
@@ -63,7 +63,7 @@ Mesting Music 是一款面向 Android 和 Windows 的独立音乐播放器。它
 
 ## <img src="docs/readme-icons/features.png" width="23" height="20" alt="" />功能特性
 
-本节对应 Android **1.2.8（245）** 和 Windows **1.0.37（268）**。账号、地区、曲目权益及平台服务状态会影响实际可用性。
+本节对应 Android **1.2.11（249）** 和 Windows **1.0.38（269）**。账号、地区、曲目权益及平台服务状态会影响实际可用性。
 
 ### 网易云音乐
 
@@ -144,8 +144,8 @@ flowchart TD
 
 | 平台 | 源码分支 | 当前发布标签 | 构建产物 |
 | --- | --- | --- | --- |
-| Android | [`main`](https://github.com/Mesting42/MestingMusic/tree/main) | [`v1.2.8`](https://github.com/Mesting42/MestingMusic/tree/v1.2.8) | ARM64 APK |
-| Windows | [`windows`](https://github.com/Mesting42/MestingMusic/tree/windows) | [`windows-v1.0.37-268`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.37-268) | x64 安装程序和便携 ZIP |
+| Android | [`main`](https://github.com/Mesting42/MestingMusic/tree/main) | [`v1.2.11`](https://github.com/Mesting42/MestingMusic/tree/v1.2.11) | ARM64 APK |
+| Windows | [`windows`](https://github.com/Mesting42/MestingMusic/tree/windows) | [`windows-v1.0.38-269`](https://github.com/Mesting42/MestingMusic/tree/windows-v1.0.38-269) | x64 安装程序和便携 ZIP |
 
 维护者从对应平台构建产物，经签名或打包并核对校验值后上传 GitHub Releases。Release 页面源码归档来自同版本标签。 [源码与发布标签](docs/SOURCE.md)
 
@@ -265,13 +265,13 @@ git fetch --tags
 
 ### 2. 检出版本与安装依赖
 
-Android 使用 `git switch --detach v1.2.8`。Windows 使用 `git switch --detach windows-v1.0.37-268`。选好平台后执行 `flutter pub get`。
+Android 使用 `git switch --detach v1.2.11`。Windows 使用 `git switch --detach windows-v1.0.38-269`。选好平台后执行 `flutter pub get`。
 
 ### 3. 构建目标平台
 
 ```powershell
 # Android：将 SDK 路径替换为本机目录
-powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.8 -VersionCode 245 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
+powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.11 -VersionCode 249 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
 
 # Windows：在 Windows 发布标签中运行
 powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1

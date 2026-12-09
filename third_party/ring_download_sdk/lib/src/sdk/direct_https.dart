@@ -142,127 +142,145 @@ class DirectHttpsDownload {
         state = {};
       }
       if (offset == 0 && await partial.exists()) await partial.writeAsBytes([]);
-      final response = await http.get<ResponseBody>(
-        current.toString(),
-        cancelToken: token,
-        options: Options(
-          responseType: ResponseType.stream,
-          followRedirects: false,
-          validateStatus: (_) => true,
-          headers: {
-            'Accept':
-                'application/vnd.android.package-archive, application/octet-stream',
-            'Accept-Encoding': 'identity',
-            if (offset > 0) 'Range': 'bytes=$offset-',
-            if (offset > 0 && _strongEtag(etag)) 'If-Range': etag,
-          },
-        ),
-      );
-      final body = response.data;
-      if (body == null) throw const _IncompleteBody();
-      final status = response.statusCode ?? 0;
-      if (const {301, 302, 303, 307, 308}.contains(status)) {
-        await _discard(body);
-        final location = response.headers.value(HttpHeaders.locationHeader);
-        if (location == null || ++redirects > 5) {
-          throw const RingDownloadException(RingDownloadError.network);
-        }
-        current = current.resolve(location);
-        _validateUrl(current);
-        continue;
-      }
-      if (status == 416 && offset > 0 && !rangeReset) {
-        await _discard(body);
-        rangeReset = true;
-        await partial.writeAsBytes([]);
-        await stateFile.writeAsString('{}', flush: true);
-        continue;
-      }
-      if (status != 200 && status != 206) {
-        await _discard(body);
-        throw _HttpStatus(status);
-      }
-      final contentLength = _length(response.headers);
-      int? responseBytes = contentLength;
-      var total = contentLength ?? 0;
-      if (status == 206) {
-        final range = RegExp(
-          r'^bytes (\d+)-(\d+)/(\d+)$',
-        ).firstMatch(response.headers.value('content-range') ?? '');
-        if (range == null) {
-          await _discard(body);
-          throw const RingDownloadException(RingDownloadError.integrity);
-        }
-        final start = int.parse(range[1]!);
-        final end = int.parse(range[2]!);
-        total = int.parse(range[3]!);
-        responseBytes = end - start + 1;
-        final responseEtag = response.headers.value('etag') ?? '';
-        if (start != offset ||
-            end < start ||
-            end >= total ||
-            (contentLength != null && contentLength != responseBytes) ||
-            (offset > 0 && _strongEtag(etag) && responseEtag != etag) ||
-            (offset > 0 && state['total'] is int && state['total'] != total)) {
-          await _discard(body);
-          throw const RingDownloadException(RingDownloadError.integrity);
-        }
-      } else {
-        // A source ignoring Range sent a fresh full response. Never append it.
-        offset = 0;
-      }
-      if (total > RingDownloadRequest.maxFileSize ||
-          (request.fileSize > 0 && total > 0 && total != request.fileSize)) {
-        await _discard(body);
-        throw const RingDownloadException(RingDownloadError.integrity);
-      }
-      if (request.fileSize > 0) total = request.fileSize;
-      final responseEtag = response.headers.value('etag') ?? '';
-      await stateFile.writeAsString(
-        jsonEncode({
-          'source': sourceKey,
-          'etag': _strongEtag(responseEtag) ? responseEtag : '',
-          if (total > 0) 'total': total,
+      final requestCancel = CancelToken();
+      unawaited(
+        token.whenCancel.then((reason) {
+          if (!requestCancel.isCancelled) requestCancel.cancel(reason);
         }),
-        flush: true,
       );
-      final output = await partial.open(
-        mode: offset == 0 ? FileMode.write : FileMode.append,
-      );
-      final chunks = StreamIterator<Uint8List>(body.stream);
-      var bodyBytes = 0;
-      final cancelled = token.whenCancel.then<bool>((error) => throw error);
-      cancelled.ignore();
       try {
-        progress(offset, total);
-        while (await Future.any([chunks.moveNext(), cancelled])) {
-          if (token.isCancelled) throw token.cancelError!;
-          final chunk = chunks.current;
-          onBodyBytes?.call(chunk.length);
-          if (offset + bodyBytes + chunk.length >
-                  RingDownloadRequest.maxFileSize ||
-              (responseBytes != null &&
-                  bodyBytes + chunk.length > responseBytes) ||
-              (total > 0 && offset + bodyBytes + chunk.length > total)) {
+        final response = await http.get<ResponseBody>(
+          current.toString(),
+          cancelToken: requestCancel,
+          options: Options(
+            responseType: ResponseType.stream,
+            followRedirects: false,
+            validateStatus: (_) => true,
+            headers: {
+              'Accept':
+                  'application/vnd.android.package-archive, application/octet-stream',
+              'Accept-Encoding': 'identity',
+              if (offset > 0) 'Range': 'bytes=$offset-',
+              if (offset > 0 && _strongEtag(etag)) 'If-Range': etag,
+            },
+          ),
+        );
+        final body = response.data;
+        if (body == null) throw const _IncompleteBody();
+        final status = response.statusCode ?? 0;
+        if (const {301, 302, 303, 307, 308}.contains(status)) {
+          await _discard(body);
+          final location = response.headers.value(HttpHeaders.locationHeader);
+          if (location == null || ++redirects > 5) {
+            throw const RingDownloadException(RingDownloadError.network);
+          }
+          current = current.resolve(location);
+          _validateUrl(current);
+          continue;
+        }
+        if (status == 416 && offset > 0 && !rangeReset) {
+          await _discard(body);
+          rangeReset = true;
+          await partial.writeAsBytes([]);
+          await stateFile.writeAsString('{}', flush: true);
+          continue;
+        }
+        if (status != 200 && status != 206) {
+          await _discard(body);
+          throw _HttpStatus(status);
+        }
+        final contentLength = _length(response.headers);
+        int? responseBytes = contentLength;
+        var total = contentLength ?? 0;
+        if (status == 206) {
+          final range = RegExp(
+            r'^bytes (\d+)-(\d+)/(\d+)$',
+          ).firstMatch(response.headers.value('content-range') ?? '');
+          if (range == null) {
+            await _discard(body);
             throw const RingDownloadException(RingDownloadError.integrity);
           }
-          await output.writeFrom(chunk);
-          bodyBytes += chunk.length;
-          progress(offset + bodyBytes, total);
+          final start = int.parse(range[1]!);
+          final end = int.parse(range[2]!);
+          total = int.parse(range[3]!);
+          responseBytes = end - start + 1;
+          final responseEtag = response.headers.value('etag') ?? '';
+          if (start != offset ||
+              end < start ||
+              end >= total ||
+              (contentLength != null && contentLength != responseBytes) ||
+              (offset > 0 && _strongEtag(etag) && responseEtag != etag) ||
+              (offset > 0 && state['total'] is int && state['total'] != total)) {
+            await _discard(body);
+            throw const RingDownloadException(RingDownloadError.integrity);
+          }
+        } else {
+          // A source ignoring Range sent a fresh full response. Never append it.
+          offset = 0;
         }
+        if (total > RingDownloadRequest.maxFileSize ||
+            (request.fileSize > 0 && total > 0 && total != request.fileSize)) {
+          await _discard(body);
+          throw const RingDownloadException(RingDownloadError.integrity);
+        }
+        if (request.fileSize > 0) total = request.fileSize;
+        final responseEtag = response.headers.value('etag') ?? '';
+        await stateFile.writeAsString(
+          jsonEncode({
+            'source': sourceKey,
+            'etag': _strongEtag(responseEtag) ? responseEtag : '',
+            if (total > 0) 'total': total,
+          }),
+          flush: true,
+        );
+        final output = await partial.open(
+          mode: offset == 0 ? FileMode.write : FileMode.append,
+        );
+        final chunks = StreamIterator<Uint8List>(body.stream);
+        var bodyBytes = 0;
+        final cancelled = token.whenCancel.then<bool>((error) => throw error);
+        cancelled.ignore();
+        try {
+          progress(offset, total);
+          while (await Future.any([chunks.moveNext(), cancelled])) {
+            if (token.isCancelled) throw token.cancelError!;
+            final chunk = chunks.current;
+            onBodyBytes?.call(chunk.length);
+            if (offset + bodyBytes + chunk.length >
+                    RingDownloadRequest.maxFileSize ||
+                (responseBytes != null &&
+                    bodyBytes + chunk.length > responseBytes) ||
+                (total > 0 && offset + bodyBytes + chunk.length > total)) {
+              throw const RingDownloadException(RingDownloadError.integrity);
+            }
+            await output.writeFrom(chunk);
+            bodyBytes += chunk.length;
+            progress(offset + bodyBytes, total);
+          }
+        } finally {
+          try {
+            await chunks.cancel();
+          } finally {
+            await output.close();
+          }
+        }
+        if (token.isCancelled) throw token.cancelError!;
+        if (responseBytes != null && bodyBytes != responseBytes) {
+          throw const _IncompleteBody();
+        }
+        final received = offset + bodyBytes;
+        if (received == 0) throw const _IncompleteBody();
+        if (status == 206 && received < total) continue;
+        if (total > 0 && received != total) throw const _IncompleteBody();
+        return;
       } finally {
-        await chunks.cancel();
-        await output.close();
+        // Header, persistence and file-open failures can precede a body
+        // listener. Retire this response's transport before retry/redirect,
+        // without cancelling the user's task. Success has reached EOF here.
+        if (!requestCancel.isCancelled) {
+          requestCancel.cancel('response_finished');
+        }
       }
-      if (token.isCancelled) throw token.cancelError!;
-      if (responseBytes != null && bodyBytes != responseBytes) {
-        throw const _IncompleteBody();
-      }
-      final received = offset + bodyBytes;
-      if (received == 0) throw const _IncompleteBody();
-      if (status == 206 && received < total) continue;
-      if (total > 0 && received != total) throw const _IncompleteBody();
-      return;
     }
     throw const RingDownloadException(RingDownloadError.network);
   }

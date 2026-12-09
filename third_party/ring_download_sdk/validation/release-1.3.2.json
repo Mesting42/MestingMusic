@@ -1,0 +1,83 @@
+{
+  "version": "1.3.2",
+  "source_commit": "e1bb0573ee2137670e7ba7b16fdec378e3de33be",
+  "android": {
+    "fixed_pairs": 6,
+    "cancel_rounds": 2,
+    "fixture_bytes": 232479196,
+    "whole_sha_and_cleanup_passed": true,
+    "metrics": {
+      "baseline": {
+        "qualified_rounds": 6,
+        "median_ms": 14939.0,
+        "worst_ms": 25719,
+        "longest_verified_gap_ms": 571,
+        "longest_persisted_gap_ms": 1106,
+        "app_extra_bytes": 8397245
+      },
+      "candidate": {
+        "qualified_rounds": 6,
+        "median_ms": 11396.0,
+        "worst_ms": 12476,
+        "longest_verified_gap_ms": 428,
+        "longest_persisted_gap_ms": 791,
+        "app_extra_bytes": 7103932
+      }
+    },
+    "node_rows": [
+      {
+        "round": "02-candidate",
+        "peer_nodes": {
+          "D-Windows": 71303168,
+          "B-home": 74144220
+        }
+      },
+      {
+        "round": "03-candidate",
+        "peer_nodes": {
+          "D-Windows": 56318428,
+          "B-home": 87031808
+        }
+      },
+      {
+        "round": "06-candidate",
+        "peer_nodes": {
+          "D-Windows": 78643200,
+          "B-home": 56318428
+        }
+      },
+      {
+        "round": "07-candidate",
+        "peer_nodes": {
+          "D-Windows": 88080384,
+          "B-home": 51075548
+        }
+      },
+      {
+        "round": "10-candidate",
+        "peer_nodes": {
+          "D-Windows": 60817408,
+          "B-home": 76546048
+        }
+      },
+      {
+        "round": "11-candidate",
+        "peer_nodes": {
+          "B-home": 85678556,
+          "D-Windows": 67108864
+        }
+      }
+    ],
+    "native_hash_calls": 1332,
+    "native_hash_fallbacks": 0,
+    "piece_verify_median_ms": {
+      "baseline": 4146.043,
+      "candidate": 335.5075
+    },
+    "audit_sha256": "9eddebc2944120a12d2fb522f3ee7a44f27446b7bd058776249eb1c419c0ca7f"
+  },
+  "regression": {
+    "passed": 1030
+  },
+  "windows_stable": "1.3.1"
+}

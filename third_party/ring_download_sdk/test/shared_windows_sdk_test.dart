@@ -67,15 +67,6 @@ void main() {
       }
     },
   );
-  test('Windows hosted metadata exposes valid release notes in order', () {
-    final request = parseHostedRelease({
-      ...release(),
-      'release_notes': [' 自动退出并覆盖安装 ', '', 240, '启动后显示更新说明'],
-    }, 'music-windows');
-    expect(request.releaseNotes, ['自动退出并覆盖安装', '启动后显示更新说明']);
-    expect(parseHostedRelease(release(), 'music-windows').releaseNotes, isEmpty);
-  });
-
   test(
     'Windows hosted EXE carries its generic build without Android identity',
     () {

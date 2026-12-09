@@ -37,11 +37,15 @@ class P8PSourceRequest {
     this.cancel, {
     int Function()? receivedBytes,
     this.progressUnitBytes = 0,
-  }) : _receivedBytes = receivedBytes;
+    bool Function()? drainingAfterCancel,
+  }) : _receivedBytes = receivedBytes,
+       _drainingAfterCancel = drainingAfterCancel;
   final P8PLease lease;
   final Future<void> verified, stopped;
   final void Function() cancel;
   final int Function()? _receivedBytes;
+  final bool Function()? _drainingAfterCancel;
+  bool get drainingAfterCancel => _drainingAfterCancel?.call() ?? false;
 
   /// Local adapter's maximum contiguous progress step, never a peer claim.
   /// Zero keeps ordinary rescue timing. This earns no verified goodput.
@@ -83,6 +87,9 @@ class P8PRtcPieceSource implements P8PPieceSource {
       ticket.stopped,
       () => receiver.cancel(ticket),
       receivedBytes: () => ticket.receivedBytes,
+      drainingAfterCancel: receiver.observeCancelDrain
+          ? () => ticket.drainingAfterCancel
+          : null,
       progressUnitBytes:
           P8PTransferProtocol.maxFrameBytes - P8PTransferProtocol.headerBytes,
     );
@@ -101,10 +108,13 @@ class P8PHttpPieceSource implements P8PPieceSource {
     this.read, {
     this.id = 'https',
     this.readWithProgress,
+    this.mayReadLocalCache = false,
   });
   final P8POrderedWriter writer;
   final P8PRangeReader read;
   final P8PProgressRangeReader? readWithProgress;
+  // Cache reads verify normally but do not report network body progress.
+  final bool mayReadLocalCache;
   @override
   final String id;
   final _active = <int, P8PSourceRequest>{};
@@ -150,7 +160,13 @@ class P8PHttpPieceSource implements P8PPieceSource {
         verified.complete();
       } catch (error, stack) {
         if (error is P8PSourceDeferred) {
-          if (received != 0 || !writer.book.rejectAdmission(lease)) {
+          if (token.isCancelled || _closed || !writer.book.accepts(lease)) {
+            // Another verified owner or a deadline can cancel this request
+            // while its bodyless response is in flight. That late response
+            // cannot turn the acknowledged cancellation into a source fault.
+            writer.book.cancel(lease);
+            verified.completeError(P8PLeaseCancelled(), stack);
+          } else if (received != 0 || !writer.book.rejectAdmission(lease)) {
             writer.book.cancel(lease);
             verified.completeError(
               StateError('p8p_invalid_admission_rejection'),

@@ -4,6 +4,12 @@ import '../../../core/platform/windows_desktop.dart';
 /// offline and must never be shown as the notes of an unknown future build.
 /// The distribution service may also supply notes for a newer release.
 const _windowsReleaseNotes = <String, List<String>>{
+  "1.0.38": [
+    "播放器右侧可打开网易云与酷狗歌曲评论，支持切换来源、排序筛选和查看回复。",
+    "新增可选全屏封面，原比例完整显示，边缘使用同一张封面的模糊背景。",
+    "关闭 Windows 应用时可确认退出，并可选择不再提示。",
+    "内置 Ring 下载 SDK 更新至 1.3.5。",
+  ],
   "1.0.37": [
     "修复 Windows 酷狗授权二维码获取失败，二维码申请和状态读取沿用可用的连接。",
     "调整 Windows 酷狗接口连接，使用系统代理配置，并在关系列表连接失败时尝试酷狗服务网关。",
