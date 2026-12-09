@@ -15,11 +15,14 @@ import '../../player/sharing/song_share_sheet.dart';
 import '../../music_platform/netease/fallback/netease_source_picker.dart';
 import '../../music_platform/presentation/kugou_song_artist_follow.dart';
 import '../../music_platform/presentation/platform_comments_page.dart';
+import '../../music_platform/presentation/source_comments_page.dart';
 import '../../music_platform/music_platform_providers.dart';
 import '../../downloads/audio_downloads_page.dart';
 import '../../audiobooks/audiobook_models.dart';
+import '../../auth/account_capabilities.dart';
 import '../../auth/presentation/beta_login_navigation.dart';
 import 'player_queue_panel.dart';
+import '../../queue/presentation/beta_playback_queue.dart';
 import 'player_surface_theme.dart';
 import '../../themes/listening_atmosphere.dart';
 import 'dart:async';
@@ -30,7 +33,8 @@ import '../../music_platform/netease/messages/netease_messages_repository.dart';
 import '../../music_platform/netease/together/netease_together_controller.dart';
 import '../../music_platform/netease/together/netease_together_exit.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,6 +44,7 @@ import '../../../shared/widgets/beta_music_chrome_scope.dart';
 import '../../../shared/widgets/track_artwork.dart';
 import '../../library/presentation/favorite_toggle_button.dart';
 import '../../player/player_visual_style.dart';
+import '../../player/player_fullscreen_cover.dart';
 import '../../player/presentation/player_visual_stages.dart';
 import '../../playlists/presentation/add_to_playlist_sheet.dart';
 import '../../music_platform/platform_recommendation_providers.dart';
@@ -60,6 +65,7 @@ import 'player_chrome_reveal.dart';
 import 'player_content_transition.dart';
 import 'player_stage_transition.dart';
 import 'player_album_backdrop.dart';
+import 'player_fullscreen_backdrop.dart';
 import 'player_light_sweep.dart';
 import 'player_artwork_transition.dart';
 import '../../themes/music_typography.dart';
@@ -126,6 +132,11 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
   final _orientationArtwork = GlobalKey();
   PlayerOrientationRequest? _orientationChange;
   bool _landscapeControls = false;
+  bool _landscapeComments = false;
+  (TrackSource, String)? _backdropRecording;
+
+  bool get _androidPlayer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final _fullscreenSession = ValueNotifier<_FullscreenLyricsSession?>(null);
   bool get _fullscreenLyrics => _fullscreenSession.value != null;
   Timer? _fullscreenReturnDeadline;
@@ -144,6 +155,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     _lyrics = show;
     _queue = false;
     _landscapeControls = false;
+    _landscapeComments = false;
   });
   void _dismissPlayer() {
     if (widget.onEmbeddedDismiss case final dismiss?) {
@@ -220,6 +232,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
   void _toggleQueue() => setState(() {
     _queue = !_queue;
     _landscapeControls = false;
+    _landscapeComments = false;
   });
 
   Future<void> _requestOrientation(List<DeviceOrientation> orientations) async {
@@ -374,7 +387,13 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
       _exitFullscreenLyrics();
       return;
     }
-    if (_isLandscape(context) && _landscapeControls) {
+    if (_androidPlayer && _isLandscape(context)) {
+      // The landscape player is a view of the same route. Unwind the
+      // orientation before allowing system or edge Back to pop the route.
+      if (_orientationChange?.landscape != false) _setLandscape(false);
+      return;
+    }
+    if (_isLandscape(context) && (_landscapeControls || _landscapeComments)) {
       _showLyrics(true);
       return;
     }
@@ -399,11 +418,21 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(currentTrackProvider.select((track) => track.id), (_, id) {
-      if (_orientationChange case final request? when request.track.id != id) {
-        setState(() => _orientationChange = null);
-      }
-    });
+    ref.listen(
+      currentTrackProvider.select((track) => (track.source, track.id)),
+      (_, recording) {
+        final request = _orientationChange;
+        final clearOrientation =
+            request != null &&
+            (request.track.source, request.track.id) != recording;
+        if (_backdropRecording != null || clearOrientation) {
+          setState(() {
+            _backdropRecording = null;
+            if (clearOrientation) _orientationChange = null;
+          });
+        }
+      },
+    );
     final track = ref.watch(currentTrackProvider);
     final style = ref.watch(playerVisualStyleProvider);
     // Buffer/position publications do not change the full artwork page. Keep
@@ -412,6 +441,12 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
       playbackStateProvider.select((state) => state.value?.playing ?? false),
     );
     final landscape = _isLandscape(context);
+    final fullscreenCover =
+        _androidPlayer && ref.watch(playerFullscreenCoverProvider);
+    final recording = (track.source, track.id);
+    final showComments = landscape && _landscapeComments;
+    final backdropVisible =
+        fullscreenCover && !showComments && _backdropRecording == recording;
     final padding = MediaQuery.paddingOf(context);
     // SafeArea can be asymmetric on a phone with a side cutout. The grip
     // follows the full screen's center while the two panes stay inside it.
@@ -429,27 +464,34 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     final brightWater =
         milkTea || (bikini && !detail && theme.brightness == Brightness.light);
     // Both header buttons sit on the same theme accent surface.
-    final navigationInk = bikini
+    final navigationInk = showComments || backdropVisible
+        ? Colors.white
+        : bikini
         ? theme.colorScheme.onPrimaryContainer
         : milkTea
         ? const Color(0xFF172F4D)
         : brightWater
         ? theme.colorScheme.onSurface
         : Colors.white;
-    final appearance = switch ((milkTea, brightWater, bikini, classic)) {
-      (true, _, _, _) => PlayerSurfaceAppearance.milkTea,
-      (_, true, _, _) => PlayerSurfaceAppearance.waterLight,
-      // The island theme keeps the classic player's button treatment.
-      (_, _, true, true) => PlayerSurfaceAppearance.waterDarkClassic,
-      (_, _, true, _) => PlayerSurfaceAppearance.waterDark,
-      (_, _, _, true) => PlayerSurfaceAppearance.classic,
-      _ => PlayerSurfaceAppearance.dark,
-    };
+    final appearance = backdropVisible
+        ? PlayerSurfaceAppearance.dark
+        : switch ((milkTea, brightWater, bikini, classic)) {
+            (true, _, _, _) => PlayerSurfaceAppearance.milkTea,
+            (_, true, _, _) => PlayerSurfaceAppearance.waterLight,
+            // The island theme keeps the classic player's button treatment.
+            (_, _, true, true) => PlayerSurfaceAppearance.waterDarkClassic,
+            (_, _, true, _) => PlayerSurfaceAppearance.waterDark,
+            (_, _, _, true) => PlayerSurfaceAppearance.classic,
+            _ => PlayerSurfaceAppearance.dark,
+          };
     final page = BetaMusicChromeCover(
       player: true,
       enabled: widget.onEmbeddedDismiss == null,
       child: Theme(
-        data: playerAppearanceTheme(theme, appearance),
+        data: playerAppearanceTheme(
+          theme,
+          showComments ? PlayerSurfaceAppearance.dark : appearance,
+        ),
         child: Builder(
           builder: (context) => PlayerPullToDismiss(
             onDismiss: _dismissPlayer,
@@ -459,13 +501,19 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
               child: _FullscreenPlayerScaffold(
                 session: _fullscreenSession,
                 canPop:
-                    widget.onEmbeddedDismiss != null ||
-                    (!detail && !_queue && !(landscape && _landscapeControls)),
+                    !(landscape && _androidPlayer) &&
+                    (widget.onEmbeddedDismiss != null ||
+                        (!detail &&
+                            !_queue &&
+                            !(landscape &&
+                                (_landscapeControls || _landscapeComments)))),
                 onPop: (didPop) {
                   if (didPop) _routeExitRequested = true;
                   if (!didPop) _close();
                 },
-                backgroundColor: milkTea
+                backgroundColor: showComments
+                    ? const Color(0xFF17191F)
+                    : milkTea
                     ? const Color(0xFF9BECEF)
                     : bikini
                     ? theme.colorScheme.surface
@@ -488,7 +536,9 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                     fit: StackFit.expand,
                     children: [
                       Positioned.fill(
-                        child: milkTea
+                        child: showComments
+                            ? PlayerAlbumBackdrop(track: track)
+                            : milkTea
                             ? const MilkTeaPlayerBackground()
                             : bikini
                             ? BikiniSceneView(
@@ -513,14 +563,20 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                         Positioned.fill(
                           child: PlayerStyleAtmosphere(style: style),
                         ),
-                      if ((!bikini && !milkTea) || detail)
+                      if (showComments || ((!bikini && !milkTea) || detail))
                         Positioned.fill(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: classic
+                                colors: showComments
+                                    ? const [
+                                        Color(0x7514161C),
+                                        Color(0x9914161C),
+                                        Color(0xC014161C),
+                                      ]
+                                    : classic
                                     ? const [
                                         Color(0x08000000),
                                         Color(0x66000000),
@@ -560,6 +616,24 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                         Positioned.fill(
                           child: PlayerLightSweep(playing: playing),
                         ),
+                      if (fullscreenCover)
+                        Positioned.fill(
+                          // The key belongs to the Stack child: decorative
+                          // layers before it come and go when changing pages.
+                          key: ValueKey(('fullscreen-cover-layer', recording)),
+                          child: Offstage(
+                            offstage: showComments,
+                            child: PlayerFullscreenBackdrop(
+                              track: track,
+                              onAvailabilityChanged: (available) {
+                                final next = available ? recording : null;
+                                if (mounted && _backdropRecording != next) {
+                                  setState(() => _backdropRecording = next);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
                       SafeArea(
                         child: LayoutBuilder(
                           builder: (context, bounds) {
@@ -570,6 +644,8 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                 playing: playing,
                                 foreground: navigationInk,
                                 handleOffset: handleOffset,
+                                backdropVisible: backdropVisible,
+                                fullscreenCover: fullscreenCover,
                               );
                             }
                             final scaled =
@@ -585,7 +661,9 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                 : _lyrics
                                 ? PlayerSurface.lyrics
                                 : PlayerSurface.cover;
-                            final metadataInk = milkTea
+                            final metadataInk = backdropVisible
+                                ? Colors.white
+                                : milkTea
                                 ? const Color(0xFF172F4D)
                                 : brightWater
                                 ? theme.colorScheme.onSurface
@@ -604,10 +682,12 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 16,
-                                                  ),
+                                              // Keep the growing lenses inside the
+                                              // stage clip and clear of the artwork.
+                                              padding: const EdgeInsets.all(
+                                                PlayerGlassButton
+                                                    .artworkHeaderClearance,
+                                              ),
                                               child: Row(
                                                 children: [
                                                   PlayerGlassButton(
@@ -616,6 +696,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                                     key: const ValueKey(
                                                       'player-dismiss-glass',
                                                     ),
+                                                    artworkHeader: true,
                                                     label: '收起播放器',
                                                     onPressed: _close,
                                                     icon: CupertinoIcons
@@ -625,6 +706,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                                   _more(
                                                     context,
                                                     foreground: navigationInk,
+                                                    artworkHeader: true,
                                                   ),
                                                 ],
                                               ),
@@ -839,6 +921,8 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     required bool playing,
     required Color foreground,
     required double handleOffset,
+    required bool backdropVisible,
+    required bool fullscreenCover,
   }) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1120),
@@ -846,108 +930,263 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
         builder: (context, viewport) {
           final inset = (viewport.maxWidth * .065).clamp(16.0, 64.0);
           final gap = (viewport.maxWidth * .04).clamp(16.0, 38.0);
+          final surface = _landscapeComments
+              ? PlayerSurface.comments
+              : _queue
+              ? PlayerSurface.queue
+              : _landscapeControls
+              ? PlayerSurface.cover
+              : PlayerSurface.lyrics;
+          final listQueue = _androidPlayer && surface == PlayerSurface.queue;
+          final listComments =
+              _androidPlayer && surface == PlayerSurface.comments;
+          final browsingList = listQueue || listComments;
+          final showHandle =
+              !browsingList &&
+              !(fullscreenCover && surface == PlayerSurface.lyrics);
+          final paneWidth = viewport.maxWidth - inset * 2;
+          final leftWidth = math.max(144.0, paneWidth * .36);
+          final toolbarWidth = math.min(leftWidth, 138.0);
+          final discTint = PlayerGlassButton.landscapeDiscTint(foreground);
+          List<Widget> tools({bool compact = false}) => [
+            PlayerGlassButton(
+              label: '全屏歌词',
+              compactDisc: compact,
+              foreground: foreground,
+              glassTint: compact
+                  ? discTint
+                  : PlayerGlassButton.landscapeGlassTint,
+              menuMaterial: true,
+              icon: Icons.open_in_full_rounded,
+              onPressed: _openFullscreenLyrics,
+            ),
+            FavoriteToggleButton(
+              track: track,
+              compact: true,
+              showCount: false,
+              buttonForeground: compact ? foreground : null,
+              buttonBuilder: (label, glyph, onPressed) =>
+                  PlayerGlassButton.custom(
+                    label: label,
+                    compactDisc: compact,
+                    glyph: glyph,
+                    glassTint: compact
+                        ? discTint
+                        : PlayerGlassButton.landscapeGlassTint,
+                    menuMaterial: true,
+                    onPressed: onPressed,
+                  ),
+            ),
+            if (!compact) _more(context, foreground: foreground),
+          ];
           return Padding(
             padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
             child: Column(
               children: [
-                SizedBox(
-                  height: 28,
-                  child: Semantics(
-                    button: true,
-                    label: '收起播放器',
-                    child: InkWell(
-                      onTap: _dismissPlayer,
-                      child: Center(
-                        child: Transform.translate(
-                          offset: Offset(handleOffset, 0),
-                          child: DecoratedBox(
-                            key: const ValueKey('landscape-player-handle'),
-                            decoration: BoxDecoration(
-                              color: foreground.withValues(alpha: .54),
-                              borderRadius: BorderRadius.circular(3),
+                if (showHandle)
+                  SizedBox(
+                    height: 28,
+                    width: double.infinity,
+                    child: Semantics(
+                      button: true,
+                      label: '收起播放器',
+                      child: InkWell(
+                        onTap: _dismissPlayer,
+                        child: Center(
+                          child: Transform.translate(
+                            offset: Offset(handleOffset, 0),
+                            child: DecoratedBox(
+                              key: const ValueKey('landscape-player-handle'),
+                              decoration: BoxDecoration(
+                                color: foreground.withValues(alpha: .54),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: const SizedBox(width: 34, height: 4),
                             ),
-                            child: const SizedBox(width: 34, height: 4),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, content) {
+                      final leftIdentity = backdropVisible;
                       final side = math.min(
                         460.0,
-                        math.min(
-                          content.maxWidth * .43,
-                          content.maxHeight * .9,
-                        ),
+                        listComments
+                            ? math.min(leftWidth * .94, content.maxHeight * .82)
+                            : math.min(
+                                content.maxWidth * .43,
+                                content.maxHeight * .9,
+                              ),
                       );
+                      final cover =
+                          listComments || (!listQueue && !backdropVisible)
+                          ? SizedBox.square(
+                              dimension: side,
+                              child: _measureOrientationCover(
+                                track,
+                                PlayerArtworkTransition(
+                                  key: const ValueKey(
+                                    'landscape-player-artwork',
+                                  ),
+                                  direction: _direction,
+                                  style: PlayerVisualStyle.cover,
+                                  track: track,
+                                  playing: playing,
+                                ),
+                              ),
+                            )
+                          : null;
+                      final identity = _Identity(
+                        title: track.title,
+                        artist: track.artist,
+                        direction: _direction,
+                        small: true,
+                        landscape: true,
+                        foreground: foreground,
+                        centered: browsingList,
+                      );
+                      Widget browseLayout(
+                        Widget panel, {
+                        required Widget left,
+                      }) => Row(
+                        key: const ValueKey('landscape-player-split'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(width: leftWidth, child: left),
+                          SizedBox(width: gap),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                // One reachable surface switch on every page,
+                                // including comments when the provider is loading.
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: _more(
+                                    context,
+                                    foreground: foreground,
+                                    landscapeList: true,
+                                  ),
+                                ),
+                                Expanded(child: ClipRect(child: panel)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+
+                      if (listQueue) {
+                        return BetaPlaybackQueue(
+                          key: const ValueKey('player-queue-panel'),
+                          immersive: true,
+                          bottomClearance: 6,
+                          landscapeLayout: (management, recordings) =>
+                              browseLayout(
+                                recordings,
+                                left: Center(
+                                  child: SingleChildScrollView(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Center(
+                                          child: SizedBox(
+                                            width: toolbarWidth,
+                                            child: Row(
+                                              key: const ValueKey(
+                                                'landscape-list-toolbar',
+                                              ),
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: tools(compact: true),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        identity,
+                                        const SizedBox(height: 6),
+                                        ApplePlayerControls(
+                                          landscape: true,
+                                          compactRow: true,
+                                          queueActive: true,
+                                          lyricsActive: true,
+                                          compactForeground: foreground,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        management,
+                                        if (_togetherActive)
+                                          NeteaseTogetherPlayerHeader(
+                                            foreground: foreground,
+                                            onManage: () =>
+                                                showNeteaseTogetherPanel(
+                                                  context,
+                                                ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                        );
+                      }
+                      if (listComments) {
+                        return browseLayout(
+                          KeyedSubtree(
+                            key: const ValueKey('landscape-player-comments'),
+                            child: SourceCommentsPage(
+                              key: ValueKey((track.source, track.id)),
+                              track: track,
+                              inPlayer: true,
+                            ),
+                          ),
+                          left: Center(child: cover),
+                        );
+                      }
+
                       return Row(
                         key: const ValueKey('landscape-player-split'),
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ...[
-                            Center(
-                              child: SizedBox.square(
-                                dimension: side,
-                                child: _measureOrientationCover(
-                                  track,
-                                  PlayerArtworkTransition(
-                                    key: const ValueKey(
-                                      'landscape-player-artwork',
-                                    ),
-                                    direction: _direction,
-                                    style: PlayerVisualStyle.cover,
-                                    track: track,
-                                    playing: playing,
+                          if (leftIdentity)
+                            SizedBox(
+                              width: backdropVisible
+                                  ? content.maxWidth * .38
+                                  : math.max(side, content.maxWidth * .26),
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (cover != null) ...[
+                                        cover,
+                                        const SizedBox(height: 12),
+                                      ],
+                                      identity,
+                                    ],
                                   ),
                                 ),
                               ),
-                            ),
-                            SizedBox(width: gap),
-                          ],
+                            )
+                          else
+                            Center(child: cover),
+                          SizedBox(width: gap),
                           Expanded(
                             child: Column(
                               children: [
                                 Row(
                                   spacing: 8,
                                   children: [
-                                    Expanded(
-                                      child: _Identity(
-                                        title: track.title,
-                                        artist: track.artist,
-                                        direction: _direction,
-                                        small: true,
-                                        landscape: true,
-                                        foreground: foreground,
-                                      ),
-                                    ),
-                                    PlayerGlassButton(
-                                      label: '全屏歌词',
-                                      foreground: foreground,
-                                      glassTint:
-                                          PlayerGlassButton.landscapeGlassTint,
-                                      menuMaterial: true,
-                                      icon: Icons.open_in_full_rounded,
-                                      onPressed: _openFullscreenLyrics,
-                                    ),
-                                    FavoriteToggleButton(
-                                      track: track,
-                                      compact: true,
-                                      showCount: false,
-                                      buttonBuilder:
-                                          (label, glyph, onPressed) =>
-                                              PlayerGlassButton.custom(
-                                                label: label,
-                                                glyph: glyph,
-                                                glassTint: PlayerGlassButton
-                                                    .landscapeGlassTint,
-                                                menuMaterial: true,
-                                                onPressed: onPressed,
-                                              ),
-                                    ),
-                                    _more(context, foreground: foreground),
+                                    if (!leftIdentity)
+                                      Expanded(child: identity)
+                                    else
+                                      const Spacer(),
+                                    ...tools(),
                                   ],
                                 ),
                                 const SizedBox(height: 5),
@@ -960,11 +1199,7 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                                 Expanded(
                                   child: ClipRect(
                                     child: PlayerContentTransition(
-                                      surface: _queue
-                                          ? PlayerSurface.queue
-                                          : _landscapeControls
-                                          ? PlayerSurface.cover
-                                          : PlayerSurface.lyrics,
+                                      surface: surface,
                                       child: _queue
                                           ? const PlayerQueuePanel(
                                               key: ValueKey(
@@ -1010,6 +1245,23 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     ),
   );
 
+  Future<void> _activateLandscapeComments(
+    BuildContext context,
+    Track track,
+  ) async {
+    if (bookIdentity(track) != null ||
+        !ref.read(showPlatformFeaturesProvider)) {
+      await _openComments(context);
+      return;
+    }
+    if (_landscapeComments) return;
+    setState(() {
+      _queue = false;
+      _landscapeControls = false;
+      _landscapeComments = true;
+    });
+  }
+
   Future<void> _openComments(BuildContext context) async {
     if (ModalRoute.of(context)?.isCurrent == false) return;
     final track = ref.read(currentTrackProvider);
@@ -1023,11 +1275,17 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
     }
   }
 
-  Widget _more(BuildContext context, {required Color foreground}) {
+  Widget _more(
+    BuildContext context, {
+    required Color foreground,
+    bool artworkHeader = false,
+    bool landscapeList = false,
+  }) {
     final current = ref.watch(playerVisualStyleProvider);
     final recommendation = ref.read(platformRecommendationSessionProvider);
     final track = ref.read(currentTrackProvider);
     final landscape = _isLandscape(context);
+    final surfaceMenu = landscape && _androidPlayer;
     final canHaveMv =
         track.source == TrackSource.netease ||
         track.source == TrackSource.kugou;
@@ -1040,6 +1298,9 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
             mv.warnings.isNotEmpty);
     return PlayerMoreMenu(
       track: track,
+      artworkHeader: artworkHeader,
+      compactTrigger: landscapeList,
+      anchorInLandscape: landscape && _androidPlayer,
       foreground: hasBikiniTheme(context)
           ? foreground
           : track.source == TrackSource.netease ||
@@ -1051,10 +1312,24 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
                     MusicPlatform.netease
           ? BetaAppearance.neteaseMenuDots
           : foreground,
-      triggerGlassTint: landscape ? PlayerGlassButton.landscapeGlassTint : null,
+      triggerGlassTint: landscapeList
+          ? PlayerGlassButton.landscapeDiscTint(foreground)
+          : landscape
+          ? PlayerGlassButton.landscapeGlassTint
+          : null,
       dismissImmediatelyOnSelection: (action) =>
-          action == 'player-orientation' || action == 'fullscreen-lyrics',
+          action == 'player-orientation' ||
+          action == 'fullscreen-lyrics' ||
+          action.startsWith('surface-'),
       onSelected: (value) async {
+        if (value == 'surface-queue') {
+          if (!_queue) _toggleQueue();
+          return;
+        }
+        if (value == 'surface-lyrics') {
+          _showLyrics(true);
+          return;
+        }
         if (value == 'player-orientation') {
           _setLandscape(!landscape);
           return;
@@ -1063,16 +1338,22 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
           _openFullscreenLyrics();
           return;
         }
+        if (value == 'fullscreen-cover') {
+          _backdropRecording = null;
+          await ref.read(playerFullscreenCoverProvider.notifier).toggle();
+          return;
+        }
         if (value == 'lyric-visuals') {
           await showLyricVisualOptions(context, ref);
           return;
         }
         if (value == 'landscape-panel') {
-          if (_landscapeControls) {
+          if (_landscapeControls || _landscapeComments) {
             _showLyrics(true);
           } else {
             setState(() {
               _queue = false;
+              _landscapeComments = false;
               _landscapeControls = true;
             });
           }
@@ -1131,8 +1412,12 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
           await showLyricTimingSheet(context);
           return;
         }
-        if (value == 'comments') {
-          await _openComments(context);
+        if (value == 'comments' || value == 'surface-comments') {
+          if (landscape && _androidPlayer) {
+            await _activateLandscapeComments(context, track);
+          } else {
+            await _openComments(context);
+          }
           return;
         }
         if (value == 'kugou-friend-listen') {
@@ -1158,6 +1443,27 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
         }
       },
       groups: [
+        if (surfaceMenu)
+          [
+            PlayerMenuAction(
+              'surface-queue',
+              '待播',
+              CupertinoIcons.music_note_list,
+              selected: _queue,
+            ),
+            PlayerMenuAction(
+              'surface-lyrics',
+              '歌词',
+              CupertinoIcons.text_quote,
+              selected: !_queue && !_landscapeComments && !_landscapeControls,
+            ),
+            PlayerMenuAction(
+              'surface-comments',
+              '评论',
+              Icons.chat_bubble_outline,
+              selected: _landscapeComments,
+            ),
+          ],
         [
           PlayerMenuAction(
             'player-orientation',
@@ -1171,6 +1477,13 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
             '全屏歌词',
             Icons.open_in_full_rounded,
           ),
+          if (_androidPlayer)
+            PlayerMenuAction(
+              'fullscreen-cover',
+              '全屏封面',
+              Icons.wallpaper_rounded,
+              selected: ref.watch(playerFullscreenCoverProvider),
+            ),
           const PlayerMenuAction(
             'lyric-visuals',
             '歌词特效',
@@ -1179,8 +1492,8 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
           if (landscape)
             PlayerMenuAction(
               'landscape-panel',
-              _landscapeControls ? '显示歌词' : '播放控制',
-              _landscapeControls
+              _landscapeControls || _landscapeComments ? '显示歌词' : '播放控制',
+              _landscapeControls || _landscapeComments
                   ? CupertinoIcons.text_quote
                   : CupertinoIcons.playpause,
             ),
@@ -1206,11 +1519,12 @@ class _BetaNowPlayingPageState extends ConsumerState<BetaNowPlayingPage> {
           ),
           const PlayerMenuAction('effects', '音效', CupertinoIcons.waveform),
           const PlayerMenuAction('lyric-timing', '歌词时间调整', CupertinoIcons.time),
-          PlayerMenuAction(
-            'comments',
-            bookIdentity(track) != null ? '听书评论' : '歌曲评论',
-            Icons.chat_bubble_outline,
-          ),
+          if (!surfaceMenu)
+            PlayerMenuAction(
+              'comments',
+              bookIdentity(track) != null ? '听书评论' : '歌曲评论',
+              Icons.chat_bubble_outline,
+            ),
           const PlayerMenuAction(
             'share',
             '分享歌曲',
@@ -1358,12 +1672,13 @@ class _Identity extends StatelessWidget {
     this.track,
     this.small = false,
     this.landscape = false,
+    this.centered = false,
     this.direction = 1,
     this.foreground = Colors.white,
   });
   final String title, artist;
   final Track? track;
-  final bool small, landscape;
+  final bool small, landscape, centered;
   final Color foreground;
   final double direction;
   @override
@@ -1373,10 +1688,13 @@ class _Identity extends StatelessWidget {
       key: ValueKey('$title/$artist/$small'),
       width: double.infinity,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: centered
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: [
           Text(
             title,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
             maxLines: small ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1397,6 +1715,7 @@ class _Identity extends StatelessWidget {
           else
             Text(
               artist,
+              textAlign: centered ? TextAlign.center : TextAlign.start,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

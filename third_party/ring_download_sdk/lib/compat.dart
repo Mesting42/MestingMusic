@@ -5,7 +5,8 @@ export 'src/core/models/app_upgrade_models.dart';
 export 'src/core/services/app_upgrade_p2p_diagnostics.dart';
 export 'src/core/services/app_upgrade_p2p_identity.dart';
 export 'src/core/services/app_upgrade_p2p_piece_receiver.dart';
-export 'src/core/services/app_upgrade_p2p_piece_store.dart';
+export 'src/core/services/app_upgrade_p2p_piece_store.dart'
+    show AppUpgradeP2PPieceStore;
 export 'src/core/services/app_upgrade_p2p_protocol.dart';
 export 'src/core/services/app_upgrade_p2p_timeouts.dart';
 export 'src/core/services/app_upgrade_service_events.dart';

@@ -102,6 +102,19 @@ class P8PLabTrace {
 
   void pieceVerified(P8PLease lease) => _piece('piece_verified', lease);
 
+  // Keep legacy piece_persisted timings comparable. A physical write beyond
+  // a gap releases RAM but earns no resumable bytes until that gap closes.
+  void pieceWritten(P8PLease lease, P8PLeaseBook book) {
+    record('piece_written', {
+      'attempt': _sourceAlias(lease),
+      'piece_index': lease.index,
+      'bytes': lease.bytes,
+      'written_bytes': book.writtenBytes,
+      'persisted_bytes': book.persistedBytes,
+      'written_ahead_pieces': book.writtenAheadPieces,
+    });
+  }
+
   void piecePersisted(P8PLease lease) => _piece('piece_persisted', lease);
 
   void _piece(String event, P8PLease lease) {
@@ -133,6 +146,8 @@ class P8PLabTrace {
     observeSource('https', 'https', () => bootstrapBytes() + _httpRangeBytes);
     _body = () => {
       'persisted_bytes': book.persistedBytes,
+      'written_bytes': book.writtenBytes,
+      'written_ahead_pieces': book.writtenAheadPieces,
       'reserved_slots': book.reservations,
       'repeat_reserved_bytes': book.repeatReservedBytes,
       if (book.prefetchEnabled) ...{

@@ -19,6 +19,8 @@ await receipt.revalidate();
 await sdk.dispose();
 ```
 
+当前开发版在 Windows 上启用 P8P 后，接收端默认先发 ICE 检查。需要对照旧行为时可显式设置 `p8pReceiverFirstIce: false`。
+
 Windows 初版只接收，HTTPS 立即开始，RTC 与 HTTPS 共用有界预取、逐片和整包校验流程；1.2.8 最多 8 个物理请求、32 片/32 MiB 组合缓冲，128 片前瞻仅用于选片。尚未实现 Windows 网络费用分类，网络返回 `unknown`，下载遵守服务端允许联网接收的策略；缓存分享和上传禁用。业务更新清单、用户资格、安装参数和管理员权限仍由宿主处理。
 
 需要 Visual Studio 2022 C++ 构建工具、CMake 和 Windows SDK。中文 Windows 编译 `flutter_webrtc 1.6.2+hotfix.3` 时，将下列设置放在宿主 `windows/CMakeLists.txt` 的插件子目录和 `generated_plugins.cmake` 之前，使 UTF-8 源码不被当前 ANSI 代码页解释：

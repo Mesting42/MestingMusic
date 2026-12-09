@@ -37,11 +37,15 @@ class P8PSourceRequest {
     this.cancel, {
     int Function()? receivedBytes,
     this.progressUnitBytes = 0,
-  }) : _receivedBytes = receivedBytes;
+    bool Function()? drainingAfterCancel,
+  }) : _receivedBytes = receivedBytes,
+       _drainingAfterCancel = drainingAfterCancel;
   final P8PLease lease;
   final Future<void> verified, stopped;
   final void Function() cancel;
   final int Function()? _receivedBytes;
+  final bool Function()? _drainingAfterCancel;
+  bool get drainingAfterCancel => _drainingAfterCancel?.call() ?? false;
 
   /// Local adapter's maximum contiguous progress step, never a peer claim.
   /// Zero keeps ordinary rescue timing. This earns no verified goodput.
@@ -83,6 +87,9 @@ class P8PRtcPieceSource implements P8PPieceSource {
       ticket.stopped,
       () => receiver.cancel(ticket),
       receivedBytes: () => ticket.receivedBytes,
+      drainingAfterCancel: receiver.observeCancelDrain
+          ? () => ticket.drainingAfterCancel
+          : null,
       progressUnitBytes:
           P8PTransferProtocol.maxFrameBytes - P8PTransferProtocol.headerBytes,
     );

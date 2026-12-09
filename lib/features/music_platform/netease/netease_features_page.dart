@@ -305,45 +305,53 @@ class _NeteaseDiscoveryShowcase extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const feed = NeteaseFeed.recommended;
     final provider = neteaseFeedPreviewProvider(feed);
-    return RetainedPlatformSnapshot(
-      cacheKey: 'home-netease-recommended',
-      sweepOnLoad: true,
-      value: ref.watch(provider),
-      artwork: (batch) => batch.items.map((item) => item.cover),
-      loading: () => const MusicSkeletonCovers(height: 230),
-      error: (_, _) => Column(
-        children: [
-          EditorialEmpty('推荐歌单暂时无法加载', onRetry: () => ref.invalidate(provider)),
-          const DiscoveryQuickLinks(),
-        ],
-      ),
-      data: (batch) {
-        final seen = <String>{};
-        return DiscoveryPlaylistShowcase(
-          playlists: [
-            for (final item in batch.items)
-              if (item.kind == NeteaseEntity.playlist &&
-                  item.id.isNotEmpty &&
-                  seen.add(item.id))
-                DiscoveryPlaylistCard(
-                  title: item.name,
-                  cover: item.cover,
-                  subtitle: item.subtitle,
-                  playCount: item.playCount,
-                  playAction: PlatformCollectionPlayButton(
-                    item: PlatformExploreItem(
-                      id: item.id,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const DiscoveryDailyShowcase(),
+        RetainedPlatformSnapshot(
+          cacheKey: 'home-netease-recommended',
+          sweepOnLoad: true,
+          value: ref.watch(provider),
+          artwork: (batch) => batch.items.map((item) => item.cover),
+          loading: () => const MusicSkeletonCovers(height: 230),
+          error: (_, _) => Column(
+            children: [
+              EditorialEmpty(
+                '推荐歌单暂时无法加载',
+                onRetry: () => ref.invalidate(provider),
+              ),
+            ],
+          ),
+          data: (batch) {
+            final seen = <String>{};
+            return DiscoveryPlaylistShowcase(
+              playlists: [
+                for (final item in batch.items)
+                  if (item.kind == NeteaseEntity.playlist &&
+                      item.id.isNotEmpty &&
+                      seen.add(item.id))
+                    DiscoveryPlaylistCard(
                       title: item.name,
                       cover: item.cover,
-                      kind: PlatformExploreKind.playlist,
+                      subtitle: item.subtitle,
+                      playCount: item.playCount,
+                      playAction: PlatformCollectionPlayButton(
+                        item: PlatformExploreItem(
+                          id: item.id,
+                          title: item.name,
+                          cover: item.cover,
+                          kind: PlatformExploreKind.playlist,
+                        ),
+                      ),
+                      open: () => openNeteaseItem(context, item),
                     ),
-                  ),
-                  open: () => openNeteaseItem(context, item),
-                ),
-          ],
-          openPlaylists: () => openNeteaseFeed(context, feed),
-        );
-      },
+              ],
+              openPlaylists: () => openNeteaseFeed(context, feed),
+            );
+          },
+        ),
+      ],
     );
   }
 }

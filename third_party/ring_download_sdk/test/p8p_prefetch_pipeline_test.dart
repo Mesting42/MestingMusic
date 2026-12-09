@@ -36,6 +36,10 @@ void main() {
     int? lookahead,
     int repeatBudget = 2 * chunk,
     int physicalSlots = 8,
+    bool positioned = false,
+    bool enableShortFinalPieceHedge = false,
+    bool enableOvertakenPeerHttpsRescue = false,
+    bool androidMixedDownload = false,
     Duration hedgeAfter = const Duration(seconds: 1),
   }) async {
     now = 0;
@@ -84,6 +88,7 @@ void main() {
     writer = await P8POrderedWriter.open(
       book,
       store,
+      positioned: positioned,
       onPersisted: (lease) {
         persisted.add(lease.index);
         coordinator.sourceCapacityChanged();
@@ -94,6 +99,9 @@ void main() {
       clockMicros: () => now,
       hasRecentHttpsProgress: () => true,
       hedgeAfter: hedgeAfter,
+      enableShortFinalPieceHedge: enableShortFinalPieceHedge,
+      enableOvertakenPeerHttpsRescue: enableOvertakenPeerHttpsRescue,
+      androidMixedDownload: androidMixedDownload,
     );
   }
 
@@ -116,6 +124,315 @@ void main() {
     await coordinator.close();
     await store.close();
     await directory.delete(recursive: true);
+  });
+
+  test('bootstrap leaves separate useful probes for two peers', () async {
+    await setup(pieces: 8);
+    final first = _ControlledPipelineSource(
+      'first', writer, piece, initialProgress: 0,
+    );
+    final second = _ControlledPipelineSource(
+      'second', writer, piece, initialProgress: 0,
+    );
+    coordinator.add(first, ordinaryPeer: true);
+    coordinator.add(second, ordinaryPeer: true);
+
+    expect(coordinator.probeAfterBootstrap(4 * chunk - 1, first.id), isNull);
+    expect(first.tickets, isEmpty);
+    final coverage = 4 * chunk + chunk ~/ 2;
+    final a = coordinator.probeAfterBootstrap(coverage, first.id)!;
+    final b = coordinator.probeAfterBootstrap(coverage, second.id)!;
+    expect(a.lease.index, inInclusiveRange(5, 7));
+    expect(b.lease.index, inInclusiveRange(5, 7));
+    expect(a.lease.index, isNot(b.lease.index));
+    expect(coordinator.activeRequestOwners, 2);
+    expect(book.repeatReservedBytes, 0);
+  });
+
+  test('sparse bootstrap probes respect lookahead and allow fallback', () async {
+    await setup(pieces: 33, lookahead: 32);
+    final sparse = _ControlledPipelineSource(
+      'sparse', writer, piece,
+      initialProgress: 0,
+      owns: (index) => index == 4 || index == 31,
+    );
+    final outside = _ControlledPipelineSource(
+      'outside', writer, piece,
+      initialProgress: 0,
+      owns: (index) => index == 3 || index == 32,
+    );
+    coordinator.add(sparse, ordinaryPeer: true);
+    coordinator.add(outside, ordinaryPeer: true);
+    expect(coordinator.probeAfterBootstrap(4 * chunk, outside.id), isNull);
+    expect(coordinator.probeAfterBootstrap(payload.length, sparse.id), isNull);
+    final nearLimit = coordinator.probeAfterBootstrap(4 * chunk, sparse.id)!;
+    expect(nearLimit.lease.index, 31);
+    expect(coordinator.probe(3, outside.id)!.lease.index, 3);
+    expect(book.peakReservations, 2);
+  });
+
+  test('cached prefix keeps the losing RTC owner until physical stop', () async {
+    await setup(pieces: 4, physicalSlots: 2, repeatBudget: chunk);
+    final peer = _ControlledPipelineSource(
+      'peer', writer, piece, initialProgress: 0,
+    );
+    coordinator.add(peer, ordinaryPeer: true);
+    final original = coordinator.probe(0, peer.id)!;
+    final ticket = peer.tickets.single;
+    final cached = store.verifyOwnedPiece(0, piece(0));
+    for (final invalid in [-1, 0, original.lease.bytes + 1]) {
+      ticket.received = invalid;
+      expect(coordinator.claimCachedPrefix(0), isNull);
+      expect(book.repeatReservedBytes, 0);
+    }
+    ticket.received = 1000;
+    coordinator.poll();
+    final hedge = coordinator.claimCachedPrefix(0)!;
+    expect(hedge.source, 'https');
+    expect(book.repeatReservedBytes, chunk);
+    expect(coordinator.claimCachedPrefix(0), isNull);
+    ticket.holdStopOnCancel = true;
+    try {
+      expect(writer.submit(hedge, cached), isTrue);
+      coordinator.poll();
+      expect(ticket.cancelCalled, isTrue);
+      expect(coordinator.activeRequestOwners, 1);
+      expect(book.accepts(original.lease), isFalse);
+      expect(book.leasePhase(original.lease), P8PLeasePhase.cancelling);
+    } finally {
+      ticket.holdStopOnCancel = false;
+      ticket.releaseStop();
+    }
+    await until(() => coordinator.activeRequestOwners == 0);
+    await writer.idle;
+    expect(book.persistedPieces, 1);
+    expect(book.reservations, 0);
+    expect(book.repeatReservedBytes, chunk);
+  });
+
+  test('a cached prefix leaves a proven RTC source working', () async {
+    await setup(pieces: 4);
+    final peer = _ControlledPipelineSource(
+      'peer', writer, piece, initialProgress: 1000,
+    );
+    coordinator.add(peer, ordinaryPeer: true);
+    final proof = coordinator.probe(1, peer.id)!;
+    now += 200000;
+    peer.tickets.single.deliver();
+    await proof.verified;
+    await until(() => coordinator.activeRequestOwners == 0);
+    final owner = coordinator.prefetchDuringHandoff(0, peer.id)!;
+    expect(coordinator.claimCachedPrefix(0), isNull);
+    expect(book.accepts(owner.lease), isTrue);
+    expect(book.repeatReservedBytes, 0);
+  });
+
+  for (final reason in [
+    'repeat budget',
+    'physical capacity',
+    'not prefix',
+    'non-RTC source',
+  ]) {
+    test('cached prefix admission respects $reason', () async {
+      await setup(
+        pieces: 4,
+        physicalSlots: reason == 'physical capacity' ? 1 : 2,
+        repeatBudget: reason == 'repeat budget' ? chunk - 1 : chunk,
+      );
+      final peer = _ControlledPipelineSource(
+        'peer', writer, piece, initialProgress: 1000,
+      );
+      coordinator.add(peer, ordinaryPeer: reason != 'non-RTC source');
+      final index = reason == 'not prefix' ? 1 : 0;
+      final original = coordinator.probe(index, peer.id)!;
+      coordinator.poll();
+      expect(coordinator.claimCachedPrefix(index), isNull);
+      expect(book.accepts(original.lease), isTrue);
+      expect(book.repeatReservedBytes, 0);
+      expect(peer.tickets.single.cancelCalled, isFalse);
+    });
+  }
+
+  group('short final piece rescue', () {
+    const shortTail = 768 * 1024;
+
+    Future<_ControlledPipelineSource> warmAlternative({
+      bool canServeTail = true,
+      bool secondProof = true,
+    }) async {
+      final source = _ControlledPipelineSource(
+        'alternative',
+        writer,
+        piece,
+        initialProgress: 0,
+        owns: (index) => index < 2 || (index == 3 && canServeTail),
+      );
+      coordinator.add(source, ordinaryPeer: true);
+      final first = coordinator.probe(0, source.id)!;
+      now += 75000;
+      source.tickets.single.deliver();
+      await first.verified;
+      await until(() => coordinator.activeRequestOwners == 0);
+      if (secondProof) {
+        final second = coordinator.prefetchDuringHandoff(1, source.id)!;
+        now += 75000;
+        source.tickets.last.deliver();
+        await second.verified;
+        await until(() => coordinator.activeRequestOwners == 0);
+      } else {
+        final fixture = book.request(
+          1,
+          'fixture',
+          timeout: const Duration(seconds: 8),
+        )!;
+        expect(writer.submit(fixture, piece(1)), isTrue);
+      }
+      await writer.idle;
+      expect(book.persistedPieces, 2);
+      return source;
+    }
+
+    Future<_ControlledPipelineSource> warmOwner(int tailProgress) async {
+      final owner = _ControlledPipelineSource(
+        'owner',
+        writer,
+        piece,
+        initialProgress: tailProgress,
+        owns: (index) => index == 2 || index == 3,
+      );
+      coordinator.add(owner, ordinaryPeer: true);
+      final proof = coordinator.probe(2, owner.id)!;
+      now += 75000;
+      owner.tickets.single.deliver();
+      await proof.verified;
+      await until(() => coordinator.activeRequestOwners == 0);
+      await writer.idle;
+      expect(book.persistedPieces, 3);
+      expect(coordinator.prefetchDuringHandoff(3, owner.id), isNotNull);
+      return owner;
+    }
+
+    Future<void> advance(int elapsedMicros) async {
+      now += elapsedMicros;
+      coordinator.sourceCapacityChanged();
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    for (final originalWins in [false, true]) {
+      test(
+        'verified winner retains the losing slot until stop (original=$originalWins)',
+        () async {
+          await setup(
+            pieces: 4,
+            lastPieceBytes: shortTail,
+            lookahead: 128,
+            positioned: true,
+            repeatBudget: shortTail,
+            enableShortFinalPieceHedge: true,
+          );
+          final alternative = await warmAlternative();
+          final owner = await warmOwner(128 * 1024);
+          final original = owner.tickets.last;
+          final run = coordinator.run(active: () => true);
+          try {
+            await advance(349999);
+            expect(alternative.tickets, hasLength(2));
+            expect(original.cancelCalled, isFalse);
+            expect(book.repeatReservedBytes, 0);
+
+            await advance(10001);
+            await until(() => alternative.tickets.length == 3);
+            final hedge = alternative.tickets.last;
+            expect(hedge.lease.index, original.lease.index);
+            expect(coordinator.activeRequestOwners, 2);
+            expect(book.accepts(original.lease), isTrue);
+            expect(original.cancelCalled, isFalse);
+            expect(book.repeatReservedBytes, shortTail);
+            expect(coordinator.metrics['short_final_piece_hedges'], 1);
+
+            final winner = originalWins ? original : hedge;
+            final loser = originalWins ? hedge : original;
+            loser.holdStopOnCancel = true;
+            winner.deliver();
+            await until(() => loser.cancelCalled);
+            expect(book.leasePhase(loser.lease), P8PLeasePhase.cancelling);
+            expect(coordinator.activeRequestOwners, 1);
+
+            loser.releaseStop();
+            expect(await run, isTrue);
+            expect(coordinator.activeRequestOwners, 0);
+            expect(
+              coordinator.metrics['short_final_piece_hedge_wins'] ?? 0,
+              originalWins ? 0 : 1,
+            );
+            expect(book.complete, isTrue);
+            expect(await store.completeAndVerified(), isTrue);
+          } finally {
+            owner.forceStop();
+            alternative.forceStop();
+            await coordinator.close();
+            await run;
+          }
+        },
+      );
+    }
+
+    for (final guard in [
+      'disabled',
+      'ordered writer',
+      'non-final piece',
+      'full-sized final piece',
+      'empty owner',
+      'near complete',
+      'recent owner progress',
+      'insufficient repeat budget',
+      'full physical capacity',
+      'sparse alternative',
+      'only one alternative proof',
+      'stale alternative',
+    ]) {
+      test('preserves the original request with $guard', () async {
+        await setup(
+          pieces: guard == 'non-final piece' ? 5 : 4,
+          lastPieceBytes: guard == 'full-sized final piece' ? chunk : shortTail,
+          lookahead: 128,
+          physicalSlots: guard == 'full physical capacity' ? 1 : 8,
+          positioned: guard != 'ordered writer',
+          repeatBudget: guard == 'insufficient repeat budget'
+              ? shortTail - 1
+              : 2 * chunk,
+          enableShortFinalPieceHedge: guard != 'disabled',
+        );
+        final alternative = await warmAlternative(
+          canServeTail: guard != 'sparse alternative',
+          secondProof: guard != 'only one alternative proof',
+        );
+        final proofCount = alternative.tickets.length;
+        if (guard == 'stale alternative') now += 650000;
+        final owner = await warmOwner(switch (guard) {
+          'empty owner' => 0,
+          'near complete' => shortTail - 16 * 1024,
+          _ => 128 * 1024,
+        });
+        final request = owner.tickets.last;
+        final run = coordinator.run(active: () => true);
+        try {
+          await advance(300000);
+          if (guard == 'recent owner progress') {
+            request.received += 128 * 1024;
+            coordinator.poll();
+          }
+          await advance(150000);
+          expect(alternative.tickets, hasLength(proofCount));
+          expect(book.accepts(request.lease), isTrue);
+          expect(book.repeatReservedBytes, 0);
+          expect(request.cancelCalled, isFalse);
+        } finally {
+          await coordinator.close();
+          await run;
+        }
+      });
+    }
   });
 
   for (final scenario in [
@@ -289,6 +606,533 @@ void main() {
     });
   }
 
+  for (final positioned in [true, false]) {
+    test('cold Range gets unfinished lead with positioned=$positioned', () async {
+      await setup(pieces: 13, lookahead: 128, positioned: positioned);
+      final seed = _ControlledPipelineSource(
+        'server', writer, piece, initialProgress: 0,
+      );
+      final http = _ControlledPipelineSource(
+        'https', writer, piece, initialProgress: 0,
+      );
+      coordinator.add(seed);
+      final proof = coordinator.probe(0, seed.id)!;
+      now = 100000;
+      seed.tickets.single.deliver();
+      await proof.verified;
+      await proof.stopped;
+      await writer.idle;
+      // The startup probe has already delivered piece 2, leaving a hole at 1.
+      final ready = book.request(
+        2,
+        'server',
+        timeout: const Duration(seconds: 8),
+      )!;
+      expect(writer.submit(ready, piece(2)), isTrue);
+      await writer.idle;
+      coordinator.add(http);
+      final run = coordinator.run(active: () => true);
+      try {
+        await until(() => http.tickets.isNotEmpty);
+        expect(seed.tickets.last.lease.index, 1);
+        expect(http.tickets.single.lease.index, positioned ? 10 : 3);
+        expect(book.repeatReservedBytes, 0);
+      } finally {
+        await coordinator.close();
+        await run;
+      }
+    });
+  }
+
+  for (final (positioned, extra, withSeed, expected) in [
+    (true, 0, false, <int>[8]),
+    (true, 1, false, <int>[8, 13]),
+    (true, 32, false, <int>[8, 13]),
+    (true, 32, true, <int>[11, 18]),
+    (false, 0, false, <int>[8, 12]),
+  ]) {
+    test('peer lead excludes occupied work: positioned=$positioned '
+        'extra=$extra seed=$withSeed',
+        () async {
+      await setup(
+        pieces: 13 + extra,
+        lastPieceBytes: chunk,
+        lookahead: 128,
+        positioned: positioned,
+      );
+      final fast = _ControlledPipelineSource(
+        'https', writer, piece, initialProgress: 0,
+      );
+      final peer = _ControlledPipelineSource(
+        'node', writer, piece, initialProgress: 0,
+      );
+      coordinator.add(fast);
+      coordinator.add(peer, ordinaryPeer: true);
+
+      Future<void> prove(_ControlledPipelineSource source, int index, int us) async {
+        final request = source.tickets.isEmpty
+            ? coordinator.probe(index, source.id)
+            : coordinator.prefetchDuringHandoff(index, source.id);
+        expect(request, isNotNull);
+        now += us;
+        source.tickets.last.deliver();
+        await request!.verified;
+        await request.stopped;
+        await writer.idle;
+      }
+
+      await prove(fast, 0, 100000);
+      await prove(fast, 1, 100000);
+      await prove(peer, 2, 300000);
+      await prove(peer, 3, 300000);
+      if (withSeed) {
+        // HTTPS is 3x the peer's rate. A 1.5x seed drains prefix work too.
+        final seed = _ControlledPipelineSource(
+          'server', writer, piece, initialProgress: 0,
+        );
+        coordinator.add(seed);
+        await prove(seed, 4, 200000);
+      }
+      final run = coordinator.run(active: () => true);
+      try {
+        await until(() => peer.tickets.length >= 3);
+        // The peer's own outstanding piece cannot keep either faster lane
+        // busy. With the seed, the second job needs 11.25 pieces of lead.
+        expect(fast.tickets.skip(2), hasLength(2));
+        if (!withSeed) {
+          expect(fast.tickets.skip(2).map((t) => t.lease.index), [4, 5]);
+        }
+        expect(peer.tickets.skip(2).map((t) => t.lease.index), expected);
+        expect(book.repeatReservedBytes, 0);
+        expect(
+          coordinator.metrics['tail_queue_limited'],
+          positioned && extra < 32 ? 1 : null,
+        );
+        expect(
+          coordinator.activeRequestOwners,
+          2 + expected.length + (withSeed ? 1 : 0),
+        );
+        expect(peer.tickets[2].cancelCalled, isFalse);
+        if (positioned && extra == 0) {
+          // The fast source refills its two slots and finishes the file
+          // around the still-owned hole, without racing the peer for 8.
+          for (final index in [4, 5, 6, 7, 9, 10, 11, 12]) {
+            await until(() => fast.tickets.any((t) => t.lease.index == index));
+            now += 100000;
+            fast.tickets.singleWhere((t) => t.lease.index == index).deliver();
+          }
+          await writer.idle;
+          expect(book.persistedPieces, 8);
+          expect(book.writtenAheadPieces, 4);
+          peer.tickets[2].deliver();
+          expect(await run.timeout(const Duration(seconds: 4)), isTrue);
+          expect(book.repeatReservedBytes, 0);
+          expect(await store.completeAndVerified(), isTrue);
+        }
+      } finally {
+        await coordinator.close();
+        await run;
+      }
+      expect(coordinator.activeRequestOwners, 0);
+      expect(book.reservations, 0);
+    });
+  }
+
+  for (final (android, writtenAhead) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    test('mixed download spaces requests on the same peer '
+        '(Android=$android, written ahead=$writtenAhead)', () async {
+      await setup(
+        pieces: 16,
+        lastPieceBytes: chunk,
+        lookahead: 128,
+        positioned: true,
+        androidMixedDownload: android,
+      );
+      final peer = _ControlledPipelineSource(
+        'peer', writer, piece, initialProgress: 0,
+        owns: (index) => !writtenAhead || index < 2 || index >= 12,
+      );
+      final https = _ControlledPipelineSource(
+        'https', writer, piece, initialProgress: 0,
+      );
+      final seed = _ControlledPipelineSource(
+        'server', writer, piece, initialProgress: 0,
+      );
+      coordinator.add(peer, ordinaryPeer: true);
+      coordinator.add(https);
+      coordinator.add(seed);
+
+      for (final (index, source, sampleMicros) in [
+        (0, peer, 50000),
+        (1, peer, 50000),
+        (2, https, 190000),
+        (3, seed, 190000),
+      ]) {
+        final request = index == 1
+            ? coordinator.prefetchDuringHandoff(index, source.id)!
+            : coordinator.probe(index, source.id)!;
+        now += sampleMicros;
+        source.tickets.last.deliver();
+        await request.verified;
+        await request.stopped;
+        await writer.idle;
+      }
+      if (writtenAhead) {
+        expect(coordinator.prefetchDuringHandoff(12, peer.id), isNotNull);
+        for (var index = 5; index < 12; index++) {
+          final lease = book.request(
+            index, 'fixture', timeout: const Duration(seconds: 8),
+          )!;
+          expect(writer.submit(lease, piece(index)), isTrue);
+        }
+        await writer.idle;
+        expect(book.persistedPieces, 4);
+        expect(book.writtenAheadPieces, 7);
+      }
+      final run = coordinator.run(active: () => true);
+      try {
+        await until(() => peer.tickets.length == 4);
+        final expected = writtenAhead ? [12, 15] : [4, android ? 7 : 5];
+        expect(peer.tickets.skip(2).map((ticket) => ticket.lease.index), expected);
+        expect(coordinator.metrics['android_peer_lead_limited'], android ? 1 : null);
+        expect(book.repeatReservedBytes, 0);
+      } finally {
+        await coordinator.close();
+        await run;
+      }
+      expect(coordinator.activeRequestOwners, 0);
+      expect(book.reservations, 0);
+    });
+  }
+
+  for (final (credits, androidDrain) in [(1, false), (2, false), (2, true)]) {
+    test('prefix race preserves RTC sibling retry '
+        '(credits=$credits, Android drain=$androidDrain)', () async {
+      await setup(
+        pieces: 4,
+        lastPieceBytes: chunk,
+        lookahead: 128,
+        repeatBudget: credits * chunk,
+        positioned: true,
+        androidMixedDownload: androidDrain,
+      );
+      final peer = _ControlledPipelineSource(
+        'node', writer, piece, initialProgress: 0,
+      );
+      coordinator.add(peer, ordinaryPeer: true);
+      final first = coordinator.probe(0, peer.id)!;
+      now = 100000;
+      peer.tickets.single.deliver();
+      await first.verified;
+      await first.stopped;
+      final second = coordinator.prefetchDuringHandoff(1, peer.id)!;
+      now += 100000;
+      peer.tickets.last.deliver();
+      await second.verified;
+      await second.stopped;
+      final run = coordinator.run(active: () => true);
+      final ranges = <int>[];
+      try {
+        await until(() => peer.tickets.length == 4);
+        final prefix = peer.tickets[2], sibling = peer.tickets[3];
+        expect([prefix.lease.index, sibling.lease.index], [2, 3]);
+        coordinator.add(_LeadSelectiveSource(
+          writer,
+          (index, _) async {
+            ranges.add(index);
+            return piece(index);
+          },
+          'https',
+          (index) => index == 2 || index == 3,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        prefix.holdStopOnCancel = true;
+        now += 1500000;
+        coordinator.sourceCapacityChanged();
+        if (credits == 1) {
+          await Future<void>.delayed(const Duration(milliseconds: 75));
+          expect(ranges, isEmpty);
+          expect(book.repeatReservedBytes, 0);
+          // Once the sibling is safe, spending the last credit is legal.
+          sibling.deliver();
+        }
+        await until(() => prefix.cancelCalled);
+        expect(ranges, [2]);
+        expect(book.repeatReservedBytes, chunk);
+        if (credits == 2) {
+          // The losing cancel goes unacknowledged. Closing its physical
+          // transport also removes the sibling, which HTTPS must re-request.
+          // Even observed late frames cannot pin this uncovered sibling.
+          prefix.drainingAfterCancel = androidDrain;
+          now += const Duration(seconds: 1).inMicroseconds;
+          coordinator.poll();
+          expect(peer.closed, isTrue);
+        }
+        prefix.releaseStop();
+        expect(await run.timeout(const Duration(seconds: 4)), isTrue);
+        expect(ranges, credits == 2 ? [2, 3] : [2]);
+        expect(await store.completeAndVerified(), isTrue);
+        expect(book.repeatReservedBytes, credits * chunk);
+        expect(coordinator.activeRequestOwners, 0);
+      } finally {
+        peer.forceStop();
+        await coordinator.close();
+        await run;
+      }
+    });
+  }
+
+  test('verified ranges cover the blocked sibling while the RTC loser drains', () async {
+    await setup(pieces: 12, lastPieceBytes: chunk, lookahead: 128, positioned: true);
+    final peer = _ControlledPipelineSource(
+      'node', writer, piece, initialProgress: 0,
+    );
+    coordinator.add(peer, ordinaryPeer: true);
+    final proof = coordinator.probe(0, peer.id)!;
+    now += 100000;
+    peer.tickets.single.deliver();
+    await proof.verified;
+    await proof.stopped;
+    final next = coordinator.prefetchDuringHandoff(1, peer.id)!;
+    now += 100000;
+    peer.tickets.last.deliver();
+    await next.verified;
+    await next.stopped;
+    final run = coordinator.run(active: () => true);
+    final releaseRange = Completer<void>();
+    try {
+      await until(() => peer.tickets.length == 4);
+      final loser = peer.tickets[2], sibling = peer.tickets[3];
+      expect([loser.lease.index, sibling.lease.index], [2, 3]);
+      loser.holdStopOnCancel = true;
+      var allowLater = false;
+      final ranges = <int>[];
+      final firstPrefixSeen = Completer<void>();
+      final nextPrefixSeen = Completer<void>();
+      coordinator.add(_LeadSelectiveSource(
+        writer, (_, _) async => throw StateError('expected Range body'), 'https',
+        (index) {
+          if (index == 2 && !firstPrefixSeen.isCompleted) {
+            firstPrefixSeen.complete();
+          }
+          if (index == 3 && book.persistedPieces == 3 && !nextPrefixSeen.isCompleted) {
+            nextPrefixSeen.complete();
+          }
+          return index == 2 || allowLater && index >= 3;
+        },
+        readWithProgress: (index, _, report) async {
+          ranges.add(index);
+          if (index == 3) await releaseRange.future;
+          now += 10000;
+          report(chunk);
+          return piece(index);
+        },
+      ));
+      await firstPrefixSeen.future.timeout(const Duration(seconds: 4));
+      now += 1500000;
+      coordinator.sourceCapacityChanged();
+      await until(() => loser.cancelCalled && book.persistedPieces == 3);
+      expect(book.repeatReservedBytes, chunk);
+      coordinator.sourceCapacityChanged();
+      await nextPrefixSeen.future.timeout(const Duration(seconds: 4));
+      now += 50000;
+      allowLater = true;
+      coordinator.sourceCapacityChanged();
+      await until(() => book.writtenAheadPieces == 8);
+      expect(ranges, isNot(contains(3)));
+      expect(sibling.cancelCalled, isFalse);
+      now += 500000;
+      coordinator.sourceCapacityChanged();
+      await until(() => ranges.contains(3));
+      expect(ranges.where((i) => i == 3), hasLength(1));
+      expect(coordinator.metrics['draining_sibling_https_rescues'], 1);
+      expect(coordinator.metrics['peak_physical_requests'], lessThanOrEqualTo(8));
+      expect(book.repeatReservedBytes, 2 * chunk);
+      expect(loser.stopped.isCompleted, isFalse);
+      expect(peer.closed, isFalse);
+      releaseRange.complete();
+      loser.releaseStop();
+      expect(await run, isTrue);
+      expect(await store.completeAndVerified(), isTrue);
+    } finally {
+      if (!releaseRange.isCompleted) releaseRange.complete();
+      peer.forceStop();
+      await coordinator.close();
+      await run;
+    }
+    expect(coordinator.activeRequestOwners, 0);
+  });
+
+  for (final scenario in [
+    'network range',
+    'ordinary peer',
+    'peer with an uncovered piece',
+    'cached winner',
+    'last gap with recent ranges',
+    'last gap with stale ranges',
+    'disabled',
+  ]) {
+    test('draining peer hands off its next hole with $scenario', () async {
+      final uncoveredPiece = scenario == 'peer with an uncovered piece';
+      final lastGap = scenario.startsWith('last gap');
+      final staleRanges = scenario == 'last gap with stale ranges';
+      final usePeer = scenario == 'ordinary peer' || uncoveredPiece;
+      await setup(
+        pieces: uncoveredPiece ? 9 : 8,
+        lastPieceBytes: chunk,
+        physicalSlots: 4,
+        lookahead: 128,
+        positioned: true,
+        androidMixedDownload: scenario != 'disabled',
+      );
+      final owner = _ControlledPipelineSource(
+        'owner', writer, piece, initialProgress: 0, owns: (i) => i < 4,
+      );
+      coordinator.add(owner, ordinaryPeer: true);
+      for (final i in [0, 1]) {
+        final request = i == 0
+            ? coordinator.probe(i, owner.id)!
+            : coordinator.prefetchDuringHandoff(i, owner.id)!;
+        now += 100000;
+        owner.tickets.last.deliver();
+        await request.verified;
+        await request.stopped;
+      }
+      // Verified pieces from a third source create pressure without counting
+      // as samples from the source that wins the first race.
+      for (var i = usePeer ? 6 : 5; i < 8; i++) {
+        final lease = book.request(
+          i, 'fixture', timeout: const Duration(seconds: 8),
+        )!;
+        expect(writer.submit(lease, piece(i)), isTrue);
+      }
+      await writer.idle;
+      final run = coordinator.run(active: () => true);
+      final releaseRange = Completer<void>();
+      _ControlledPipelineSource? backupPeer;
+      try {
+        await until(() => owner.tickets.length == 4);
+        final loser = owner.tickets[2], sibling = owner.tickets[3];
+        expect([loser.lease.index, sibling.lease.index], [2, 3]);
+        loser.holdStopOnCancel = true;
+        var allowLater = false;
+        var prefixSeen = -1, prefixSeenAt = -1;
+        bool serves(int index) {
+          if (index == book.persistedPieces) {
+            prefixSeen = index;
+            prefixSeenAt = now;
+          }
+          return index == 2 ||
+              index == 3 ||
+              (usePeer && index == 5) ||
+              (allowLater && (index == 4 || (uncoveredPiece && index == 8)));
+        }
+
+        final ranges = <int>[];
+        if (usePeer) {
+          final peer = _ControlledPipelineSource(
+            'backup', writer, piece, initialProgress: 0, owns: serves,
+          );
+          backupPeer = peer;
+          coordinator.add(peer, ordinaryPeer: true);
+          final warmup = coordinator.probe(5, peer.id)!;
+          now += 10000;
+          peer.tickets.single.deliver();
+          await warmup.verified;
+          await warmup.stopped;
+        } else {
+          coordinator.add(_LeadSelectiveSource(
+            writer, (_, _) async => throw StateError('expected Range reader'),
+            'https', serves,
+            mayReadLocalCache: true,
+            readWithProgress: (i, _, report) async {
+              ranges.add(i);
+              if (i == 3) await releaseRange.future;
+              now += 10000;
+              if (i != 2 || scenario != 'cached winner') report(chunk);
+              return piece(i);
+            },
+          ));
+        }
+        final peer = backupPeer;
+        Future<void> deliverPeer(int index) async {
+          if (peer == null) return;
+          await until(() => peer.tickets.any((t) => t.lease.index == index));
+          now += 10000;
+          peer.tickets.singleWhere((t) => t.lease.index == index).deliver();
+        }
+
+        await until(() => prefixSeen == 2);
+        if (lastGap) {
+          now += staleRanges ? 100000 : 750000;
+          allowLater = true;
+          coordinator.sourceCapacityChanged();
+          await until(() => ranges.contains(4) && book.writtenAheadPieces == 4);
+        }
+        now += lastGap && !staleRanges ? 500000 : 1500000;
+        coordinator.sourceCapacityChanged();
+        await deliverPeer(2);
+        await until(() => loser.cancelCalled && prefixSeen == 3);
+        final blockedAt = now;
+        now += 50000;
+        allowLater = true;
+        coordinator.sourceCapacityChanged();
+        await deliverPeer(4);
+        await until(() => book.writtenAheadPieces == 4);
+        if (uncoveredPiece) {
+          await until(() => peer!.tickets.any((t) => t.lease.index == 8));
+        }
+        int handoffs() => peer == null
+            ? ranges.where((i) => i == 3).length
+            : peer.tickets.where((t) => t.lease.index == 3).length;
+
+        now = blockedAt + 249999;
+        coordinator.sourceCapacityChanged();
+        await until(() => prefixSeenAt == now);
+        expect(handoffs(), 0);
+        expect(book.repeatReservedBytes, chunk);
+        now = blockedAt + 300000;
+        coordinator.sourceCapacityChanged();
+        if (scenario == 'cached winner' ||
+            scenario == 'disabled' ||
+            staleRanges ||
+            uncoveredPiece) {
+          await until(() => prefixSeenAt == now);
+          expect(handoffs(), 0);
+          expect(book.repeatReservedBytes, chunk);
+          sibling.deliver();
+          if (uncoveredPiece) await deliverPeer(8);
+        } else {
+          await until(() => handoffs() == 1);
+          final metric = usePeer
+              ? 'draining_sibling_peer_rescues'
+              : 'draining_sibling_https_rescues';
+          expect(coordinator.metrics[metric], 1);
+          expect(book.repeatReservedBytes, 2 * chunk);
+          expect(book.accepts(sibling.lease), isTrue);
+          expect(loser.stopped.isCompleted, isFalse);
+          expect(owner.closed, isFalse);
+          releaseRange.complete();
+          await deliverPeer(3);
+        }
+        loser.releaseStop();
+        expect(await run.timeout(const Duration(seconds: 4)), isTrue);
+        expect(await store.completeAndVerified(), isTrue);
+        expect(coordinator.activeRequestOwners, 0);
+      } finally {
+        if (!releaseRange.isCompleted) releaseRange.complete();
+        backupPeer?.forceStop();
+        owner.forceStop();
+        await coordinator.close();
+        await run;
+      }
+    });
+  }
+
   test('full window keeps the only prefix when no retry is affordable', () async {
     await setup(
       pieces: 2,
@@ -330,29 +1174,157 @@ void main() {
     }
   });
 
-  for (final cachedSecond in [false, true]) {
+  for (final scenario in [
+    'positioned',
+    'ordered',
+    'one-credit',
+    'last-frame',
+    'accelerating',
+  ]) {
+    test('released slot can race an overtaken seed: $scenario', () async {
+      await setup(
+        pieces: 5,
+        lastPieceBytes: chunk,
+        lookahead: 128,
+        physicalSlots: 3,
+        positioned: scenario != 'ordered',
+        repeatBudget: scenario == 'one-credit' ? chunk : 2 * chunk,
+      );
+      final releaseSeed = Completer<void>();
+      final releaseHeld = Completer<void>();
+      final releases = List.generate(4, (_) => Completer<void>());
+      final started = <int>[];
+      late void Function(int) seedProgress;
+      final seed = _LeadSelectiveSource(
+        writer,
+        (_, _) async => throw StateError('use progress reader'),
+        'server',
+        (index) => index == 0,
+        readWithProgress: (index, token, report) async {
+          seedProgress = report;
+          report(scenario == 'last-frame' ? chunk - 8192 : chunk ~/ 4);
+          await Future.any([
+            releaseSeed.future,
+            token.whenCancel.then<void>((_) => throw P8PLeaseCancelled()),
+          ]);
+          return piece(index);
+        },
+      );
+      coordinator.add(seed);
+      final original = coordinator.probe(0, seed.id)!;
+      final fast = _LeadSelectiveSource(
+        writer,
+        (index, token) async {
+          started.add(index);
+          await Future.any([
+            releases[index].future,
+            token.whenCancel.then<void>((_) => throw P8PLeaseCancelled()),
+          ]);
+          return piece(index);
+        },
+        'peer',
+        (index) => index < 4,
+        capacityLimit: 1,
+      );
+      coordinator.add(fast, ordinaryPeer: true);
+      final run = coordinator.run(active: () => true);
+      try {
+        for (final index in [1, 2]) {
+          await until(() => started.contains(index));
+          now += 100000;
+          releases[index].complete();
+        }
+        await until(() => started.contains(3));
+        final held = _LeadSelectiveSource(
+          writer,
+          (index, _) async {
+            await releaseHeld.future;
+            return piece(index);
+          },
+          'held',
+          (index) => index == 4,
+        );
+        coordinator.add(held);
+        expect(coordinator.probe(4, held.id), isNotNull);
+        if (scenario == 'accelerating') {
+          now = 750000;
+          seedProgress(chunk ~/ 3);
+          coordinator.poll();
+        }
+        now = 790000;
+        if (scenario == 'accelerating') seedProgress(chunk * 2 ~/ 3);
+        coordinator.sourceCapacityChanged();
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(coordinator.activeRequestOwners, 3);
+        expect(book.repeatReservedBytes, 0);
+        expect(book.leasePhase(original.lease), P8PLeasePhase.active);
+
+        releases[3].complete(); // Let the peer yield its own slot.
+        if (scenario == 'positioned') {
+          await until(() => started.contains(0));
+          expect(coordinator.metrics['overtaken_seed_rescues'], 1);
+          expect(book.repeatReservedBytes, chunk);
+          expect(coordinator.activeRequestOwners, 3);
+          expect(book.leasePhase(original.lease), P8PLeasePhase.active);
+          releases[0].complete();
+          await until(() => book.persistedPieces >= 4);
+        } else {
+          await until(() => coordinator.activeRequestOwners == 2);
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          expect(started, [1, 2, 3]);
+          expect(book.repeatReservedBytes, 0);
+        }
+      } finally {
+        for (final gate in [releaseSeed, releaseHeld, ...releases]) {
+          if (!gate.isCompleted) gate.complete();
+        }
+        await run;
+      }
+      expect(await run, isTrue);
+      expect(coordinator.metrics['peak_physical_requests'], 3);
+      expect(await store.completeAndVerified(), isTrue);
+    });
+  }
+
+  for (final (ordinary, cachedSecond, peerRescue, credit) in [
+    (false, false, false, 2),
+    (false, true, false, 2),
+    (true, false, true, 2),
+    (true, true, true, 2),
+    (true, false, false, 2),
+    (true, false, true, 1),
+  ]) {
     test(
-      'moving seed prefix requires two network ranges, cached=$cachedSecond',
+      'moving RTC prefix, peer=$ordinary cached=$cachedSecond '
+      'peer rescue=$peerRescue credits=$credit',
       () async {
-        await setup(pieces: 3, lastPieceBytes: chunk, lookahead: 128);
-        final releaseSeed = Completer<void>();
-        late void Function(int) seedProgress;
-        final seed = _LeadSelectiveSource(
+        await setup(
+          pieces: 3,
+          lastPieceBytes: chunk,
+          lookahead: 128,
+          positioned: ordinary,
+          enableOvertakenPeerHttpsRescue: peerRescue,
+          repeatBudget: credit * chunk,
+        );
+        final sourceId = ordinary ? 'ordinary-peer' : 'server';
+        final releaseOwner = Completer<void>();
+        late void Function(int) ownerProgress;
+        final owner = _LeadSelectiveSource(
           writer,
           (_, _) async => throw StateError('use progress reader'),
-          'server',
+          sourceId,
           (index) => index == 0,
           readWithProgress: (index, token, report) async {
-            seedProgress = report;
+            ownerProgress = report;
             await Future.any([
-              releaseSeed.future,
+              releaseOwner.future,
               token.whenCancel.then<void>((_) => throw P8PLeaseCancelled()),
             ]);
             return piece(index);
           },
         );
-        coordinator.add(seed, diagnosticAlias: 'seed');
-        expect(coordinator.probe(0, 'server'), isNotNull);
+        coordinator.add(owner, ordinaryPeer: ordinary);
+        expect(coordinator.probe(0, sourceId), isNotNull);
         final releases = {1: Completer<void>(), 2: Completer<void>()};
         final started = <int>[];
         coordinator.add(
@@ -379,28 +1351,31 @@ void main() {
             now += 100000;
             releases[index]!.complete();
           }
-          await until(() => book.readyReservations == 2);
+          await until(() => book.verifiedPendingPieces == 2);
           for (final (time, bytes) in [
             (300000, 32768),
             (850000, 65536),
             (1100000, 98304),
           ]) {
             now = time;
-            seedProgress(bytes);
+            ownerProgress(bytes);
             coordinator.poll();
             coordinator.sourceCapacityChanged();
             await Future<void>.delayed(const Duration(milliseconds: 30));
           }
-          if (cachedSecond) {
+          if (cachedSecond || (ordinary && (!peerRescue || credit < 2))) {
             expect(started, [1, 2]);
             expect(book.repeatReservedBytes, 0);
           } else {
             await until(() => started.contains(0));
-            expect(coordinator.metrics['moving_seed_https_rescues'], 1);
+            final counter = ordinary
+                ? 'moving_peer_https_rescues'
+                : 'moving_seed_https_rescues';
+            expect(coordinator.metrics[counter], 1);
             expect(book.repeatReservedBytes, chunk);
           }
         } finally {
-          releaseSeed.complete();
+          releaseOwner.complete();
           for (final release in releases.values) {
             if (!release.isCompleted) release.complete();
           }
@@ -410,6 +1385,138 @@ void main() {
         expect(await store.completeAndVerified(), isTrue);
       },
     );
+  }
+
+  for (final scenario in [
+    'two network ranges',
+    'original wins the race',
+    'tail stalls after the first burst',
+    'tail never sent a body',
+    'cached second range',
+    'owner accelerates',
+    'owner on first trial',
+    'below window pressure',
+    'only one retry',
+    'Windows timing',
+  ]) {
+    test('moving ordinary prefix at the half-second boundary: $scenario', () async {
+      final tailStall = scenario == 'tail stalls after the first burst';
+      final noBody = scenario == 'tail never sent a body';
+      await setup(
+        pieces: 4,
+        lastPieceBytes: chunk,
+        lookahead: 128,
+        physicalSlots: scenario == 'below window pressure' ? 4 : 3,
+        positioned: true,
+        repeatBudget: scenario == 'only one retry' ? chunk : 2 * chunk,
+        androidMixedDownload: scenario != 'Windows timing',
+        enableOvertakenPeerHttpsRescue: scenario == 'Windows timing',
+      );
+      final owner = _ControlledPipelineSource(
+        'peer', writer, piece, initialProgress: 0,
+        owns: (index) => index == 0 || index == 3,
+      );
+      coordinator.add(owner, ordinaryPeer: true);
+      final P8PSourceRequest original;
+      if (scenario == 'owner on first trial') {
+        final ahead = book.request(3, 'fixture', timeout: const Duration(seconds: 8))!;
+        expect(writer.submit(ahead, piece(3)), isTrue);
+        await writer.idle;
+        original = coordinator.probe(0, owner.id)!;
+      } else {
+        final proof = coordinator.probe(3, owner.id)!;
+        now += 75000;
+        owner.tickets.single.deliver();
+        await proof.verified;
+        await proof.stopped;
+        await writer.idle;
+        original = coordinator.prefetchDuringHandoff(0, owner.id)!;
+      }
+      final ticket = owner.tickets.last;
+      final prefixStart = now;
+      final ranges = <int>[];
+      final release = List.generate(3, (_) => Completer<void>());
+      var checkedAt = -1;
+      coordinator.add(_LeadSelectiveSource(
+        writer, (_, _) async => throw StateError('expected Range reader'), 'https',
+        (index) {
+          if (index == 0) checkedAt = now;
+          return index < 3;
+        },
+        capacityLimit: 1,
+        mayReadLocalCache: true,
+        readWithProgress: (index, _, report) async {
+          ranges.add(index);
+          await release[index].future;
+          if (index != 2 || scenario != 'cached second range') report(chunk);
+          return piece(index);
+        },
+      ));
+      final run = coordinator.run(active: () => true);
+      try {
+        for (final index in [1, 2]) {
+          await until(() => ranges.contains(index));
+          if (index == 1 && tailStall) {
+            now = prefixStart + 1000;
+            ticket.received = 32768;
+            coordinator.poll();
+          }
+          now += 100000;
+          release[index].complete();
+        }
+        await until(() => book.writtenAheadPieces == 3);
+        // Give the original two slow, positive increments. A later fast
+        // increment must be allowed to supersede its measured average.
+        if (!tailStall && !noBody) {
+          now = prefixStart + 300000;
+          ticket.received = 32768;
+          coordinator.poll();
+          now = prefixStart + 498000;
+          ticket.received = 65536;
+          coordinator.poll();
+        }
+        final hedgeAt = prefixStart + (tailStall ? 501000 : 500000);
+        now = hedgeAt - 1;
+        coordinator.sourceCapacityChanged();
+        await until(() => checkedAt == now);
+        expect(ranges, [1, 2]);
+        expect(book.repeatReservedBytes, 0);
+        now = hedgeAt;
+        if (scenario == 'owner accelerates') ticket.received = 400000;
+        coordinator.poll();
+        coordinator.sourceCapacityChanged();
+        if (scenario == 'two network ranges' ||
+            scenario == 'original wins the race' ||
+            tailStall) {
+          await until(() => ranges.contains(0));
+          expect(ranges, [1, 2, 0]);
+          expect(coordinator.metrics['moving_peer_https_rescues'], 1);
+          expect(book.repeatReservedBytes, chunk);
+          expect(book.accepts(original.lease), isTrue);
+          if (scenario == 'original wins the race') ticket.deliver();
+          release[0].complete();
+        } else {
+          await until(() => checkedAt == now);
+          expect(ranges, [1, 2]);
+          expect(book.repeatReservedBytes, 0);
+          ticket.deliver();
+        }
+        expect(await run.timeout(const Duration(seconds: 4)), isTrue);
+        expect(
+          coordinator.metrics['moving_peer_https_wins'] ?? 0,
+          scenario == 'two network ranges' || tailStall ? 1 : 0,
+        );
+        expect(await store.completeAndVerified(), isTrue);
+        expect(coordinator.activeRequestOwners, 0);
+      } finally {
+        for (final gate in release) {
+          if (!gate.isCompleted) gate.complete();
+        }
+        owner.forceStop();
+        await coordinator.close();
+        await run;
+      }
+    });
   }
 
   for (final scenario in [
@@ -1759,8 +2866,13 @@ void main() {
     });
   }
 
-  for (final slowNearlyDone in [false, true]) {
-    test('peer spare replenishes the first queue to drain: $slowNearlyDone', () async {
+  for (final (slowNearlyDone, androidRefill) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    test('peer spare replenishes the first queue to drain '
+        '(slow nearly done=$slowNearlyDone, Android refill=$androidRefill)', () async {
       // Two peers and a prefix owner fill the normal slots. The production
       // scheduler reserves the last physical slot for the same single loan.
       await setup(
@@ -1768,6 +2880,8 @@ void main() {
         lastPieceBytes: chunk,
         lookahead: 128,
         physicalSlots: 4,
+        positioned: androidRefill,
+        androidMixedDownload: androidRefill,
         hedgeAfter: const Duration(seconds: 8),
       );
       final owners = <int, String>{};
@@ -1812,7 +2926,7 @@ void main() {
       for (final (id, index, micros) in [
         ('slow', 10, 1000000),
         ('quick', 12, 500000),
-        ('https', 14, 100000),
+        ('https', 14, androidRefill ? 400000 : 100000),
       ]) {
         final request = coordinator.probe(index, id)!;
         await until(() => proofs.containsKey(index));
@@ -1848,13 +2962,14 @@ void main() {
         // only 1/8 MiB remaining the slower peer drains in 125 ms instead.
         reports[0]!(chunk ~/ 2);
         reports[1]!(slowNearlyDone ? 7 * chunk ~/ 8 : chunk ~/ 2);
-        reports[2]!(chunk ~/ 2);
+        reports[2]!(androidRefill ? 7 * chunk ~/ 8 : chunk ~/ 2);
         offerEdge = true;
         coordinator.sourceCapacityChanged();
         await until(() => owners.containsKey(edge));
         expect(owners[edge], slowNearlyDone ? 'slow' : 'quick');
         expect(coordinator.activeRequestOwners, 4);
         expect(book.repeatReservedBytes, 0);
+        expect(coordinator.metrics['android_peer_spare_refills'], androidRefill ? 1 : null);
       } finally {
         active = false;
         await coordinator.close();
@@ -3092,12 +4207,14 @@ class _ControlledPipelineSource implements P8PPieceSource {
     this.writer,
     this.piece, {
     required this.initialProgress,
+    this.owns,
   });
   @override
   final String id;
   final P8POrderedWriter writer;
   final Uint8List Function(int) piece;
   final int initialProgress;
+  final bool Function(int)? owns;
   final tickets = <_ControlledPipelineTicket>[];
   bool _closed = false;
   @override
@@ -3106,7 +4223,10 @@ class _ControlledPipelineSource implements P8PPieceSource {
   bool get closed => _closed;
   @override
   bool canServe(int index) =>
-      !_closed && index >= 0 && index < writer.book.pieceCount;
+      !_closed &&
+      index >= 0 &&
+      index < writer.book.pieceCount &&
+      (owns?.call(index) ?? true);
   @override
   P8PSourceRequest start(P8PLease lease) {
     if (_closed ||
@@ -3128,6 +4248,7 @@ class _ControlledPipelineSource implements P8PPieceSource {
       ticket.stopped.future,
       ticket.cancel,
       receivedBytes: () => ticket.received,
+      drainingAfterCancel: () => ticket.drainingAfterCancel,
     );
   }
 
@@ -3157,6 +4278,7 @@ class _ControlledPipelineTicket {
   final verified = Completer<void>(), stopped = Completer<void>();
   int received;
   bool holdStopOnCancel = false, cancelCalled = false;
+  bool drainingAfterCancel = false;
   void deliver({bool stop = true}) {
     final bytes = piece(lease.index);
     if (!writer.submit(lease, bytes)) {

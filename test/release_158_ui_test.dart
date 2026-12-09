@@ -56,6 +56,7 @@ class _Queue extends Fake implements MestingAudioHandler {
     bool autoplay = true,
     bool recommendationContext = false,
     bool resetSingleRepeat = false,
+    bool roomUpdate = false,
     PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async => received = tracks;

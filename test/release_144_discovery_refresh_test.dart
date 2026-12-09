@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mesting_music/core/cache/browse_response_cache.dart';
 import 'package:mesting_music/features/experience/presentation/discovery_catalogue.dart';
@@ -210,15 +211,39 @@ void main() {
             ],
           ),
         ))!;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(body: MusicLandingPage()),
+            ),
+            GoRoute(
+              path: '/music',
+              builder: (_, state) => Scaffold(
+                body: Text('view=${state.uri.queryParameters['view']}'),
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: fixture.container,
-            child: const MaterialApp(home: Scaffold(body: MusicLandingPage())),
+            child: MaterialApp.router(routerConfig: router),
           ),
         );
         for (var i = 0; i < 12; i++) {
           await tester.pump(const Duration(milliseconds: 50));
         }
+        final daily = find.byKey(
+          const ValueKey('discovery-daily-recommendations'),
+        );
+        expect(daily, findsOneWidget);
+        expect(find.text('今日推荐'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('cover-play-mode-daily')),
+          findsOneWidget,
+        );
         final repository = fixture.container.read(
           neteaseMusicRepositoryProvider,
         );
@@ -226,6 +251,17 @@ void main() {
         Finder song(String title) => find.byWidgetPredicate(
           (widget) =>
               widget is EditorialTrackRow && widget.track.title == title,
+        );
+        final discoveryScroll = find
+            .descendant(
+              of: find.byType(MusicRefreshIndicator).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          song('old-song'),
+          240,
+          scrollable: discoveryScroll,
         );
         expect(song('old-song'), findsOneWidget);
         pending = Completer<List<Track>>();
@@ -250,6 +286,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(song('old-song'), findsNothing);
         expect(song('fresh-song'), findsOneWidget);
+        tester.state<ScrollableState>(discoveryScroll).position.jumpTo(0);
+        await tester.pumpAndSettle();
+        final dailyTap = find
+            .descendant(of: daily, matching: find.byType(InkWell))
+            .first;
+        final card = tester.getRect(dailyTap);
+        await tester.tapAt(Offset(card.center.dx, card.top + 48));
+        await tester.pumpAndSettle();
+        expect(find.text('view=daily'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await tester.runAsync(fixture.dispose);

@@ -1,6 +1,6 @@
 # 汽水音乐使用说明
 
-适用于 Mesting Music 的 Android **1.2.8（245）** 和 Windows **1.0.37（268）**。横向对比见[三平台功能特性](../README.md#功能特性)。
+适用于 Mesting Music 的 Android **1.2.11（249）** 和 Windows **1.0.38（269）**。横向对比见[三平台功能特性](../README.md#功能特性)。
 
 ## 登录后可以用什么
 

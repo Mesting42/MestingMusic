@@ -7,17 +7,15 @@ import 'package:ffi/ffi.dart';
 /// Internal Windows accelerator. Every call hashes the actual bytes; no digest
 /// is cached. Unsupported systems retain the Dart SHA-256 implementation.
 class AppUpgradeWindowsHash {
+  // One normal download piece per CNG update. Larger inputs stay bounded.
+  static const _blockBytes = 1024 * 1024;
+
   static String? tryBytes(Uint8List bytes) {
     if (!Platform.isWindows) return null;
-    final hash = _CngHash.tryOpen();
+    final hash = _CngHash.tryOpen(bytes.length.clamp(1, _blockBytes));
     if (hash == null) return null;
     try {
-      for (var start = 0; start < bytes.length; start += _CngHash.bufferSize) {
-        final count = (bytes.length - start).clamp(0, _CngHash.bufferSize);
-        hash.buffer.asTypedList(count).setRange(0, count, bytes, start);
-        hash.add(count);
-      }
-      return hash.finish();
+      return hash.digestBytes(bytes);
     } finally {
       hash.close();
     }
@@ -27,16 +25,17 @@ class AppUpgradeWindowsHash {
   /// released before returning either a digest or an error to its owner.
   static Future<String?> tryFile(String path) async {
     if (!Platform.isWindows) return null;
-    final hash = _CngHash.tryOpen();
+    final hash = _CngHash.tryOpen(_blockBytes);
     if (hash == null) return null;
     RandomAccessFile? reader;
     try {
       reader = await File(path).open();
-      final expected = await reader.length();
+      final expected = reader.lengthSync();
       var total = 0;
-      final view = hash.buffer.asTypedList(_CngHash.bufferSize);
+      // Only the worker isolate blocks. readIntoSync fills CNG's own buffer
+      // directly, avoiding a dispatched read and a second copy per chunk.
       while (true) {
-        final count = await reader.readInto(view);
+        final count = reader.readIntoSync(hash.view);
         if (count == 0) break;
         total += count;
         if (total > expected) {
@@ -44,7 +43,7 @@ class AppUpgradeWindowsHash {
         }
         hash.add(count);
       }
-      if (total != expected || await reader.length() != expected) {
+      if (total != expected || reader.lengthSync() != expected) {
         throw const FileSystemException('file_hash_failed');
       }
       return hash.finish();
@@ -55,6 +54,32 @@ class AppUpgradeWindowsHash {
         hash.close();
       }
     }
+  }
+}
+
+/// Owned by an open download writer. CNG resets a reusable SHA-256 handle
+/// after each successful finish; an update or finish error retires the handle.
+class AppUpgradeWindowsPieceHash {
+  _CngHash? _hash = _CngHash.tryOpen(
+    AppUpgradeWindowsHash._blockBytes,
+    reusable: true,
+  );
+
+  String? tryDigest(Uint8List bytes) {
+    final hash = _hash;
+    if (hash == null) return null;
+    try {
+      return hash.digestBytes(bytes);
+    } on FileSystemException {
+      close();
+      return null;
+    }
+  }
+
+  void close() {
+    final hash = _hash;
+    _hash = null;
+    hash?.close();
   }
 }
 
@@ -134,28 +159,30 @@ class _CngApi {
 
 class _CngHash {
   _CngHash(this.api, this.arena);
-  static const bufferSize = 64 * 1024;
   final _CngApi api;
   final Arena arena;
   Pointer<Void> algorithm = nullptr;
   Pointer<Void> handle = nullptr;
   late final Pointer<Uint8> buffer;
+  late final Uint8List view;
   late final Pointer<Uint8> digest;
   var closed = false;
 
-  static _CngHash? tryOpen() {
+  static _CngHash? tryOpen(int bufferSize, {bool reusable = false}) {
     final api = _CngApi.instance;
     if (api == null) return null;
     final hash = _CngHash(api, Arena());
     try {
       final algorithm = hash.arena<Pointer<Void>>();
       final name = 'SHA256'.toNativeUtf16(allocator: hash.arena);
-      final opened = api.open(algorithm, name, nullptr, 0);
-      hash.algorithm = algorithm.value;
+      const bcryptHashReusableFlag = 0x20;
+      final flags = reusable ? bcryptHashReusableFlag : 0;
+      final opened = api.open(algorithm, name, nullptr, flags);
       if (opened < 0) {
         hash.close();
         return null;
       }
+      hash.algorithm = algorithm.value;
       final handle = hash.arena<Pointer<Void>>();
       // Windows 7+ owns and frees the hash object together with its handle.
       final created = api.create(
@@ -165,14 +192,17 @@ class _CngHash {
         0,
         nullptr,
         0,
-        0,
+        flags,
       );
-      hash.handle = handle.value;
       if (created < 0) {
         hash.close();
         return null;
       }
-      hash.buffer = hash.arena<Uint8>(bufferSize);
+      hash.handle = handle.value;
+      // Only the freshly written prefix is passed to BCryptHashData. Keep
+      // handle out-parameters zero-initialized, but skip zeroing the scratch.
+      hash.buffer = hash.arena.using(malloc<Uint8>(bufferSize), malloc.free);
+      hash.view = hash.buffer.asTypedList(bufferSize);
       hash.digest = hash.arena<Uint8>(32);
       return hash;
     } catch (_) {
@@ -182,6 +212,15 @@ class _CngHash {
   }
 
   void add(int count) => _check(api.data(handle, buffer, count, 0));
+
+  String digestBytes(Uint8List bytes) {
+    for (var start = 0; start < bytes.length; start += view.length) {
+      final count = (bytes.length - start).clamp(0, view.length);
+      view.setRange(0, count, bytes, start);
+      add(count);
+    }
+    return finish();
+  }
 
   String finish() {
     _check(api.finish(handle, digest, 32, 0));

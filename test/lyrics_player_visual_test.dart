@@ -7,6 +7,7 @@ import 'package:mesting_music/features/experience/presentation/fullscreen_lyrics
 import 'package:mesting_music/features/lyrics/visuals/lyric_visual_layer.dart';
 import 'package:mesting_music/features/lyrics/visuals/lyric_stage_content.dart';
 import 'package:flutter/services.dart';
+import 'package:mesting_music/features/experience/presentation/player_compact_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
@@ -22,6 +23,11 @@ import 'package:mesting_music/features/lyrics/lyrics_providers.dart';
 import 'package:mesting_music/features/experience/presentation/beta_now_playing_page.dart';
 import 'package:mesting_music/features/experience/presentation/immersive_lyrics.dart';
 import 'package:mesting_music/features/experience/presentation/player_glass_button.dart';
+import 'package:mesting_music/features/experience/presentation/player_fullscreen_backdrop.dart';
+import 'package:mesting_music/features/experience/presentation/player_album_backdrop.dart';
+import 'package:mesting_music/features/music_platform/data/linked_music_recordings.dart';
+import 'package:mesting_music/features/music_platform/linked_music_providers.dart';
+import 'package:mesting_music/features/player/player_fullscreen_cover.dart';
 import 'package:mesting_music/features/music_platform/music_platform_providers.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_quality_button.dart';
 import 'package:mesting_music/features/player/presentation/now_playing_page.dart';
@@ -42,11 +48,13 @@ class _HiddenLyricsOverlayController extends LyricsOverlayController {
 }
 
 class _TestAudioHandler extends MestingAudioHandler {
-  _TestAudioHandler({required bool deterministic})
-    : super(
-        tracks: const [_track],
-        player: deterministic ? DeterministicAudioPlayer() : null,
-      );
+  _TestAudioHandler({
+    required bool deterministic,
+    List<Track> pendingTracks = const [],
+  }) : super(
+         tracks: [_track, ...pendingTracks],
+         player: deterministic ? DeterministicAudioPlayer() : null,
+       );
 }
 
 void main() {
@@ -167,28 +175,331 @@ void main() {
       await captureUiFix(tester, 'landscape-lyrics-default');
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('播放控制'));
+      final menuScroll = find
+          .descendant(
+            of: find.byType(CompactPlayerMenuContent),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final appearance = find.text('歌词与外观').hitTestable();
+      await tester.scrollUntilVisible(appearance, 90, scrollable: menuScroll);
+      await tester.tap(appearance);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放控制').hitTestable());
       await tester.pumpAndSettle();
       expect(seek.hitTestable(), findsOneWidget);
       expect(cover, findsOneWidget);
       await captureUiFix(tester, 'landscape-playback-controls');
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('待播列表与播放模式'));
+      await tester.tap(find.text('待播').hitTestable());
       await tester.pumpAndSettle();
       expect(queue, findsOneWidget);
-      expect(seek, findsNothing);
-      expect(cover, findsOneWidget);
+      expect(seek, findsOneWidget);
+      expect(cover, findsNothing);
       await tester.tap(find.byTooltip('全屏歌词'));
       await tester.pumpAndSettle();
       expect(cover, findsNothing);
       await tester.tap(find.byTooltip('退出全屏歌词'));
+      await tester.pumpAndSettle();
+      expect(queue, findsOneWidget);
+      await tester.tap(find.byTooltip('更多操作').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('歌词').hitTestable());
       await tester.pumpAndSettle();
       expect(queue, findsNothing);
       expect(lyrics, findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('full-screen cover and landscape comments are opt-in views', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final orientations = <List<Object?>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientations.add(List<Object?>.of(call.arguments as List));
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    var track = _track;
+    await _pumpLyricsPlayer(
+      tester,
+      musicThemePresetById('classic-dark'),
+      showLyricsInitially: false,
+      useBetaPlayer: true,
+      platformFeatures: true,
+      trackOverride: () => track,
+      pendingTracks: [
+        for (var index = 1; index <= 6; index++)
+          Track(
+            id: 'pending-track-$index',
+            title: '待播样本 $index',
+            artist: _track.artist,
+            album: _track.album,
+            duration: _track.duration,
+            audioAsset: _track.audioAsset,
+            coverAsset: _track.coverAsset,
+            lyricsAsset: '',
+          ),
+      ],
+    );
+
+    final grip = find.byKey(const ValueKey('landscape-player-handle'));
+    final anchorScrim = find.byKey(const ValueKey('beta-popover-scrim'));
+    final cover = find.byKey(const ValueKey('landscape-player-artwork'));
+    final backdrop = find.byType(PlayerFullscreenBackdrop);
+    final comments = find.byKey(const ValueKey('landscape-player-comments'));
+    final seek = find.byKey(const ValueKey('playback-seek-slider'));
+
+    Future<void> choose(String label, {bool appearance = false}) async {
+      final trigger = find.byTooltip('更多操作').hitTestable();
+      expect(trigger, findsOneWidget);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      if (tester.view.physicalSize.width > tester.view.physicalSize.height) {
+        expect(anchorScrim, findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        final grid = find.byKey(const ValueKey('compact-player-menu-grid'));
+        expect(grid, findsOneWidget);
+        final rows = tester.widget<Column>(grid).children.cast<Row>();
+        expect(rows, hasLength(3));
+        for (final row in rows) {
+          expect(row.children, hasLength(3));
+          expect(
+            row.children.cast<Expanded>().map((slot) => slot.child),
+            everyElement(isNot(isA<SizedBox>())),
+          );
+        }
+      }
+      if (label == '待播' &&
+          find
+              .byKey(const ValueKey('player-inline-queue'))
+              .evaluate()
+              .isEmpty) {
+        final ninth = find.byKey(
+          const ValueKey('player-menu-shortcut-lyric-timing'),
+        );
+        expect(ninth.hitTestable(), findsOneWidget);
+        await captureUiFix(tester, 'landscape-player-menu-3x3');
+      }
+      if (appearance) {
+        await tester.scrollUntilVisible(
+          find.text('歌词与外观').hitTestable(),
+          90,
+          scrollable: find
+              .descendant(
+                of: find.byType(CompactPlayerMenuContent),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.tap(find.text('歌词与外观').hitTestable());
+        await tester.pumpAndSettle();
+      }
+      final item = find.text(label).hitTestable();
+      expect(item, findsOneWidget);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    expect(cover, findsOneWidget);
+    expect(backdrop, findsNothing);
+    await choose('待播');
+    final list = find.byKey(const ValueKey('player-inline-queue'));
+    expect(list, findsOneWidget);
+    final toolbar = find.byKey(const ValueKey('landscape-list-toolbar'));
+    final transport = find.byKey(const ValueKey('landscape-comment-transport'));
+    expect(
+      tester
+          .widgetList<PlayerGlassButton>(
+            find.descendant(
+              of: toolbar,
+              matching: find.byType(PlayerGlassButton),
+            ),
+          )
+          .where((button) => button.compactDisc),
+      hasLength(2),
+    );
+    expect(cover, findsNothing);
+    expect(grip, findsNothing);
+    expect(tester.getSize(seek).width, greaterThan(140));
+    expect(
+      tester.getBottomLeft(seek).dy,
+      lessThanOrEqualTo(tester.getTopLeft(transport).dy),
+    );
+    await captureUiFix(tester, 'landscape-wide-queue');
+
+    expect(
+      tester.getCenter(find.text('编辑')).dx,
+      lessThan(tester.getTopLeft(list).dx),
+    );
+    for (var index = 1; index <= 4; index++) {
+      expect(find.text('待播样本 $index').hitTestable(), findsOneWidget);
+    }
+    expect(
+      find.byKey(const ValueKey('queue-drag-pending-track-1')).hitTestable(),
+      findsOneWidget,
+    );
+    await choose('全屏封面', appearance: true);
+    await choose('评论');
+    expect(comments, findsOneWidget);
+    expect(find.text('当前音源未提供可核对的评论区'), findsOneWidget);
+    expect(tester.getCenter(cover).dx, lessThan(tester.getCenter(comments).dx));
+    expect(tester.getSize(cover).width, greaterThan(200));
+    expect(grip, findsNothing);
+    expect(seek, findsNothing);
+    expect(transport, findsNothing);
+    final commentsMenu = find.byTooltip('更多操作').hitTestable();
+    expect(commentsMenu, findsOneWidget);
+    expect(
+      tester.getCenter(commentsMenu).dx,
+      greaterThan(tester.getCenter(comments).dx),
+    );
+    expect(find.byType(PlayerAlbumBackdrop), findsOneWidget);
+    expect(find.byTooltip('显示评论'), findsNothing);
+    expect(find.byTooltip('全屏歌词'), findsNothing);
+    expect(find.byTooltip('收藏歌曲'), findsNothing);
+    expect(backdrop, findsNothing);
+    expect(cover, findsOneWidget);
+    expect(comments, findsOneWidget);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool(PlayerFullscreenCover.preferenceKey), isTrue);
+    await captureUiFix(tester, 'landscape-theme-comments');
+
+    await choose('歌词');
+    expect(comments, findsNothing);
+    expect(backdrop, findsOneWidget);
+    for (
+      var attempt = 0;
+      attempt < 60 && cover.evaluate().isNotEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(cover, findsNothing);
+    expect(grip, findsNothing);
+    final landscapeArtwork = find.byKey(const ValueKey('fullscreen-artwork'));
+    final landscapeWash = find.descendant(
+      of: backdrop,
+      matching: find.byType(PlayerArtworkWash),
+    );
+    expect(landscapeArtwork, findsOneWidget);
+    expect(landscapeWash, findsOneWidget);
+    final frame = tester.getRect(backdrop);
+    final artworkRect = tester.getRect(landscapeArtwork);
+    final bitmap = tester.widget<RawImage>(landscapeArtwork).image!;
+    expect(tester.widget<RawImage>(landscapeArtwork).fit, BoxFit.contain);
+    expect(
+      artworkRect.size.aspectRatio,
+      closeTo(bitmap.width / bitmap.height, .01),
+    );
+    expect(artworkRect.center, frame.center);
+    expect(artworkRect.width, lessThan(frame.width));
+    expect(artworkRect.height, closeTo(frame.height, 1));
+    await captureUiFix(tester, 'landscape-full-artwork');
+    await choose('待播');
+    expect(cover, findsNothing);
+    expect(grip, findsNothing);
+    expect(backdrop, findsOneWidget);
+    expect(landscapeArtwork, findsOneWidget);
+    await choose('评论');
+    expect(cover, findsOneWidget);
+    expect(backdrop, findsNothing);
+
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(BetaNowPlayingPage)),
+      listen: false,
+    );
+    track = const Track(
+      id: 'coverless-track',
+      title: '无封面歌曲',
+      artist: '',
+      album: '',
+      duration: Duration.zero,
+      audioAsset: '',
+      coverAsset: '',
+      lyricsAsset: '',
+    );
+    scope.invalidate(currentTrackProvider);
+    await tester.pumpAndSettle();
+    expect(cover, findsOneWidget);
+    expect(comments, findsOneWidget);
+    track = _track;
+    scope.invalidate(currentTrackProvider);
+    await tester.pump();
+
+    await choose('歌词');
+    await choose('全屏封面', appearance: true);
+    expect(preferences.getBool(PlayerFullscreenCover.preferenceKey), isFalse);
+    expect(backdrop, findsNothing);
+    expect(cover, findsOneWidget);
+    await choose('歌词');
+    expect(comments, findsNothing);
+    expect(find.byType(ImmersiveLyrics), findsOneWidget);
+    await tester.dragFrom(const Offset(4, 195), const Offset(186, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(orientations.last, ['DeviceOrientation.portraitUp']);
+    expect(find.byType(BetaNowPlayingPage), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(cover, findsNothing);
+    expect(backdrop, findsNothing);
+    await choose('全屏封面', appearance: true);
+    expect(backdrop, findsOneWidget);
+    final backdropElement = tester.element(backdrop);
+    final artwork = find.byKey(const ValueKey('fullscreen-artwork'));
+    final wash = find.descendant(
+      of: backdrop,
+      matching: find.byType(PlayerArtworkWash),
+    );
+    for (
+      var attempt = 0;
+      attempt < 60 && artwork.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final image = tester.widget<RawImage>(artwork).image!;
+    final rect = tester.getRect(artwork);
+    expect(rect.width, 390);
+    expect(rect.height, closeTo(390 * image.height / image.width, .1));
+    expect(rect.center, const Offset(195, 422));
+    expect(tester.widget<RawImage>(artwork).fit, BoxFit.contain);
+    expect(tester.widget<PlayerArtworkWash>(wash).source, same(image));
+    for (var turn = 0; turn < 3; turn++) {
+      await tester.tap(find.byTooltip('显示或隐藏歌词'));
+      await tester.pump();
+      expect(tester.element(backdrop), same(backdropElement));
+      expect(tester.getRect(artwork), rect);
+      await tester.pumpAndSettle();
+      expect(tester.element(backdrop), same(backdropElement));
+      expect(tester.getRect(artwork), rect);
+    }
+    expect(find.byType(ImmersiveLyrics), findsOneWidget);
+    await captureUiFix(tester, 'portrait-fullscreen-cover');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'player menu starts both orientation transitions before display resize',
@@ -697,12 +1008,18 @@ Future<List<Color>> _pumpLyricsPlayer(
   double leftSafeInset = 0,
   double rightSafeInset = 0,
   bool useBetaPlayer = false,
+  bool platformFeatures = false,
+  Track Function()? trackOverride,
+  List<Track> pendingTracks = const [],
 }) async {
   SharedPreferences.setMockInitialValues({
     'player_visual_style': playerVisualStyle,
   });
   final preferences = await SharedPreferences.getInstance();
-  final handler = _TestAudioHandler(deterministic: useBetaPlayer);
+  final handler = _TestAudioHandler(
+    deterministic: useBetaPlayer,
+    pendingTracks: pendingTracks,
+  );
   final safeInsets = EdgeInsets.only(
     top: topSafeInset,
     left: leftSafeInset,
@@ -715,8 +1032,26 @@ Future<List<Color>> _pumpLyricsPlayer(
         audioHandlerProvider.overrideWithValue(handler),
         if (useBetaPlayer)
           platformAccountProvider.overrideWithBuild((_, _) => null),
-        currentTrackProvider.overrideWithValue(_track),
-        showPlatformFeaturesProvider.overrideWithValue(false),
+        currentTrackProvider.overrideWith(
+          (_) => trackOverride?.call() ?? _track,
+        ),
+        if (pendingTracks.isNotEmpty)
+          upcomingQueueProvider.overrideWith(
+            (_) => Stream.value([
+              for (final track in pendingTracks)
+                MediaItem(
+                  id: track.id,
+                  title: track.title,
+                  artist: track.artist,
+                  duration: track.duration,
+                ),
+            ]),
+          ),
+        showPlatformFeaturesProvider.overrideWithValue(platformFeatures),
+        if (platformFeatures)
+          linkedMusicRecordingsProvider.overrideWith(
+            (_, _) async => const LinkedMusicRecordings([]),
+          ),
         favoriteTrackIdsProvider.overrideWithValue(const <String>{}),
         effectiveMusicThemeProvider.overrideWithValue(preset),
         playbackStateProvider.overrideWith(

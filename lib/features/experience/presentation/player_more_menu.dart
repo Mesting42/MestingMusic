@@ -26,6 +26,9 @@ class PlayerMoreMenu extends StatefulWidget {
     this.foreground,
     this.triggerGlassTint,
     this.shareBackdrop = false,
+    this.artworkHeader = false,
+    this.compactTrigger = false,
+    this.anchorInLandscape = false,
     this.dismissImmediatelyOnSelection,
     super.key,
   });
@@ -44,7 +47,7 @@ class PlayerMoreMenu extends StatefulWidget {
   /// must use the same ink as its neighbouring dismiss control.
   final Color? foreground;
   final Color? triggerGlassTint;
-  final bool shareBackdrop;
+  final bool shareBackdrop, artworkHeader, compactTrigger, anchorInLandscape;
   final bool Function(String action)? dismissImmediatelyOnSelection;
 
   @override
@@ -70,6 +73,7 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
           anchor: box.localToGlobal(Offset.zero) & box.size,
           groups: widget.groups,
           disclosure: widget.disclosure,
+          anchored: widget.anchorInLandscape,
           track: widget.track,
           onRouteCreated: onRouteCreated,
         );
@@ -278,6 +282,8 @@ class PlayerMoreMenuState extends State<PlayerMoreMenu> {
           )
         : PlayerGlassButton(
             shareBackdrop: widget.shareBackdrop,
+            artworkHeader: widget.artworkHeader,
+            compactDisc: widget.compactTrigger,
             key: _anchor,
             label: widget.tooltip,
             onPressed: openMenu,

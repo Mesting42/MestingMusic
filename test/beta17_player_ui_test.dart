@@ -188,7 +188,15 @@ void main() {
       );
       await tester.tap(find.text('设备'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('apple-output-picker')), findsOneWidget);
+      final dialog = find.byKey(const ValueKey('apple-output-picker'));
+      expect(dialog, findsOneWidget);
+      if (DistributionChannel.isBeta) {
+        final surface = find.descendant(
+          of: dialog,
+          matching: find.byKey(const ValueKey('beta13-glass-menu-surface')),
+        );
+        expect(tester.widget(surface), isA<GlassContainer>());
+      }
       expect(find.text('vivo TWS 5'), findsOneWidget);
       expect(chooses, 0);
       routeEvents!.success({

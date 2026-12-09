@@ -53,11 +53,15 @@ class SongActionsButton extends ConsumerWidget {
     this.favorites = false,
     this.enabled = true,
     this.playable = true,
+    this.showBackground = true,
     this.extras = const [],
     super.key,
   });
   final Track track;
   final bool favorites, enabled, playable;
+
+  /// Whether the trigger uses the theme's normal circular fill.
+  final bool showBackground;
   final List<SongMenuExtraAction> extras;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -78,10 +82,15 @@ class SongActionsButton extends ConsumerWidget {
         tooltip: defaultTargetPlatform == TargetPlatform.android
             ? null
             : '歌曲操作',
-        style: bikini
+        style: bikini || !showBackground
             ? IconButton.styleFrom(
-                backgroundColor: colors.surfaceContainerHighest,
-                foregroundColor: colors.onSurface,
+                backgroundColor: showBackground
+                    ? colors.surfaceContainerHighest
+                    : Colors.transparent,
+                disabledBackgroundColor: showBackground
+                    ? null
+                    : Colors.transparent,
+                foregroundColor: bikini ? colors.onSurface : null,
               )
             : null,
         onPressed: enabled

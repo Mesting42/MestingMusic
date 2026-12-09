@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesting_music/shared/widgets/liquid_glass_sheet.dart'
+    show LiquidGlassSurface;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mesting_music/core/audio/audio_output_controller.dart';
@@ -394,35 +396,63 @@ void main() {
           .onReorder(1, 0);
       await tester.pump();
       expect(handler.upcomingQueue.first.id, dragSnapshot[1]);
-      if (_export) {
-        for (final dark in [false, true]) {
-          await mount(
-            tester,
-            Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showPlaybackQueueSheet(context),
-                child: const Text('打开播放列表'),
-              ),
+      final action = find.byKey(ValueKey('song-actions-${dragSnapshot[1]}'));
+      final queueActionSize = tester.getSize(action);
+      expect(
+        tester.widget<IconButton>(action).style?.backgroundColor?.resolve({}),
+        isNot(Colors.transparent),
+      );
+      for (final dark in [false, true]) {
+        await mount(
+          tester,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showPlaybackQueueSheet(context),
+              child: const Text('打开播放列表'),
             ),
-            dark: dark,
-            handler: handler,
-          );
-          await tester.tap(find.text('打开播放列表'));
-          await tester.pumpAndSettle();
-          // Capture the actual sheet surface; the root boundary includes routes.
-          await capture(tester, 'queue-sheet-${dark ? 'dark' : 'light'}');
-          expect(
-            find.byKey(const ValueKey('beta-queue-close')),
-            findsOneWidget,
-          );
-          await tester.tap(find.byKey(const ValueKey('beta-queue-close')));
-          await tester.pumpAndSettle();
-          await tester.pumpWidget(const SizedBox());
+          ),
+          dark: dark,
+          handler: handler,
+        );
+        await tester.tap(find.text('打开播放列表'));
+        await tester.pumpAndSettle();
+        // Capture the actual sheet surface; the root boundary includes routes.
+        if (DistributionChannel.isBeta) {
+          expect(find.byType(LiquidGlassSurface), findsOneWidget);
+          // Verify the current and pending song actions on the queue sheet.
+          for (final trigger in [
+            action,
+            find.byKey(ValueKey('song-actions-$current')),
+          ]) {
+            final button = tester.widget<IconButton>(trigger);
+            expect(button.onPressed, isNotNull);
+            final fill = button.style!.backgroundColor!;
+            expect(fill.resolve({}), Colors.transparent);
+            expect(fill.resolve({WidgetState.pressed}), Colors.transparent);
+          }
+          expect(tester.getSize(action), queueActionSize);
+          if (!dark) {
+            await tester.tapAt(tester.getCenter(action) + const Offset(15, 0));
+            await tester.pumpAndSettle();
+            final menu = find.byKey(const ValueKey('song-actions-panel-local'));
+            expect(menu, findsOneWidget);
+            expect(find.text('从待播列表移除'), findsOneWidget);
+            Navigator.of(tester.element(menu)).pop();
+            await tester.pumpAndSettle();
+          }
         }
+        if (_export) {
+          await capture(tester, 'queue-sheet-${dark ? 'dark' : 'light'}');
+        }
+        expect(find.byKey(const ValueKey('beta-queue-close')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('beta-queue-close')));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
       }
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(handler.debugDispose);
     },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets(

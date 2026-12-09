@@ -25,6 +25,8 @@ class BetaPlaybackQueue extends ConsumerStatefulWidget {
     this.immersive = false,
     this.onClose,
     this.bottomClearance = 18,
+    this.showSongMenuBackground = true,
+    this.landscapeLayout,
     super.key,
   });
   final bool immersive;
@@ -33,6 +35,14 @@ class BetaPlaybackQueue extends ConsumerStatefulWidget {
   /// Only the full queue route has floating music chrome. Sheets and the
   /// player's inline queue keep their own existing viewport and safe area.
   final double bottomClearance;
+
+  /// Modal Android rows draw their controls directly on the sheet surface.
+  final bool showSongMenuBackground;
+
+  /// The horizontal player places queue management under its artwork while
+  /// giving the upcoming recordings their own full-height scrolling pane.
+  final Widget Function(Widget management, Widget recordings)? landscapeLayout;
+
   @override
   ConsumerState<BetaPlaybackQueue> createState() => _BetaPlaybackQueueState();
 }
@@ -44,6 +54,7 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
   @override
   Widget build(BuildContext context) {
     final immersive = widget.immersive;
+    final dense = widget.landscapeLayout != null;
     final isKugou =
         ref.exists(platformAccountProvider) &&
         ref.watch(platformAccountProvider).value?.platform ==
@@ -93,15 +104,23 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
       ),
       if (tab == 0)
         CupertinoButton(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: EdgeInsets.symmetric(horizontal: dense ? 4 : 8),
+          minimumSize: dense ? const Size(44, 44) : null,
           onPressed: () => setState(() => _editing = !_editing),
-          child: Text(_editing ? '完成' : '编辑', style: TextStyle(color: ink)),
+          child: Text(
+            _editing ? '完成' : '编辑',
+            style: TextStyle(color: ink, fontSize: dense ? 14 : null),
+          ),
         ),
       if (isKugou)
         CupertinoButton(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: EdgeInsets.symmetric(horizontal: dense ? 4 : 8),
+          minimumSize: dense ? const Size(44, 44) : null,
           onPressed: () => setState(() => _tab = tab == 3 ? 0 : 3),
-          child: Text(tab == 3 ? '返回待播' : '最近', style: TextStyle(color: ink)),
+          child: Text(
+            tab == 3 ? '返回待播' : '最近',
+            style: TextStyle(color: ink, fontSize: dense ? 14 : null),
+          ),
         ),
     ];
     // History describes recorded state and cannot change the active queue.
@@ -119,382 +138,402 @@ class _BetaPlaybackQueueState extends ConsumerState<BetaPlaybackQueue> {
           )
         : null;
 
+    final historyTabs = isKugou && tab != 3
+        ? KugouQueueHistoryTabs(
+            key: const ValueKey('kugou-queue-history-tabs'),
+            selected: tab,
+            onChanged: (value) => setState(() => _tab = value),
+          )
+        : null;
+    // Keep song actions together under the cover. Kugou's history selector
+    // belongs to the list it controls and gets the wider scrolling pane.
+    final management = dense
+        ? DecoratedBox(
+            key: const ValueKey('landscape-queue-management'),
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: .055),
+              border: Border.all(color: ink.withValues(alpha: .14)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [...queueActions, ?modeButton],
+              ),
+            ),
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (immersive && modeButton != null)
+                // Right-align the mode in the player. If the controls need an
+                // extra line at large text sizes, the mode stays on that edge.
+                OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: 8,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: queueActions,
+                    ),
+                    modeButton,
+                  ],
+                )
+              else
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [...queueActions, ?modeButton],
+                ),
+              if (historyTabs != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: historyTabs,
+                ),
+            ],
+          );
+    final recordings = tab != 0
+        ? ListTileTheme.merge(
+            textColor: ink,
+            iconColor: muted,
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: ink),
+              child: KugouQueueHistoryView(
+                playlists: tab == 2,
+                recent: tab == 3,
+                onSong: (track, {playAll, collection}) => playBetaSelection(
+                  context,
+                  ref,
+                  track,
+                  playAll: playAll,
+                  collection: collection,
+                ),
+              ),
+            ),
+          )
+        : items.isEmpty
+        ? Center(
+            child: Text(
+              currentItem == null ? '暂无待播歌曲' : '暂无其他待播歌曲',
+              style: TextStyle(color: muted),
+            ),
+          )
+        : ReorderableListView.builder(
+            key: const ValueKey('player-inline-queue'),
+            buildDefaultDragHandles: false,
+            padding: EdgeInsets.only(
+              top: dense ? 0 : 8,
+              bottom: widget.bottomClearance,
+            ),
+            proxyDecorator: (child, _, animation) => Material(
+              color: immersive
+                  ? const Color(0xF0242529)
+                  : colors.surfaceContainerHigh,
+              elevation: 6,
+              shadowColor: Colors.black26,
+              borderRadius: BorderRadius.circular(14),
+              child: child,
+            ),
+            onReorderStart: (index) =>
+                _dragIds = items.map((item) => item.id).toList(),
+            onReorder: (oldIndex, newIndex) {
+              // Rebase by identity: playback may advance while a drag is active.
+              final snapshot =
+                  _dragIds ?? items.map((item) => item.id).toList();
+              _dragIds = null;
+              if (oldIndex >= snapshot.length) return;
+              final moved = snapshot.removeAt(oldIndex);
+              if (newIndex > oldIndex) newIndex--;
+              newIndex = newIndex.clamp(0, snapshot.length);
+              snapshot.insert(newIndex, moved);
+              final live = handler.upcomingQueue;
+              final liveIds = live.map((item) => item.id).toSet();
+              final candidates = snapshot
+                  .skip(newIndex + 1)
+                  .where(liveIds.contains);
+              final nextId = candidates.isEmpty ? null : candidates.first;
+              final from = live.indexWhere((item) => item.id == moved);
+              final before = nextId == null
+                  ? live.length
+                  : live.indexWhere((item) => item.id == nextId);
+              if (from >= 0 && before >= 0) {
+                unawaited(act(() => handler.reorderUpcoming(from, before)));
+              }
+            },
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              final track = handler.trackForId(item.id);
+              Future<void> moveBy(int delta) async {
+                final live = handler.upcomingQueue;
+                final from = live.indexWhere((entry) => entry.id == item.id);
+                final to = from + delta;
+                if (from >= 0 && to >= 0 && to < live.length) {
+                  await handler.reorderUpcoming(from, to > from ? to + 1 : to);
+                }
+              }
+
+              final row = Dismissible(
+                key: ValueKey('pending-${item.id}'),
+                direction: DismissDirection.endToStart,
+                // Confirm the mutation before dismissing; failure leaves the row.
+                confirmDismiss: (_) async {
+                  try {
+                    return await handler.removeFromUpcomingQueue(item.id);
+                  } catch (error) {
+                    if (context.mounted) {
+                      showPlatformFailure(context, error);
+                    }
+                    return false;
+                  }
+                },
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 22),
+                  decoration: BoxDecoration(
+                    color: colors.error,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    CupertinoIcons.trash,
+                    color: colors.onError,
+                    size: 24,
+                  ),
+                ),
+                child: Semantics(
+                  label:
+                      '${index == 0 ? '下一首' : '待播放'}，${item.title}，${item.artist ?? '未知歌手'}',
+                  customSemanticsActions: {
+                    const CustomSemanticsAction(label: '从待播列表移除'): () =>
+                        unawaited(
+                          act(() async {
+                            await handler.removeFromUpcomingQueue(item.id);
+                          }),
+                        ),
+                    if (index > 0)
+                      const CustomSemanticsAction(label: '上移一首'): () =>
+                          unawaited(act(() => moveBy(-1))),
+                    if (index + 1 < items.length)
+                      const CustomSemanticsAction(label: '下移一首'): () =>
+                          unawaited(act(() => moveBy(1))),
+                  },
+                  child: CupertinoButton(
+                    padding: EdgeInsets.symmetric(vertical: dense ? 0 : 10),
+                    onPressed: () {
+                      if (track != null) {
+                        SongListTools.remember(context, track);
+                      }
+                      unawaited(act(() => handler.playTrack(item.id)));
+                    },
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(9),
+                          child: ArtworkImage(
+                            uri:
+                                track?.coverAsset ??
+                                item.artUri?.toString() ??
+                                '',
+                            width: dense ? 36 : 48,
+                            height: dense ? 36 : 48,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: ink,
+                                  fontSize: MusicTypography.calloutSize,
+                                  fontWeight: MusicTypography.bodyWeight,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${item.artist ?? '未知歌手'}${handler.isAutomaticallyQueued(item.id) ? ' · 自动推荐' : ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: muted,
+                                  fontSize: MusicTypography.captionSize,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        QueueTrackDuration(
+                          track: track,
+                          mediaDuration: item.duration,
+                          style: TextStyle(
+                            color: muted,
+                            fontSize: MusicTypography.smallCaptionSize,
+                          ),
+                        ),
+                        if (track != null)
+                          SongActionsButton(
+                            track: track,
+                            showBackground: widget.showSongMenuBackground,
+                            extras: [
+                              SongMenuExtraAction(
+                                '从待播列表移除',
+                                CupertinoIcons.delete,
+                                () async {
+                                  await handler.removeFromUpcomingQueue(
+                                    track.id,
+                                  );
+                                },
+                                destructive: true,
+                              ),
+                            ],
+                          ),
+                        if (_editing)
+                          CupertinoButton(
+                            padding: EdgeInsets.zero,
+                            onPressed: () => unawaited(
+                              act(() async {
+                                await handler.removeFromUpcomingQueue(item.id);
+                              }),
+                            ),
+                            child: Icon(
+                              CupertinoIcons.minus_circle,
+                              color: colors.error,
+                            ),
+                          ),
+                        ReorderableDragStartListener(
+                          key: ValueKey('queue-drag-${item.id}'),
+                          index: index,
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(
+                              CupertinoIcons.line_horizontal_3,
+                              color: muted,
+                              size: 21,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              return track == null
+                  ? row
+                  : SongListEntry(
+                      key: ValueKey('queue-entry-${item.id}'),
+                      track: track,
+                      tracks: tracks,
+                      child: row,
+                    );
+            },
+          );
+    final landscapeRecordings = dense && historyTabs != null
+        ? Column(
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.textScalerOf(context).scale(296),
+                  ),
+                  child: historyTabs,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Expanded(child: recordings),
+            ],
+          )
+        : recordings;
     return SongListTools(
       listId: 'playback-queue',
       bookmarkEnabled: false,
       bottom: widget.bottomClearance,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, immersive ? 10 : 4, 20, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      child:
+          widget.landscapeLayout?.call(management, landscapeRecordings) ??
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, immersive ? 10 : 4, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    immersive ? '待播列表' : '播放列表',
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: MusicTypography.titleSize,
-                      fontWeight: MusicTypography.titleWeight,
-                    ),
-                  ),
-                ),
-                if (onClose != null)
-                  CupertinoButton(
-                    key: const ValueKey('beta-queue-close'),
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(48, 48),
-                    onPressed: onClose,
-                    child: Icon(
-                      CupertinoIcons.xmark_circle_fill,
-                      color: muted,
-                      size: 30,
-                    ),
-                  ),
-              ],
-            ),
-            if (immersive && modeButton != null)
-              // Right-align the mode in the player. If the controls need an
-              // extra line at large text sizes, the mode stays on that edge.
-              OverflowBar(
-                alignment: MainAxisAlignment.spaceBetween,
-                overflowAlignment: OverflowBarAlignment.end,
-                spacing: 8,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: queueActions,
-                  ),
-                  modeButton,
-                ],
-              )
-            else
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                children: [...queueActions, ?modeButton],
-              ),
-            if (isKugou && tab != 3)
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 8),
-                child: KugouQueueHistoryTabs(
-                  selected: tab,
-                  onChanged: (value) => setState(() => _tab = value),
-                ),
-              ),
-            if (tab == 0 && currentItem != null)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                selected: true,
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(9),
-                  child: ArtworkImage(
-                    uri:
-                        currentTrack?.coverAsset ??
-                        currentItem.artUri?.toString() ??
-                        '',
-                    width: 48,
-                    height: 48,
-                  ),
-                ),
-                title: Text(
-                  currentItem.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ink),
-                ),
-                subtitle: Text(
-                  currentItem.artist ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: muted),
-                ),
-                trailing: currentTrack == null
-                    ? Icon(CupertinoIcons.waveform, color: ink)
-                    : IconTheme.merge(
-                        data: IconThemeData(color: ink),
-                        child: SongActionsButton(track: currentTrack),
-                      ),
-                onTap: () => unawaited(act(handler.play)),
-              ),
-            Expanded(
-              child: tab != 0
-                  ? ListTileTheme.merge(
-                      textColor: ink,
-                      iconColor: muted,
-                      child: DefaultTextStyle.merge(
-                        style: TextStyle(color: ink),
-                        child: KugouQueueHistoryView(
-                          playlists: tab == 2,
-                          recent: tab == 3,
-                          onSong: (track, {playAll, collection}) =>
-                              playBetaSelection(
-                                context,
-                                ref,
-                                track,
-                                playAll: playAll,
-                                collection: collection,
-                              ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        immersive ? '待播列表' : '播放列表',
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: MusicTypography.titleSize,
+                          fontWeight: MusicTypography.titleWeight,
                         ),
                       ),
-                    )
-                  : items.isEmpty
-                  ? Center(
-                      child: Text(
-                        currentItem == null ? '暂无待播歌曲' : '暂无其他待播歌曲',
-                        style: TextStyle(color: muted),
-                      ),
-                    )
-                  : ReorderableListView.builder(
-                      key: const ValueKey('player-inline-queue'),
-                      buildDefaultDragHandles: false,
-                      padding: EdgeInsets.only(
-                        top: 8,
-                        bottom: widget.bottomClearance,
-                      ),
-                      proxyDecorator: (child, _, animation) => Material(
-                        color: immersive
-                            ? const Color(0xF0242529)
-                            : colors.surfaceContainerHigh,
-                        elevation: 6,
-                        shadowColor: Colors.black26,
-                        borderRadius: BorderRadius.circular(14),
-                        child: child,
-                      ),
-                      onReorderStart: (index) =>
-                          _dragIds = items.map((item) => item.id).toList(),
-                      onReorder: (oldIndex, newIndex) {
-                        // Rebase by identity: playback may advance while a drag is active.
-                        final snapshot =
-                            _dragIds ?? items.map((item) => item.id).toList();
-                        _dragIds = null;
-                        if (oldIndex >= snapshot.length) return;
-                        final moved = snapshot.removeAt(oldIndex);
-                        if (newIndex > oldIndex) newIndex--;
-                        newIndex = newIndex.clamp(0, snapshot.length);
-                        snapshot.insert(newIndex, moved);
-                        final live = handler.upcomingQueue;
-                        final liveIds = live.map((item) => item.id).toSet();
-                        final candidates = snapshot
-                            .skip(newIndex + 1)
-                            .where(liveIds.contains);
-                        final nextId = candidates.isEmpty
-                            ? null
-                            : candidates.first;
-                        final from = live.indexWhere(
-                          (item) => item.id == moved,
-                        );
-                        final before = nextId == null
-                            ? live.length
-                            : live.indexWhere((item) => item.id == nextId);
-                        if (from >= 0 && before >= 0) {
-                          unawaited(
-                            act(() => handler.reorderUpcoming(from, before)),
-                          );
-                        }
-                      },
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final track = handler.trackForId(item.id);
-                        Future<void> moveBy(int delta) async {
-                          final live = handler.upcomingQueue;
-                          final from = live.indexWhere(
-                            (entry) => entry.id == item.id,
-                          );
-                          final to = from + delta;
-                          if (from >= 0 && to >= 0 && to < live.length) {
-                            await handler.reorderUpcoming(
-                              from,
-                              to > from ? to + 1 : to,
-                            );
-                          }
-                        }
-
-                        final row = Dismissible(
-                          key: ValueKey('pending-${item.id}'),
-                          direction: DismissDirection.endToStart,
-                          // Confirm the mutation before dismissing; failure leaves the row.
-                          confirmDismiss: (_) async {
-                            try {
-                              return await handler.removeFromUpcomingQueue(
-                                item.id,
-                              );
-                            } catch (error) {
-                              if (context.mounted) {
-                                showPlatformFailure(context, error);
-                              }
-                              return false;
-                            }
-                          },
-                          background: Container(
-                            alignment: Alignment.centerRight,
-                            padding: const EdgeInsets.only(right: 22),
-                            decoration: BoxDecoration(
-                              color: colors.error,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Icon(
-                              CupertinoIcons.trash,
-                              color: colors.onError,
-                              size: 24,
-                            ),
-                          ),
-                          child: Semantics(
-                            label:
-                                '${index == 0 ? '下一首' : '待播放'}，${item.title}，${item.artist ?? '未知歌手'}',
-                            customSemanticsActions: {
-                              const CustomSemanticsAction(
-                                label: '从待播列表移除',
-                              ): () => unawaited(
-                                act(() async {
-                                  await handler.removeFromUpcomingQueue(
-                                    item.id,
-                                  );
-                                }),
-                              ),
-                              if (index > 0)
-                                const CustomSemanticsAction(
-                                  label: '上移一首',
-                                ): () =>
-                                    unawaited(act(() => moveBy(-1))),
-                              if (index + 1 < items.length)
-                                const CustomSemanticsAction(
-                                  label: '下移一首',
-                                ): () =>
-                                    unawaited(act(() => moveBy(1))),
-                            },
-                            child: CupertinoButton(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              onPressed: () {
-                                if (track != null) {
-                                  SongListTools.remember(context, track);
-                                }
-                                unawaited(
-                                  act(() => handler.playTrack(item.id)),
-                                );
-                              },
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(9),
-                                    child: ArtworkImage(
-                                      uri:
-                                          track?.coverAsset ??
-                                          item.artUri?.toString() ??
-                                          '',
-                                      width: 48,
-                                      height: 48,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: ink,
-                                            fontSize:
-                                                MusicTypography.calloutSize,
-                                            fontWeight:
-                                                MusicTypography.bodyWeight,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          '${item.artist ?? '未知歌手'}${handler.isAutomaticallyQueued(item.id) ? ' · 自动推荐' : ''}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: muted,
-                                            fontSize:
-                                                MusicTypography.captionSize,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  QueueTrackDuration(
-                                    track: track,
-                                    mediaDuration: item.duration,
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontSize:
-                                          MusicTypography.smallCaptionSize,
-                                    ),
-                                  ),
-                                  if (track != null)
-                                    SongActionsButton(
-                                      track: track,
-                                      extras: [
-                                        SongMenuExtraAction(
-                                          '从待播列表移除',
-                                          CupertinoIcons.delete,
-                                          () async {
-                                            await handler
-                                                .removeFromUpcomingQueue(
-                                                  track.id,
-                                                );
-                                          },
-                                          destructive: true,
-                                        ),
-                                      ],
-                                    ),
-                                  if (_editing)
-                                    CupertinoButton(
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () => unawaited(
-                                        act(() async {
-                                          await handler.removeFromUpcomingQueue(
-                                            item.id,
-                                          );
-                                        }),
-                                      ),
-                                      child: Icon(
-                                        CupertinoIcons.minus_circle,
-                                        color: colors.error,
-                                      ),
-                                    ),
-                                  ReorderableDragStartListener(
-                                    key: ValueKey('queue-drag-${item.id}'),
-                                    index: index,
-                                    child: SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: Icon(
-                                        CupertinoIcons.line_horizontal_3,
-                                        color: muted,
-                                        size: 21,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                        return track == null
-                            ? row
-                            : SongListEntry(
-                                key: ValueKey('queue-entry-${item.id}'),
-                                track: track,
-                                tracks: tracks,
-                                child: row,
-                              );
-                      },
                     ),
+                    if (onClose != null)
+                      CupertinoButton(
+                        key: const ValueKey('beta-queue-close'),
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(48, 48),
+                        onPressed: onClose,
+                        child: Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          color: muted,
+                          size: 30,
+                        ),
+                      ),
+                  ],
+                ),
+                management,
+                if (tab == 0 && currentItem != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    selected: true,
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: ArtworkImage(
+                        uri:
+                            currentTrack?.coverAsset ??
+                            currentItem.artUri?.toString() ??
+                            '',
+                        width: 48,
+                        height: 48,
+                      ),
+                    ),
+                    title: Text(
+                      currentItem.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink),
+                    ),
+                    subtitle: Text(
+                      currentItem.artist ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: muted),
+                    ),
+                    trailing: currentTrack == null
+                        ? Icon(CupertinoIcons.waveform, color: ink)
+                        : IconTheme.merge(
+                            data: IconThemeData(color: ink),
+                            child: SongActionsButton(
+                              track: currentTrack,
+                              showBackground: widget.showSongMenuBackground,
+                            ),
+                          ),
+                    onTap: () => unawaited(act(handler.play)),
+                  ),
+                Expanded(child: recordings),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
     );
   }
 }

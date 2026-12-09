@@ -23,22 +23,27 @@ class PlayerAlbumBackdrop extends StatelessWidget {
       decodeWidth: 144,
       decodeHeight: 192,
       decodedFrameBuilder: (context, image) =>
-          _AlbumWash(source: image, size: constraints.biggest),
+          PlayerArtworkWash(source: image, size: constraints.biggest),
     ),
   );
 }
 
-class _AlbumWash extends StatefulWidget {
-  const _AlbumWash({required this.source, required this.size});
+/// Bakes a bounded blur from one decoded source and its destination size.
+class PlayerArtworkWash extends StatefulWidget {
+  const PlayerArtworkWash({
+    required this.source,
+    required this.size,
+    super.key,
+  });
 
   final ui.Image? source;
   final Size size;
 
   @override
-  State<_AlbumWash> createState() => _AlbumWashState();
+  State<PlayerArtworkWash> createState() => _PlayerArtworkWashState();
 }
 
-class _AlbumWashState extends State<_AlbumWash> {
+class _PlayerArtworkWashState extends State<PlayerArtworkWash> {
   static const _blurRadius = 65.0;
   static const _coverScale = 1.4;
   // Retain one decoded source and wash across route recreation. Compare native
@@ -54,7 +59,7 @@ class _AlbumWashState extends State<_AlbumWash> {
   }
 
   @override
-  void didUpdateWidget(covariant _AlbumWash oldWidget) {
+  void didUpdateWidget(covariant PlayerArtworkWash oldWidget) {
     super.didUpdateWidget(oldWidget);
     final sameSource =
         identical(oldWidget.source, widget.source) ||

@@ -155,14 +155,16 @@ class CollectionSearchResults extends StatelessWidget {
                   : 0),
           itemBuilder: (context, index) {
             if (index == matches.length) {
-              if (onRetry != null)
+              if (onRetry != null) {
                 return TextButton(onPressed: onRetry, child: Text(retryLabel));
+              }
               if (loading) return const SizedBox.shrink();
-              if (onLoadMore != null)
+              if (onLoadMore != null) {
                 return TextButton(
                   onPressed: onLoadMore,
                   child: const Text('加载更多匹配曲目'),
                 );
+              }
               return const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Text('没有匹配的曲目'),
@@ -206,8 +208,10 @@ class CollectionSearchField extends StatefulWidget {
     this.hint = '在曲目中搜索',
     this.results,
     this.onDismiss,
+    this.inline = false,
+    this.showShadow = true,
     super.key,
-  });
+  }) : assert(!inline || results == null);
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
@@ -215,6 +219,13 @@ class CollectionSearchField extends StatefulWidget {
   final FocusNode? focusNode;
   final ValueChanged<String>? onSubmitted;
   final String hint;
+
+  /// Results belonging to the page's own list need only an in-page editor.
+  /// Its paint and hit testing then follow the page through tab transitions.
+  final bool inline;
+
+  /// Whether the search surface casts a shadow onto its surrounding page.
+  final bool showShadow;
 
   final Widget? results;
   final VoidCallback? onDismiss;
@@ -224,6 +235,7 @@ class CollectionSearchField extends StatefulWidget {
 }
 
 class _CollectionSearchFieldState extends State<CollectionSearchField> {
+  static const _surfaceRadius = 22.0;
   final _anchor = GlobalKey();
   final _overlay = OverlayPortalController(debugLabel: 'Collection search');
   final _tapGroup = Object();
@@ -238,7 +250,9 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
   }
 
   void _setVisible(bool visible) {
-    if (_showResults != visible) setState(() => _showResults = visible);
+    if (!widget.inline && _showResults != visible) {
+      setState(() => _showResults = visible);
+    }
   }
 
   @override
@@ -246,6 +260,32 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
     final scale = MediaQuery.textScalerOf(context);
     final extra = (scale.scale(16) - 16).clamp(0.0, 32.0);
     final fieldHeight = CollectionHeaderMetrics.searchHeight + extra;
+    if (widget.inline) {
+      // Inline pages keep the real editor under the transition. A paint-only
+      // shadow outside the clipped glass works with every renderer.
+      return DecoratedBox(
+        key: const ValueKey('collection-inline-search-shadow'),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(_surfaceRadius),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? .32
+                    : .13,
+              ),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: _surface(
+          context,
+          child: SizedBox(height: fieldHeight, child: _editor(context)),
+        ),
+      );
+    }
+
     return OverlayPortal.overlayChildLayoutBuilder(
       controller: _overlay,
       overlayLocation: OverlayChildLocation.rootOverlay,
@@ -274,8 +314,7 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
         (view.viewInsets.bottom + view.viewPadding.bottom) /
         view.devicePixelRatio;
     // Root overlays escape every ancestor ClipRect. Reapply the intersection
-    // of the actual scrolling viewports in overlay coordinates, including the
-    // library tab's viewport below its fixed heading and segment control.
+    // of the actual scrolling viewports in overlay coordinates.
     var bounds = Offset.zero & info.overlaySize;
     final overlayBox = Overlay.of(
       context,
@@ -310,8 +349,6 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
     final expanded =
         visible && _showResults && results != null && available >= 32;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final glass = betaNeutralActionGlass(context);
-    final surface = Theme.of(context).colorScheme.surface;
     return ClipRect(
       clipper: _CollectionSearchViewportClip(bounds),
       child: Stack(
@@ -335,46 +372,32 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
                     widget.focusNode?.unfocus();
                     widget.onDismiss?.call();
                   },
-                  child: GlassContainer(
-                    key: const ValueKey('collection-search-glass'),
-                    useOwnLayer: true,
-                    quality: BetaGlassRendering.chromeOf(context),
-                    settings: BetaGlassRendering.tune(
-                      context,
-                      // Keep text readable where the extended glass crosses artwork.
-                      expanded
-                          ? glass.copyWith(
-                              glassColor: surface.withValues(alpha: .94),
-                            )
-                          : glass,
-                    ),
-                    shape: const LiquidRoundedRectangle(borderRadius: 22),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: AnimatedSize(
-                        alignment: Alignment.topCenter,
-                        duration: reduced
-                            ? Duration.zero
-                            : const Duration(milliseconds: 240),
-                        reverseDuration: reduced
-                            ? Duration.zero
-                            : const Duration(milliseconds: 190),
-                        curve: Curves.easeOutCubic,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              height: fieldHeight,
-                              child: _editor(context),
-                            ),
-                            _resultsTransition(
-                              expanded ? results : null,
-                              available,
-                              reduced,
-                            ),
-                          ],
-                        ),
+                  child: _surface(
+                    context,
+                    expanded: expanded,
+                    child: AnimatedSize(
+                      alignment: Alignment.topCenter,
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      reverseDuration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 190),
+                      curve: Curves.easeOutCubic,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            height: fieldHeight,
+                            child: _editor(context),
+                          ),
+                          _resultsTransition(
+                            expanded ? results : null,
+                            available,
+                            reduced,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -384,6 +407,42 @@ class _CollectionSearchFieldState extends State<CollectionSearchField> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _surface(
+    BuildContext context, {
+    required Widget child,
+    bool expanded = false,
+  }) {
+    final neutralGlass = betaNeutralActionGlass(context);
+    final glass = widget.showShadow
+        ? neutralGlass
+        : neutralGlass.copyWith(shadow: const []);
+    final surface = GlassContainer(
+      key: const ValueKey('collection-search-glass'),
+      useOwnLayer: true,
+      quality: BetaGlassRendering.chromeOf(context),
+      settings: BetaGlassRendering.tune(
+        context,
+        // Keep results readable when the overlay extends across artwork.
+        expanded
+            ? glass.copyWith(
+                glassColor: Theme.of(
+                  context,
+                ).colorScheme.surface.withValues(alpha: .94),
+              )
+            : glass,
+      ),
+      shape: const LiquidRoundedRectangle(borderRadius: _surfaceRadius),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+    if (widget.showShadow) return surface;
+    // The full renderer adds a contact shadow outside the lens. Clip it
+    // to the field's own outline while keeping refraction inside the pill.
+    return ClipRRect(
+      borderRadius: const BorderRadius.all(Radius.circular(_surfaceRadius)),
+      child: surface,
     );
   }
 

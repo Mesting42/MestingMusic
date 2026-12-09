@@ -8,26 +8,26 @@ cd MestingMusic
 git fetch --tags
 ```
 
-## Android 1.2.8（245）
+## Android 1.2.11（249）
 
 使用 Flutter 3.41.9（Dart 3.11.5）、JDK 17、Android SDK 和 NDK 28.2.13676358。Gradle 使用仓库的 wrapper。配置自己的 `android/local.properties`。
 
 ```powershell
-git switch --detach v1.2.8
+git switch --detach v1.2.11
 flutter pub get
-powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.8 -VersionCode 245 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
+powershell -ExecutionPolicy Bypass -File .\tool\build_android_release_apk.ps1 -VersionName 1.2.11 -VersionCode 249 -FlutterSdkRoot 'D:\SDK\flutter-3.41.9'
 ```
 
 将 SDK 路径替换为实际路径。脚本使用内部 `beta` flavor，构建 `arm64-v8a`，应用包名为 `com.mesting.music`。输出位于 `build/app/outputs/flutter-apk/`。固定引擎成员及说明位于 `third_party/flutter_engine/android-release/`。
 
 Gradle 默认使用开发机调试签名。覆盖 GitHub 上安装的正式 APK 需要同包名、兼容签名及正确的版本号。用自己的密钥分发时，可通过 `tool/sign_android_release_apk.ps1` 提供自己的密钥库、别名、密码环境变量和明确的 `-ExpectedCertificateSha256`。
 
-## Windows 1.0.37（268）
+## Windows 1.0.38（269）
 
 在 Windows x64 上准备 Flutter 3.41.9、Visual Studio 的「使用 C++ 的桌面开发」工作负载（含 MSVC、CMake 与 Windows SDK）、Rust MSVC 工具链，以及用于制作安装包的 Inno Setup。确保相应命令在 PATH 中，或将实际路径传给脚本。
 
 ```powershell
-git switch --detach windows-v1.0.37-268
+git switch --detach windows-v1.0.38-269
 flutter pub get
 powershell -ExecutionPolicy Bypass -File .\tool\build_windows_release.ps1
 ```

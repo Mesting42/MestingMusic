@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:mesting_music/shared/widgets/beta_swipe_pages.dart';
 import 'package:mesting_music/shared/widgets/beta_glass_controls.dart';
 import 'package:mesting_music/features/music_platform/presentation/platform_design.dart';
@@ -394,6 +395,133 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('player comment panel shows source rows and opens a reply', (
+    tester,
+  ) async {
+    final track = song('kugou_hash', TrackSource.kugou);
+    final request = SourceCommentRequest(track);
+    final other = SourceCommentRequest(
+      song('netease_701', TrackSource.netease),
+    );
+    final matching = Completer<LinkedMusicRecordings>();
+    final repository = _Comments(
+      const PlatformSession(userId: 'kg', token: 'fake'),
+      '横屏评论示例',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformAccountProvider.overrideWith(_UI.new),
+          showPlatformFeaturesProvider.overrideWithValue(true),
+          linkedMusicRecordingsProvider(
+            track,
+          ).overrideWith((_) => matching.future),
+          for (final entry in {
+            request: repository,
+            other: _Comments(
+              const PlatformSession(userId: 'ne', token: 'fake'),
+              '网易云评论示例',
+            ),
+          }.entries)
+            sourceCommentBindingProvider(entry.key).overrideWith(
+              (_) async => SourceCommentBinding(
+                entry.value,
+                const PlatformCommentResource(
+                  kind: PlatformCommentKind.song,
+                  id: '9',
+                  name: '作品',
+                ),
+                () => true,
+              ),
+            ),
+        ],
+        child: _glass(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topRight,
+                child: SizedBox(
+                  width: 440,
+                  height: 260,
+                  child: SourceCommentsPage(
+                    track: track,
+                    initialSource: TrackSource.kugou,
+                    inPlayer: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PlatformPageFrame), findsNothing);
+    final sourceSwitch = find.byKey(const ValueKey('player-comment-sources'));
+    expect(sourceSwitch, findsOneWidget);
+    expect(find.text('网易云'), findsOneWidget);
+    expect(find.text('酷狗'), findsOneWidget);
+    expect(find.text('网易云').hitTestable(), findsNothing);
+    final switchPosition = tester.getCenter(sourceSwitch);
+    matching.complete(LinkedMusicRecordings([other.track]));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(sourceSwitch), switchPosition);
+    final pane = find.byType(SourceCommentsPage);
+    expect(
+      tester.getCenter(sourceSwitch).dx,
+      closeTo(tester.getCenter(pane).dx, 1),
+    );
+    expect(
+      tester.getCenter(sourceSwitch).dy,
+      closeTo(tester.getCenter(find.byTooltip('排序与筛选').hitTestable()).dy, 2),
+    );
+    await tester.tap(find.text('网易云').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('网易云评论示例').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('酷狗').hitTestable());
+    await tester.pumpAndSettle();
+
+    final filter = find.byTooltip('排序与筛选').hitTestable();
+    expect(
+      find.descendant(of: filter, matching: find.byIcon(Icons.tune_rounded)),
+      findsOneWidget,
+    );
+    expect(tester.getCenter(filter).dx, greaterThan(switchPosition.dx));
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    final popover = find.byKey(const ValueKey('beta-popover-scrim'));
+    expect(popover, findsOneWidget);
+    expect(find.text('最热'), findsOneWidget);
+    expect(find.text('最新'), findsOneWidget);
+    expect(find.text('全部评论'), findsOneWidget);
+    final mine = find.text('我的评论');
+    await tester.scrollUntilVisible(
+      mine.hitTestable(),
+      46,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(mine.hitTestable(), findsOneWidget);
+    await tester.tap(mine.hitTestable());
+    await tester.pumpAndSettle();
+    expect(popover, findsNothing);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部评论').hitTestable());
+    await tester.pumpAndSettle();
+
+    expect(find.text('横屏评论示例').hitTestable(), findsOneWidget);
+    expect(find.text('横屏评论示例 1').hitTestable(), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('回复').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('回复 作者'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byTooltip('取消回复'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final source in [TrackSource.kugou, TrackSource.netease]) {
     testWidgets('$source catalogue comments remain available for LX playback', (
       tester,

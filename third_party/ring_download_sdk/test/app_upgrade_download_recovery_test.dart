@@ -7,7 +7,11 @@ import 'package:ring_download_sdk/compat.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
 import 'package:ring_download_sdk/ring_download_sdk.dart';
+import 'package:ring_download_sdk/src/core/services/app_upgrade_https_bootstrap_progress.dart';
+import 'package:ring_download_sdk/src/core/services/app_upgrade_positioned_file.dart';
+import 'package:ring_download_sdk/src/p8p/sources.dart';
 import 'package:ring_download_sdk/src/sdk/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -111,6 +115,47 @@ void main() {
   }
 
   test(
+    'a second client cannot recover files owned by a live download',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      var calls = 0;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) async {
+            calls++;
+            if (!entered.isCompleted) entered.complete();
+            await release.future;
+            respond(request, handler, 200, Stream.value(bytes), {
+              'content-length': ['${bytes.length}'],
+              'etag': [info.downloadEtag],
+            });
+          },
+        ),
+      );
+      final first = download();
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        await expectLater(
+          download().timeout(const Duration(seconds: 5)),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'download_already_active',
+            ),
+          ),
+        );
+      } finally {
+        release.complete();
+        await first;
+      }
+      expect(calls, 1);
+      expect(await (await first).readAsBytes(), bytes);
+    },
+  );
+
+  test(
     'a refreshed digest removes obsolete partial state and starts a verified new package',
     () async {
       final prefs = await SharedPreferences.getInstance();
@@ -154,7 +199,219 @@ void main() {
     },
   );
 
+  test(
+    'Windows mixed reads respect the stopped HTTPS prefix on retries',
+    () async {
+      const chunk = AppUpgradeP2PManifest.chunkSize;
+      bytes = Uint8List(chunk + 19)..fillRange(0, chunk, 7);
+      info = releaseFor(bytes);
+      final prefixWritten = Completer<void>();
+      var requests = 0;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests++;
+            final body = requests == 1
+                ? Uint8List.sublistView(bytes, 0, chunk)
+                : bytes;
+            respond(request, handler, 200, Stream.value(body), {
+              'content-length': ['${bytes.length}'],
+              'etag': [info.downloadEtag],
+            });
+          },
+        ),
+      );
+      final probe = _BootstrapReaderProbe((part, read) async {
+        await prefixWritten.future.timeout(const Duration(seconds: 5));
+        expect(await read(1), isNull);
+        final file = File('${part.path}.https-bootstrap');
+        // A sentinel appearing beyond the writer's final length reveals any
+        // retry that accidentally probes the file again for an absent piece.
+        await file.writeAsBytes(Uint8List(19), mode: FileMode.append);
+        expect(await read(0), Uint8List.sublistView(bytes, 0, chunk));
+        expect(await read(1), isNull);
+        await file.writeAsBytes([7]);
+        expect(await read(0), isNull);
+        await file.delete();
+        expect(await read(0), isNull);
+      });
+      final result = await downloader(probe, httpsHeadStart: true).download(
+        info: info,
+        url: _source,
+        backupUrl: null,
+        refreshRelease: () async => info,
+        onProgress: (received, _) {
+          if (received >= chunk && !prefixWritten.isCompleted) {
+            prefixWritten.complete();
+          }
+        },
+      );
+      expect(requests, 2);
+      expect(await result.readAsBytes(), bytes);
+    },
+    skip: !Platform.isWindows,
+  );
+
+  for (final (tail, handoff) in [
+    (48 * 1024, 'during-piece'),
+    (64 * 1024, 'during-piece'),
+    (48 * 1024, 'after-piece'),
+    (64 * 1024, 'none'),
+  ]) {
+    test(
+      'Windows reports one HTTPS boundary with $tail tail bytes '
+      'and handoff=$handoff',
+      () async {
+        const chunk = AppUpgradeP2PManifest.chunkSize;
+        bytes = Uint8List(chunk)..fillRange(chunk - tail, chunk, 37);
+        info = releaseFor(bytes);
+        final prefixReported = Completer<void>();
+        final handoffStarted = Completer<void>();
+        final waitingForBody = Completer<void>();
+        final offsets = <int>[];
+        final idle = handoff == 'after-piece'
+            ? StreamController<Uint8List>()
+            : null;
+        Stream<Uint8List> body() async* {
+          yield Uint8List.sublistView(bytes, 0, chunk - tail);
+          if (handoff == 'during-piece') await handoffStarted.future;
+          yield Uint8List.sublistView(bytes, chunk - tail);
+          if (idle != null) {
+            waitingForBody.complete();
+            yield* idle.stream;
+          }
+        }
+
+        var requests = 0;
+        http.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requests++;
+              respond(request, handler, 200, body(), {
+                'content-length': ['$chunk'],
+                'etag': [info.downloadEtag],
+              });
+            },
+          ),
+        );
+        final probe = _BootstrapReaderProbe((_, read) async {
+          if (handoff == 'none') return;
+          final ready = idle != null ? waitingForBody : prefixReported;
+          await ready.future.timeout(const Duration(seconds: 5));
+          final piece = read(0);
+          handoffStarted.complete();
+          expect(await piece, bytes);
+          expect(offsets, [chunk - tail, chunk]);
+        });
+        final result = await downloader(probe, httpsHeadStart: true).download(
+          info: info,
+          url: _source,
+          backupUrl: null,
+          refreshRelease: () async => info,
+          onProgress: (received, _) {
+            offsets.add(received);
+            if (received == chunk - tail) prefixReported.complete();
+          },
+        );
+        expect(requests, 1);
+        expect(offsets, [chunk - tail, chunk]);
+        expect(await result.readAsBytes(), bytes);
+        await idle?.close();
+      },
+      skip: !Platform.isWindows,
+    );
+  }
+
   for (final httpsHeadStart in [false, true]) {
+    test('HTTPS head start $httpsHeadStart resumes at the first hole '
+        'after a positioned writer disappears', () async {
+      const chunk = AppUpgradeP2PManifest.chunkSize;
+      const tail = 19;
+      bytes = Uint8List(2 * chunk + tail)
+        ..fillRange(0, chunk, 12)
+        ..fillRange(chunk, 2 * chunk, 37)
+        ..fillRange(2 * chunk, 2 * chunk + tail, 54);
+      info = releaseFor(bytes);
+      final part = File(
+        '${directory.path}/app-upgrades/'
+        'recovery-${info.sha256.substring(0, 12)}.apk.part',
+      );
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes(Uint8List.sublistView(bytes, 0, chunk));
+      final manifest = AppUpgradeP2PManifest(
+        fileSize: bytes.length,
+        sha256: info.sha256,
+        pieceHashes: [
+          for (final piece in [
+            Uint8List.sublistView(bytes, 0, chunk),
+            Uint8List.sublistView(bytes, chunk, 2 * chunk),
+            Uint8List.sublistView(bytes, 2 * chunk),
+          ])
+            sha256.convert(piece).toString(),
+        ],
+        stunUrls: const [],
+        apiBase: '',
+        serverSeedUrl: '',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _taskKey,
+        jsonEncode({
+          'releaseId': info.releaseId,
+          'slug': info.downloadSlug,
+          'sha256': info.sha256,
+          'fileSize': info.fileSize,
+          'etag': info.downloadEtag,
+          'sessionId': _session,
+          'httpOrigin': Uri.parse(_source).origin,
+          'p2pContributed': true,
+          'nonServiceContributed': false,
+        }),
+      );
+      final work = await AppUpgradePositionedFile(part, manifest).begin(chunk);
+      final handle = await work.open(mode: FileMode.append);
+      try {
+        await handle.setPosition(2 * chunk);
+        await handle.writeFrom(bytes, 2 * chunk);
+        await handle.flush();
+      } finally {
+        await handle.close();
+      }
+      // The process died before restoring .part, with a genuine hole in the
+      // middle even though the working file already has the release length.
+      expect(await work.length(), bytes.length);
+      expect(await part.exists(), isFalse);
+      final ranges = <Object?>[];
+      final end = bytes.length - 1;
+      http.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            ranges.add(request.headers['range']);
+            respond(
+              request,
+              handler,
+              206,
+              Stream.value(Uint8List.sublistView(bytes, chunk)),
+              {
+                'content-range': ['bytes $chunk-$end/${bytes.length}'],
+                'etag': [info.downloadEtag],
+                'x-download-session-id': [_session],
+              },
+            );
+          },
+        ),
+      );
+      final file = await download(httpsHeadStart: httpsHeadStart);
+      expect(ranges, ['bytes=$chunk-${httpsHeadStart ? end : ''}']);
+      expect(sha256.convert(await file.readAsBytes()).toString(), info.sha256);
+      expect(
+        await part.parent.list().map((f) => path.normalize(f.path)).toList(),
+        [path.normalize(file.path)],
+      );
+      await events.flush();
+      expect(reported, isEmpty);
+    });
+
     test('a corrupt HTTPS ${httpsHeadStart ? 'bootstrap' : 'resume'} '
         'restarts the backup from byte zero', () async {
       final prefixLength = AppUpgradeP2PManifest.chunkSize + 10;
@@ -659,4 +916,37 @@ void main() {
       await body.close();
     },
   );
+}
+
+class _BootstrapReaderProbe extends AppUpgradeV40P2PClient {
+  _BootstrapReaderProbe(this.probe) : super(isAndroid: false);
+
+  final Future<void> Function(File part, Future<Uint8List?> Function(int) read)
+  probe;
+
+  @override
+  Future<int> downloadVerifiedPrefix({
+    required String downloadUrl,
+    required String expectedSlug,
+    required String expectedVersion,
+    int? expectedVersionCode,
+    required int expectedFileSize,
+    required String expectedSha256,
+    required File partFile,
+    required void Function(int, int) onProgress,
+    CancelToken? cancelToken,
+    Future<void> Function()? beforeP2PWrite,
+    Future<Uint8List?> Function(int)? bootstrapPiece,
+    Future<void> Function()? bootstrapHandoff,
+    P8PRangeReader? p8pRangePiece,
+    P8PProgressRangeReader? p8pProgressRangePiece,
+    int Function()? bootstrapReceivedBytes,
+    AppUpgradeHttpsBootstrapProgress? bootstrapProgress,
+    void Function()? bootstrapRejected,
+    int bootstrapInitialBytes = 0,
+    void Function()? onFileVerified,
+  }) async {
+    await probe(partFile, bootstrapPiece!);
+    return 0;
+  }
 }

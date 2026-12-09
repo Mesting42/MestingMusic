@@ -127,6 +127,7 @@ class _MusicLandingPageState extends ConsumerState<MusicLandingPage> {
               ),
             )
           else ...[
+            const DiscoveryDailyShowcase(),
             const KugouDiscoveryPlaylists(),
             const MusicDiscoveryHighlights(),
             if (supportsPlatformFeature(

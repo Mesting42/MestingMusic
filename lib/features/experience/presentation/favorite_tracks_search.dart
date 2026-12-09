@@ -225,6 +225,8 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
       focusNode: _searchFocus,
       onChanged: _setQuery,
       results: results,
+      inline: widget._inSongsTab,
+      showShadow: !widget._inSongsTab,
       hint: widget._inSongsTab ? '搜索收藏歌曲' : '在曲目中搜索',
       onDismiss: () => setState(() => _editing = false),
       onSubmitted: (_) => _searchFocus.unfocus(),
@@ -235,7 +237,9 @@ class _FavoriteTracksSearchState extends ConsumerState<FavoriteTracksSearch> {
     );
     if (widget._inSongsTab) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 22),
+        // The songs viewport clips during a tab swipe. Keep the pill and the
+        // upper edge of its shadow inside that same moving viewport.
+        padding: const EdgeInsets.fromLTRB(22, 8, 22, 0),
         child: search,
       );
     }

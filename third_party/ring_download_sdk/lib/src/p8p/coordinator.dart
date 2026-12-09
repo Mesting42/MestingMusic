@@ -13,6 +13,7 @@ typedef _VerifiedRange = ({
   double bytesPerMicrosecond,
   int verifiedAt,
 });
+typedef _PieceProof = ({int index, int at});
 
 class _SourceState {
   _SourceState(this.source, this.diagnosticAlias, this.ordinaryPeer);
@@ -27,7 +28,7 @@ class _SourceState {
   double? get bytesPerMicrosecond => goodput.bytesPerMicrosecond;
   int get lastSample => goodput.lastSampleMicros ?? 0;
   int get samples => goodput.samples;
-  ({int index, int at})? latestProof, previousProof;
+  _PieceProof? latestProof, previousProof;
   bool failed = false;
   bool closingRequested = false;
   int availableAfterMicros = 0;
@@ -35,6 +36,8 @@ class _SourceState {
   int? recoveryPrefix, recoveryProbe;
   bool get recovering => recoveryPrefix != null;
   final jobs = <int, _Job>{};
+  final prefixRaces = <_Job>{};
+  bool get sharesRtcTransport => ordinaryPeer || source is P8PRtcPieceSource;
   final diagnosticEvents = <P8PDiagnosticCode>{};
 }
 
@@ -71,6 +74,9 @@ class P8PCoordinator {
     this.onLifecycle,
     this.onSourceFailed,
     this.hasRecentHttpsProgress,
+    this.enableShortFinalPieceHedge = false,
+    this.enableOvertakenPeerHttpsRescue = false,
+    this.androidMixedDownload = false,
   });
   final P8POrderedWriter writer;
   final int Function() clockMicros;
@@ -79,6 +85,9 @@ class P8PCoordinator {
   final P8PLifecycleObserver? onLifecycle;
   final void Function(String source)? onSourceFailed;
   final bool Function()? hasRecentHttpsProgress;
+  final bool enableShortFinalPieceHedge;
+  final bool enableOvertakenPeerHttpsRescue;
+  final bool androidMixedDownload;
   int _snapshotSequence = 0;
   int _unregisteredOwners = 0;
   int get activeRequestOwners => _jobs.length + _unregisteredOwners;
@@ -105,6 +114,8 @@ class P8PCoordinator {
   bool _peerSpareReturned = false;
   bool _seedHandoffRescued = false;
   bool _stalledPeerRescued = false;
+  bool _overtakenSeedRescued = false;
+  bool _shortFinalPieceHedged = false;
   bool get _rescueCreditSpent =>
       book.repeatBudgetBytes > 0 &&
       book.repeatReservedBytes >= book.repeatBudgetBytes;
@@ -122,6 +133,7 @@ class P8PCoordinator {
   // goodput samples, ownership, clocks or source availability.
   Map<String, int> get metrics => Map.unmodifiable({
     ..._metrics,
+    ...writer.writeGapMetrics,
     for (final state in [..._retiredSources.values, ..._sources.values])
       if (state.diagnosticAlias case final String alias) ...{
         'source_${alias}_requests': state.diagnosticRequests,
@@ -251,6 +263,88 @@ class P8PCoordinator {
     return sum + remaining;
   });
 
+  Iterable<P8PLease> _uniqueSiblings(_SourceState state, int prefix) sync* {
+    for (final job in state.jobs.values) {
+      final lease = job.request.lease;
+      if (lease.index == prefix ||
+          book.phase(lease.index) != P8PPiecePhase.leased) {
+        continue;
+      }
+      final covered = _jobs.values.any(
+        (other) =>
+            !identical(other.source, state) &&
+            !other.source.failed &&
+            !other.source.source.closed &&
+            !other.cancelled &&
+            other.request.lease.index == lease.index &&
+            book.accepts(other.request.lease),
+      );
+      if (!covered) yield lease;
+    }
+  }
+
+  bool _canReplaceSiblings(_SourceState state, int prefix, int credit) {
+    for (final lease in _uniqueSiblings(state, prefix)) {
+      if (!book.canRetry(lease.index) || lease.bytes > credit) return false;
+      credit -= lease.bytes;
+    }
+    return true;
+  }
+
+  // A losing RTC request without a cancel acknowledgement closes its whole
+  // channel. Keep enough credit for the unique siblings of either loser.
+  bool _canCoverPrefixRace(
+    _Job owner,
+    _SourceState replacement, {
+    bool coveringDrainingSibling = false,
+  }) {
+    if (!book.prefetchEnabled) return true;
+    final prefix = owner.request.lease;
+    final afterRace =
+        book.repeatBudgetBytes - book.repeatReservedBytes - prefix.bytes;
+    // Once a winner advances the prefix its loser may still be waiting for
+    // the physical stop. Defer the next optional race if it would overlap
+    // an earlier cancellation with unique work on that channel.
+    for (final state in _sources.values) {
+      for (final race in state.prefixRaces) {
+        final lease = race.request.lease;
+        if (book.leasePhase(lease) == P8PLeasePhase.cancelling &&
+            _uniqueSiblings(state, lease.index).any(
+              (sibling) =>
+                  !coveringDrainingSibling || !identical(sibling, prefix),
+            )) {
+          return false;
+        }
+      }
+    }
+    for (final state in [owner.source, replacement]) {
+      if (state.sharesRtcTransport &&
+          !_canReplaceSiblings(state, prefix.index, afterRace)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _canAddDuringRace(_SourceState state, int index) {
+    for (final race in state.prefixRaces) {
+      final lease = race.request.lease;
+      final phase = book.leasePhase(lease);
+      if (phase == null) continue;
+      if (phase == P8PLeasePhase.cancelling) return false;
+      // A first request costs credit only if this transport subsequently
+      // closes. A retry also charges its body when admitted.
+      final required = book.repeatBytesForStartAndRetry(index);
+      if (required == null) return false;
+      final credit =
+          book.repeatBudgetBytes - book.repeatReservedBytes - required;
+      if (credit < 0 || !_canReplaceSiblings(state, lease.index, credit)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   int _tailRecoveryMicros(_Job job, _SourceState replacement, double estimate) {
     final unit = job.request.progressUnitBytes;
     final remaining = job.request.lease.bytes - job.receivedBytes;
@@ -334,12 +428,106 @@ class P8PCoordinator {
     return book.sizeOf(index) - received;
   }
 
-  int _remainingNetworkBytesBefore(int index) {
+  int _remainingNetworkBytesBefore(int index, {int? stopAtBytes}) {
     var bytes = 0;
     for (var piece = book.persistedPieces; piece < index; piece++) {
       bytes += _remainingNetworkBytes(piece, book.phase(piece));
+      if (stopAtBytes != null && bytes >= stopAtBytes) break;
     }
     return bytes;
+  }
+
+  // Work already leased exclusively to another lane cannot keep these
+  // faster sources busy. Visit physical owners only, once per hedged index.
+  int _usableLeadBytes(
+    int index,
+    int remaining,
+    Iterable<_SourceState> faster,
+  ) {
+    final occupied = <int>{
+      for (final job in _jobs.values)
+        if (job.request.lease.index < index &&
+            book.phase(job.request.lease.index) == P8PPiecePhase.leased)
+          job.request.lease.index,
+    };
+    for (final source in faster) {
+      for (final job in source.jobs.values) {
+        if (!job.cancelled &&
+            book.leasePhase(job.request.lease) == P8PLeasePhase.active) {
+          occupied.remove(job.request.lease.index);
+        }
+      }
+    }
+    for (final piece in occupied) {
+      remaining -= _remainingNetworkBytes(piece, P8PPiecePhase.leased);
+    }
+    return remaining;
+  }
+
+  bool _needsMorePeerLead(
+    _SourceState peer,
+    int index,
+    int now,
+    List<_SourceState> candidates,
+  ) {
+    if (!androidMixedDownload ||
+        !writer.positioned ||
+        !_separateSelectionDistance ||
+        !peer.ordinaryPeer ||
+        peer.samples < 2 ||
+        peer.source.capacity < 2 ||
+        peer.jobs.length != 1) {
+      return false;
+    }
+    final head = peer.jobs.values.single;
+    final lease = head.request.lease;
+    if (head.verified ||
+        head.cancelled ||
+        lease.index >= index ||
+        (head.receivedBytes > 0 &&
+            lease.bytes - head.receivedBytes <= 128 * 1024 &&
+            now - head.lastProgressMicros <= 250000)) {
+      return false;
+    }
+    final alternatives = candidates.where(
+      (state) =>
+            !identical(state, peer) &&
+            !state.source.closed &&
+            _hasRecentGoodput(state, now),
+    ).toList();
+    if (alternatives.length < 2) return false;
+
+    // Written-ahead pieces can leave a distant index near the actual next
+    // gap. Check unfinished bytes before treating that request as far away.
+    final windowBytes = book.maxReservations * book.pieceBytes;
+    if (lease.index >= book.persistedPieces + book.maxReservations &&
+        _remainingNetworkBytesBefore(lease.index, stopAtBytes: windowBytes) >=
+            windowBytes) {
+      return false;
+    }
+
+    // Two nearby requests can become consecutive gaps on one ordered
+    // channel. Leave work for the other lanes between them. Already written
+    // pieces and the peer's own queued work provide no separation.
+    var bytes = 0;
+    for (var piece = lease.index + 1; piece < index; piece++) {
+      final phase = book.phase(piece);
+      if (phase == P8PPiecePhase.missing &&
+          alternatives.any((state) => state.source.canServe(piece))) {
+        bytes += book.sizeOf(piece);
+      } else if (phase == P8PPiecePhase.leased &&
+          alternatives.any(
+            (state) => state.jobs.values.any(
+              (job) =>
+                  job.request.lease.index == piece &&
+                  book.accepts(job.request.lease),
+            ),
+          )) {
+        bytes += _remainingNetworkBytes(piece, phase);
+      }
+      if (bytes >= 2 * book.pieceBytes) return false;
+    }
+    return true;
   }
 
   bool _waitForTailRefill(
@@ -397,6 +585,7 @@ class P8PCoordinator {
         .where(
           (state) =>
               !state.failed &&
+              (state.prefixRaces.isEmpty || _canAddDuringRace(state, index)) &&
               (!state.recovering ||
                   (excluding == null &&
                       book.persistedPieces > state.recoveryPrefix! &&
@@ -416,12 +605,21 @@ class P8PCoordinator {
       late final remaining =
           remainingBytesBefore ?? _remainingNetworkBytesBefore(index);
       candidates.removeWhere((state) {
-        // A seed can hold up the writable prefix just like an ordinary node.
-        // Apply the same verified-rate and unfinished-work lead to every RTC
-        // origin; HTTPS retains its existing fallback and range policy. A
-        // unique provider stays eligible because faster candidates must also
-        // be able to serve this exact piece.
-        if (!state.ordinaryPeer && state.source.id == 'https') return false;
+        if (_needsMorePeerLead(state, index, now, allCandidates)) {
+          _metrics['android_peer_lead_limited'] = 1;
+          return true;
+        }
+        // A first network Range can take longer than several RTC pieces.
+        // Give it a physical window of unfinished work ahead of the prefix.
+        // Only defer when another proven source covers this exact piece.
+        if (state.source.id == 'https') {
+          return writer.positioned &&
+              _separateSelectionDistance &&
+              state.samples == 0 &&
+              index != edge &&
+              remaining < book.maxReservations * book.pieceBytes &&
+              allCandidates.any((other) => _hasRecentGoodput(other, now));
+        }
         final faster = allCandidates.where(
           (other) =>
               !identical(other, state) &&
@@ -434,17 +632,46 @@ class P8PCoordinator {
           if (!_hasRecentGoodput(state, now)) return index != edge;
           // Only unfinished network work provides lead time. Already verified
           // buffers must not inflate the time available for a slower source.
-          final aggregate = faster.fold<double>(
+          // Once an ordinary peer is materially slower than a proven path,
+          // count the other proven paths that can also overtake it. A seed
+          // can consume prefix work alongside HTTPS without independently
+          // being twice as fast as the peer.
+          final drainingSources = writer.positioned && state.ordinaryPeer
+              ? allCandidates.where(
+                  (other) =>
+                      !identical(other, state) &&
+                      _hasRecentGoodput(other, now) &&
+                      other.bytesPerMicrosecond! > state.bytesPerMicrosecond!,
+                )
+              : faster;
+          final aggregate = drainingSources.fold<double>(
             0,
             (rate, other) => rate + other.bytesPerMicrosecond!,
           );
-          final lead = remaining / aggregate;
           final delivery =
               (_queuedBytes(state) + book.sizeOf(index)) /
               state.bytesPerMicrosecond!;
           // A bounded margin leaves time for ordinary variation. Without a
           // useful lead, fast owners take this piece; the slow path stays open.
-          return delivery * 1.25 > lead;
+          final requiredLead = delivery * 1.25;
+          if (requiredLead > remaining / aggregate) return true;
+          final nearTail =
+              book.remainingNetworkPieces <= book.maxBufferedReservations;
+          if (!writer.positioned ||
+              (!state.ordinaryPeer && (state.jobs.isEmpty || !nearTail)) ||
+              remaining - book.maxReservations * book.pieceBytes >=
+                  requiredLead * aggregate) {
+            return false;
+          }
+          // The peer's own previous piece is already priced in delivery.
+          // It provides no prefix work for faster lanes, even mid-file.
+          // The same applies to unrelated outstanding owners when this peer
+          // becomes idle and is being considered for its last request.
+          final usable = _usableLeadBytes(index, remaining, drainingSources);
+          if (requiredLead <= usable / aggregate) return false;
+          // Repeated polls of the same gap are a single signal per download.
+          if (nearTail) _metrics['tail_queue_limited'] = 1;
+          return true;
         }
         // Give an unproven or materially slower ordinary path real work,
         // with a whole bounded window of lead time before it blocks writes.
@@ -522,8 +749,7 @@ class P8PCoordinator {
       final next = available.first;
       if (excluding == null &&
           _separateSelectionDistance &&
-          book.pieceCount - book.persistedPieces - book.readyReservations <=
-              book.maxReservations &&
+          book.remainingNetworkPieces <= book.maxReservations &&
           !identical(fastest, next) &&
           _waitForTailRefill(fastest, estimate(fastest), estimate(next), now)) {
         return null;
@@ -593,7 +819,18 @@ class P8PCoordinator {
             _hasRecentGoodput(other, now) &&
             other.bytesPerMicrosecond! > peer.bytesPerMicrosecond! * 2,
       );
-      if (!faster) continue;
+      final current = peer.jobs.values.single;
+      final refillAtBodyTail =
+          androidMixedDownload &&
+          writer.positioned &&
+          book.remainingNetworkPieces > book.maxReservations &&
+          activeRequestOwners == book.maxReservations - 1 &&
+          !current.cancelled &&
+          !current.verified &&
+          current.receivedBytes >= current.request.lease.bytes ~/ 2 &&
+          now - current.lastProgressMicros <= 125000 &&
+          queuedMicros(peer) <= 125000;
+      if (!faster && !refillAtBodyTail) continue;
       // Normal queues have already had their scheduling pass. A proven peer
       // can use idle room even if another origin cannot fill its own queue;
       // waiting for exactly seven owners unnecessarily keeps that peer serial.
@@ -615,6 +852,7 @@ class P8PCoordinator {
         // but use it for unique work. Do not cancel that work unless later
         // bodyless-admission refunds can again cover both replacements.
         if (rescueCreditSpent) _count('exhausted_reserve_peer_requests');
+        if (!faster && refillAtBodyTail) _count('android_peer_spare_refills');
         return;
       }
     }
@@ -659,7 +897,9 @@ class P8PCoordinator {
     var index = book.persistedPieces;
     while (index < book.pieceCount) {
       final phase = book.phase(index);
-      if (phase != P8PPiecePhase.ready && phase != P8PPiecePhase.writing) {
+      if (phase != P8PPiecePhase.ready &&
+          phase != P8PPiecePhase.writing &&
+          phase != P8PPiecePhase.persisted) {
         break;
       }
       index++;
@@ -798,17 +1038,177 @@ class P8PCoordinator {
     return https;
   }
 
+  // A prefix race can leave the losing channel holding the following gap.
+  // Only the earlier losing lease on this same transport links the two.
+  _Job? _drainingPrefixRace(_Job owner) {
+    final onlyGapLeft = androidMixedDownload && book.remainingNetworkPieces == 1;
+    if (!writer.positioned ||
+        !_canAllocate ||
+        !_separateSelectionDistance ||
+        !owner.source.ordinaryPeer ||
+        hedgeAfter != const Duration(seconds: 1) ||
+        (!onlyGapLeft && book.verifiedPendingPieces < book.maxReservations)) {
+      return null;
+    }
+    final lease = owner.request.lease;
+    if (lease.bytes - owner.receivedBytes <= min(64 * 1024, lease.bytes ~/ 4)) {
+      return null;
+    }
+    for (final race in owner.source.prefixRaces) {
+      final earlier = race.request.lease;
+      if (earlier.index < lease.index &&
+          book.leasePhase(earlier) == P8PLeasePhase.cancelling) {
+        return race;
+      }
+    }
+    return null;
+  }
+
+  // Price a free slot from verified network work. One proof may be the
+  // actual winner of the earlier race; the next must have passed this gap.
+  double? _siblingHandoffRate(
+    _SourceState state,
+    _Job owner,
+    _Job loser,
+    int now,
+  ) {
+    late final _PieceProof previous, latest;
+    final double? rate;
+    if (state.source.id == 'https' && state.source is P8PHttpPieceSource) {
+      final first = state.previousRange, last = state.verifiedRange;
+      if (first == null || last == null) return null;
+      previous = (index: first.index, at: first.verifiedAt);
+      latest = (index: last.index, at: last.verifiedAt);
+      rate = min(first.bytesPerMicrosecond, last.bytesPerMicrosecond);
+    } else if (androidMixedDownload && state.ordinaryPeer) {
+      final first = state.previousProof, last = state.latestProof;
+      if (first == null || last == null) return null;
+      previous = first;
+      latest = last;
+      rate = state.bytesPerMicrosecond;
+    } else {
+      return null;
+    }
+    final prefix = owner.request.lease.index;
+    final since = owner.prefixSinceMicros!;
+    final earlier = loser.request.lease.index;
+    // Once all other pieces verify, the idle HTTPS lane can no longer
+    // produce new evidence past this gap. Accept two full Range samples
+    // from the same tail while they still span at most one cancellation
+    // interval on either side of this gap becoming the prefix.
+    if (androidMixedDownload &&
+        state.source.id == 'https' &&
+        state.jobs.isEmpty &&
+        book.remainingNetworkPieces == 1 &&
+        latest.at <= since &&
+        since - previous.at <= stopGrace.inMicroseconds &&
+        now - latest.at <= stopGrace.inMicroseconds &&
+        previous.index >= earlier &&
+        latest.index >= earlier) {
+      return rate;
+    }
+    final wonEarlier =
+        androidMixedDownload && previous.index == earlier;
+    if (latest.at <= since ||
+        latest.index <= prefix ||
+        now - previous.at > P8PSourceGoodput.sampleTtlMicros ||
+        (!wonEarlier && (previous.index <= prefix || previous.at <= since))) {
+      return null;
+    }
+    return rate;
+  }
+
+  void _handoffDrainingSibling(_Job owner, _Job loser, int now, int idle) {
+    final cancelledAt = loser.cancelAt;
+    final lease = owner.request.lease;
+    final untilClose = androidMixedDownload && cancelledAt != null
+        ? cancelledAt + stopGrace.inMicroseconds - now
+        : 0;
+    _SourceState? best;
+    var bestEstimate = double.infinity;
+    for (final state in _sources.values) {
+      if (identical(state, owner.source) ||
+          state.failed ||
+          state.source.closed ||
+          !_hasRecentGoodput(state, now) ||
+          state.availableAfterMicros > now ||
+          state.jobs.length >= _capacity(state, now) ||
+          !state.source.canServe(lease.index) ||
+          !_canAddDuringRace(state, lease.index)) {
+        continue;
+      }
+      final rate = _siblingHandoffRate(state, owner, loser, now);
+      if (rate == null || rate <= 0) continue;
+      final estimate = (_queuedBytes(state) + lease.bytes) / rate;
+      // Allow one estimated transfer time of silence if the replacement can
+      // finish before the old cancel grace expires. Otherwise require two.
+      final requiredSilence = estimate < untilClose ? estimate : 2 * estimate;
+      if (estimate >= bestEstimate ||
+          idle < requiredSilence ||
+          now + estimate >= lease.deadlineMicros ||
+          !_canCoverPrefixRace(owner, state, coveringDrainingSibling: true)) {
+        continue;
+      }
+      best = state;
+      bestEstimate = estimate;
+    }
+    if (best == null ||
+        _start(lease.index, best, hedgeDelay: _drainingSiblingDelay) == null) {
+      return;
+    }
+    _rescuePrefix(owner, hedged: true);
+    if (best.source.id == 'https') {
+      _count('draining_sibling_https_rescues');
+      _count('https_prefix_rescues');
+    } else {
+      _count('draining_sibling_peer_rescues');
+    }
+    _count('prefix_rescues');
+  }
+
+  Duration get _drainingSiblingDelay => androidMixedDownload
+      ? const Duration(milliseconds: 250)
+      : const Duration(milliseconds: 500);
+
   bool _rescueWithHttps(_Job job, int now, int idle) {
     final lease = job.request.lease;
     final delay = hedgeAfter.inMicroseconds;
     final movingPrefix = idle < delay;
-    if (lease.source == 'https' ||
-        job.httpsHedged ||
-        (movingPrefix &&
-            (lease.source != 'server' ||
-                !_canAllocate ||
-                !_separateSelectionDistance))) {
+    final androidPeer = androidMixedDownload && job.source.ordinaryPeer;
+    final androidTail =
+        androidPeer &&
+        book.pieceCount - book.persistedPieces <= 2 * book.maxReservations &&
+        book.remainingNetworkPieces <= book.maxReservations &&
+        book.verifiedPendingPieces > 0;
+    var earliestHedge = hedgeAfter;
+    if (lease.source == 'https' || job.httpsHedged) {
       return false;
+    }
+    if (movingPrefix) {
+      if (!_canAllocate || !_separateSelectionDistance) return false;
+      if (lease.source != 'server') {
+        // A moving ordinary peer may still win its piece. Only risk the
+        // first duplicate credit, leaving a full retry for a later failure.
+        if (!writer.positioned ||
+            !job.source.ordinaryPeer ||
+            book.repeatReservedBytes != 0 ||
+            book.repeatBudgetBytes < lease.bytes + book.pieceBytes) {
+          return false;
+        }
+        if (androidPeer) {
+          // Leave first-piece trials to startup recovery. Advance the first
+          // hedge of a proven peer only under a full window of verified work.
+          if (hedgeAfter != const Duration(seconds: 1) ||
+              !_hasRecentGoodput(job.source, now) ||
+              (!androidTail &&
+                  book.verifiedPendingPieces < book.maxReservations)) {
+            return false;
+          }
+          earliestHedge = const Duration(milliseconds: 500);
+        } else if (!enableOvertakenPeerHttpsRescue) {
+          return false;
+        }
+      }
     }
     final https = _httpsForPrefix(lease.index, now);
     if (https == null) return false;
@@ -820,25 +1220,43 @@ class P8PCoordinator {
       if (previous == null ||
           latest == null ||
           rangeRate == null ||
-          now - since < delay ||
+          now - since < earliestHedge.inMicroseconds ||
           previous.verifiedAt < since ||
+          (androidPeer && previous.verifiedAt == since) ||
           now - previous.verifiedAt > P8PSourceGoodput.sampleTtlMicros ||
           previous.index <= lease.index ||
           latest.index <= lease.index ||
+          previous.index == latest.index ||
           https.jobs.length >= _capacity(https, now) ||
           lease.bytes - job.receivedBytes <= lease.bytes ~/ 4) {
         return false;
       }
-      // Two later ranges have overtaken this still-moving seed piece. Price
+      // Two later ranges have overtaken this still-moving RTC piece. Price
       // the next free HTTPS slot at the slower of those observed rates.
       final estimate =
           (_queuedBytes(https) + lease.bytes) /
           min(previous.bytesPerMicrosecond, rangeRate);
       final remaining = _prefixTimes(job, now).estimate;
-      if (remaining == null ||
-          remaining <= estimate * 2 ||
+      // At the end, a first burst can stop before the rate window matures.
+      // Price that gap from silence and two real Range completions instead.
+      final stalledTail =
+          androidTail &&
+          remaining == null &&
+          job.receivedBytes > 0 &&
+          idle >= max(earliestHedge.inMicroseconds, 2 * estimate);
+      if ((!stalledTail && (remaining == null || remaining <= estimate * 2)) ||
+          (androidPeer &&
+              !stalledTail &&
+              book.verifiedPendingPieces < book.maxReservations) ||
           now - since < estimate * 2 ||
           now + estimate >= lease.deadlineMicros) {
+        return false;
+      }
+      // If the peer loses, an unacknowledged cancel may close its transport.
+      // Keep the remaining retry available for a later genuine failure.
+      if (androidPeer &&
+          !stalledTail &&
+          _uniqueSiblings(job.source, lease.index).isNotEmpty) {
         return false;
       }
     } else if (rangeRate != null) {
@@ -854,14 +1272,32 @@ class P8PCoordinator {
       // nearly received piece for one more interval without pricing it.
       return false;
     }
+    if (!_canCoverPrefixRace(job, https)) return false;
     if (_canAllocate) {
-      if (_start(lease.index, https, hedgeDelay: hedgeAfter) == null) {
-        return false;
-      }
+      final backup = _start(lease.index, https, hedgeDelay: earliestHedge);
+      if (backup == null) return false;
       // Let the original request finish while HTTPS is still unverified.
       // A rejected range or bad hash leaves the existing owner usable.
       job.httpsHedged = true;
-      if (movingPrefix) _count('moving_seed_https_rescues');
+      if (book.prefetchEnabled && job.source.sharesRtcTransport) {
+        job.source.prefixRaces.add(job);
+      }
+      if (movingPrefix) {
+        _count(
+          job.source.ordinaryPeer
+              ? 'moving_peer_https_rescues'
+              : 'moving_seed_https_rescues',
+        );
+        if (androidPeer) {
+          unawaited(
+            backup.verified.then<void>((_) {
+              if (backup.receivedBytes == lease.bytes) {
+                _count('moving_peer_https_wins');
+              }
+            }, onError: (Object _) {}),
+          );
+        }
+      }
     } else {
       // The exact prefix is preferred once its physical owner has stopped.
       // Subsequent admission checks still honor route health and Retry-After.
@@ -892,17 +1328,74 @@ class P8PCoordinator {
     return _start(index, state);
   }
 
-  bool _handoffPrefetched = false;
+  /// When HTTPS has covered the startup window, give each new transport a
+  /// chance to prove itself on useful bytes. Skip the current HTTP piece.
+  P8PSourceRequest? probeAfterBootstrap(int coveredBytes, String source) {
+    final first = coveredBytes ~/ book.pieceBytes;
+    if (!book.prefetchEnabled ||
+        coveredBytes >= book.fileBytes ||
+        first < min(book.pieceCount, book.persistedPieces + 4)) {
+      return null;
+    }
+    final end = min(
+      book.pieceCount,
+      book.persistedPieces + book.lookaheadPieces,
+    );
+    for (var index = first + 1; index < end; index++) {
+      final request = probe(index, source);
+      if (request != null) return request;
+    }
+    return null;
+  }
+
+  /// The stopped bootstrap has supplied a verified local copy of the blocking
+  /// piece. Only supersede a sole startup probe that has delivered some body.
+  P8PLease? claimCachedPrefix(int index) {
+    if (!_canAllocate ||
+        index != book.persistedPieces ||
+        !book.canRetry(index)) {
+      return null;
+    }
+    for (final job in _jobs.values) {
+      final state = job.source;
+      if (job.request.lease.index != index) continue;
+      final received = job.request.receivedBytes;
+      if (job.cancelled ||
+          job.verified ||
+          !book.accepts(job.request.lease) ||
+          received <= 0 ||
+          received > job.request.lease.bytes ||
+          !state.sharesRtcTransport ||
+          state.samples != 0 ||
+          state.jobs.length != 1) {
+        continue;
+      }
+      final lease = book.request(
+        index,
+        'https',
+        timeout: requestTimeout,
+        hedge: true,
+        hedgeAfter: Duration.zero,
+      );
+      if (lease != null) state.prefixRaces.add(job);
+      return lease;
+    }
+    return null;
+  }
+
+  int _handoffRequests = 0;
 
   /// Keep a proven source working while the independent HTTP stream stops.
-  /// One request is allowed, with a spare physical slot reserved for bootstrap.
+  /// Refill once after the first physical stop. Leave room to import the
+  /// missing prefix into the four-slot startup writer.
   /// The caller must exclude every piece that bootstrap could still cache.
   P8PSourceRequest? prefetchDuringHandoff(int index, String source) {
     final state = _sources[source];
     final now = clockMicros();
     if (!book.prefetchEnabled ||
         !_canPrefetch ||
-        _handoffPrefetched ||
+        _handoffRequests >= 2 ||
+        (_handoffRequests > 0 && book.reservations >= 3) ||
         state == null ||
         state.failed ||
         state.source.closed ||
@@ -919,7 +1412,7 @@ class P8PCoordinator {
       return null;
     }
     final request = _start(index, state);
-    if (request != null) _handoffPrefetched = true;
+    if (request != null) _handoffRequests++;
     return request;
   }
 
@@ -970,6 +1463,11 @@ class P8PCoordinator {
                 other.source.canServe(index),
           );
       final job = _Job(request, state, latePeerTrial: latePeerTrial);
+      if (book.prefetchEnabled &&
+          hedgeDelay != null &&
+          state.sharesRtcTransport) {
+        state.prefixRaces.add(job);
+      }
       _jobs[lease.id] = job;
       state.jobs[lease.id] = job;
       _count('requests');
@@ -1046,6 +1544,7 @@ class P8PCoordinator {
             final stoppedAt = clockMicros();
             state.goodput.stopped(stoppedAt);
             _jobs.remove(lease.id);
+            state.prefixRaces.remove(job);
             if (identical(_peerSpare, job)) _peerSpare = null;
             state.jobs.remove(lease.id);
             final spare = _peerSpare;
@@ -1111,13 +1610,20 @@ class P8PCoordinator {
     }
   }
 
-  void _rescuePrefix(_Job job, {bool hedged = false}) {
+  void _rescuePrefix(
+    _Job job, {
+    bool hedged = false,
+    bool keepHttpsAvailable = false,
+  }) {
     final state = job.source;
+    if (book.prefetchEnabled && state.sharesRtcTransport) {
+      state.prefixRaces.add(job);
+    }
     if (book.prefetchEnabled && hedged) {
       // The first verified winner cancels the loser through the same ledger.
       // Keep this transport usable until that real physical stop, without
       // retiring an ordinary node solely because a faster hedge was started.
-      job.httpsHedged = true;
+      if (!keepHttpsAvailable) job.httpsHedged = true;
       _observe(state, P8PDiagnosticCode.prefixRescued, job);
       return;
     }
@@ -1203,6 +1709,18 @@ class P8PCoordinator {
     }
   }
 
+  bool _mayWaitForCancelAck(_Job job) {
+    if (!androidMixedDownload) return true;
+    final state = job.source;
+    final index = job.request.lease.index;
+    // The cancelling lease is still in the book. Its piece stays leased
+    // until a winner verifies, even when both competing requests cancel.
+    return state.ordinaryPeer &&
+        state.prefixRaces.contains(job) &&
+        book.phase(index) != P8PPiecePhase.leased &&
+        _uniqueSiblings(state, index).isEmpty;
+  }
+
   /// Also used while the writer is paused and independent HTTPS owns startup.
   void poll() {
     if (_closed) return;
@@ -1241,9 +1759,19 @@ class P8PCoordinator {
         job.cancelAt = clockMicros();
         _observe(job.source, _cancelReason(job), job);
         job.request.cancel();
-      } else if (job.cancelAt != null &&
-          clockMicros() - job.cancelAt! >= stopGrace.inMicroseconds &&
-          !job.source.closingRequested) {
+      } else if (job.cancelAt != null && !job.source.closingRequested) {
+        final checkedAt = clockMicros();
+        final elapsed = checkedAt - job.cancelAt!;
+        if (elapsed < stopGrace.inMicroseconds) continue;
+        // The ordered channel can still be draining body frames ahead of its
+        // ACK. In Android mixed mode a lost race may wait only if every other
+        // unfinished piece on this channel already has an independent owner.
+        if (job.request.drainingAfterCancel &&
+            checkedAt < lease.deadlineMicros &&
+            elapsed < 2 * stopGrace.inMicroseconds &&
+            _mayWaitForCancelAck(job)) {
+          continue;
+        }
         _closeSource(job.source, P8PDiagnosticCode.stopGraceExceeded, job);
       }
     }
@@ -1308,6 +1836,151 @@ class P8PCoordinator {
     return const Duration(microseconds: minimum);
   }
 
+  // Two later, verified deliveries on an available source can justify racing
+  // a slow seed at its next free slot. Never evict a live owner for this race.
+  Duration? _overtakenSeedDelay(
+    _Job owner,
+    _SourceState other,
+    int now,
+    int idle,
+    double estimate,
+  ) {
+    const minimum = Duration(milliseconds: 750);
+    final lease = owner.request.lease;
+    final since = owner.prefixSinceMicros!;
+    if (!writer.positioned ||
+        _overtakenSeedRescued ||
+        owner.httpsHedged ||
+        lease.source != 'server' ||
+        hedgeAfter != const Duration(seconds: 1) ||
+        now - since < minimum.inMicroseconds ||
+        lease.bytes - owner.receivedBytes <= lease.bytes ~/ 4 ||
+        book.repeatBudgetBytes - book.repeatReservedBytes <
+            lease.bytes + book.pieceBytes) {
+      return null;
+    }
+
+    if (other.source.id == 'https') {
+      final previous = other.previousRange, latest = other.verifiedRange;
+      if (previous == null ||
+          latest == null ||
+          previous.verifiedAt <= since ||
+          previous.index <= lease.index ||
+          latest.index <= lease.index ||
+          previous.index == latest.index ||
+          now - previous.verifiedAt > P8PSourceGoodput.sampleTtlMicros) {
+        return null;
+      }
+      estimate = max(
+        estimate,
+        (_queuedBytes(other) + lease.bytes) /
+            min(previous.bytesPerMicrosecond, latest.bytesPerMicrosecond),
+      );
+    } else {
+      final previous = other.previousProof, latest = other.latestProof;
+      if (!other.ordinaryPeer ||
+          previous == null ||
+          latest == null ||
+          previous.at <= since ||
+          previous.index <= lease.index ||
+          latest.index <= lease.index ||
+          previous.index == latest.index ||
+          now - previous.at > P8PSourceGoodput.sampleTtlMicros) {
+        return null;
+      }
+    }
+
+    final margin = estimate * 2;
+    if (now + estimate >= lease.deadlineMicros || now - since < margin) {
+      return null;
+    }
+    final times = _prefixTimes(owner, now);
+    if (times.veto != null && times.veto! <= margin) return null;
+    if (times.estimate == null && idle < max(250000, margin)) return null;
+    return minimum;
+  }
+
+  bool _raceShortFinalPiece(_Job owner, int now, int idle) {
+    const silence = Duration(milliseconds: 350);
+    const proofFreshness = Duration(seconds: 1);
+    final lease = owner.request.lease;
+    final remaining = lease.bytes - owner.receivedBytes;
+    // No later piece can demonstrate that an idle alternative has overtaken
+    // the final transfer. Require silence and recent, independently verified
+    // work on an idle path that can actually serve this short tail.
+    if (!enableShortFinalPieceHedge ||
+        _shortFinalPieceHedged ||
+        !writer.positioned ||
+        lease.index != book.pieceCount - 1 ||
+        lease.bytes >= book.pieceBytes ||
+        !owner.source.ordinaryPeer ||
+        owner.source.samples == 0 ||
+        !book.accepts(lease) ||
+        owner.receivedBytes <= 0 ||
+        remaining <= min(64 * 1024, lease.bytes ~/ 4) ||
+        idle < silence.inMicroseconds ||
+        !_canAllocate) {
+      return false;
+    }
+
+    _SourceState? replacement;
+    var replacementMicros = double.infinity;
+    for (final state in _sources.values) {
+      if (identical(state, owner.source) ||
+          state.failed ||
+          state.source.closed ||
+          state.jobs.isNotEmpty ||
+          now < state.availableAfterMicros ||
+          state.samples < 2 ||
+          !_hasRecentGoodput(state, now) ||
+          now - state.lastSample > proofFreshness.inMicroseconds ||
+          !state.source.canServe(lease.index)) {
+        continue;
+      }
+      final rate = state.source.id == 'https'
+          ? _recentRangeRate(state, now)
+          : state.bytesPerMicrosecond;
+      if (rate == null || rate <= 0) continue;
+      // Whole-piece goodput omits request dispatch latency. Avoid pricing a
+      // short Range or an idle RTC request as effectively instantaneous.
+      final estimate = max(125000.0, lease.bytes / rate);
+      if (estimate < replacementMicros) {
+        replacement = state;
+        replacementMicros = estimate;
+      }
+    }
+
+    final margin = replacementMicros * 2;
+    final veto = _prefixTimes(owner, now).veto;
+    if (replacement == null ||
+        idle < margin ||
+        now + replacementMicros >= lease.deadlineMicros ||
+        (veto != null && veto <= margin) ||
+        !_canCoverPrefixRace(owner, replacement)) {
+      return false;
+    }
+
+    _shortFinalPieceHedged = true;
+    final request = _start(lease.index, replacement, hedgeDelay: silence);
+    if (request == null) return false;
+    // Both owners stay live until one piece verifies. The ledger retains the
+    // other owner's slot until cancellation has physically stopped it.
+    _rescuePrefix(
+      owner,
+      hedged: true,
+      keepHttpsAvailable: replacement.source.id != 'https',
+    );
+    _count('short_final_piece_hedges');
+    _count('prefix_rescues');
+    unawaited(
+      request.verified.then<void>(
+        (_) => _count('short_final_piece_hedge_wins'),
+        onError: (Object _) {},
+      ),
+    );
+    return true;
+  }
+
   void _pollPrefixRescue() {
     _returnPeerSpareForStalledPrefix();
     if (!book.complete) {
@@ -1339,6 +2012,15 @@ class P8PCoordinator {
               prefixOwner.lastProgressMicros,
               prefixOwner.prefixSinceMicros!,
             );
+        if (_raceShortFinalPiece(prefixOwner, now, idle)) return;
+        if (!prefixOwner.httpsHedged &&
+            idle >= _drainingSiblingDelay.inMicroseconds) {
+          final loser = _drainingPrefixRace(prefixOwner);
+          if (loser != null) {
+            _handoffDrainingSibling(prefixOwner, loser, now, idle);
+            return;
+          }
+        }
         final source = _choose(
           book.persistedPieces,
           excluding: prefixOwner.source.source.id,
@@ -1394,7 +2076,7 @@ class P8PCoordinator {
           final canRace =
               _separateSelectionDistance &&
               _canAllocate &&
-              book.readyReservations > 0 &&
+              book.verifiedPendingPieces > 0 &&
               _hasRecentGoodput(source, now) &&
               now + replacementEstimate < lease.deadlineMicros;
           final etaAdvantage =
@@ -1421,13 +2103,22 @@ class P8PCoordinator {
               now - prefixSince >= max(250000, replacementEstimate.ceil());
           final underPressure =
               canRace &&
-              book.readyReservations >=
+              book.verifiedPendingPieces >=
                   min(book.maxReservations, book.maxBufferedReservations ~/ 2);
           // The early path requires silence longer than two full replacement
           // estimates. A rate measured before that silence no longer predicts
           // the tail. Any new body increment restarts the silence clock.
           final stalledDelay = underPressure
               ? _stalledPeerDelay(
+                  prefixOwner,
+                  source,
+                  now,
+                  idle,
+                  replacementEstimate,
+                )
+              : null;
+          final seedDelay = canRace && alternativeProven
+              ? _overtakenSeedDelay(
                   prefixOwner,
                   source,
                   now,
@@ -1445,21 +2136,27 @@ class P8PCoordinator {
               prefixEtaWins ||
               httpsOvertaken ||
               stalledDelay != null ||
+              seedDelay != null ||
               coldTrialSlower ||
               idle >= rescueIdle &&
                   age >=
                       max(hedgeAfter.inMicroseconds, (estimate * 2).ceil())) {
+            if (!_canCoverPrefixRace(prefixOwner, source)) return;
             // A moving trial is handed over only after its physical owner
             // stops. Existing stalled-prefix rescue retains its hedge.
             if (!coldTrialSlower && _canAllocate) {
               if (_start(
                     lease.index,
                     source,
-                    hedgeDelay: stalledDelay ?? hedgeAfter,
+                    hedgeDelay: seedDelay ?? stalledDelay ?? hedgeAfter,
                   ) !=
                   null) {
                 _rescuePrefix(prefixOwner, hedged: true);
                 _count('prefix_rescues');
+                if (seedDelay != null) {
+                  _overtakenSeedRescued = true;
+                  _count('overtaken_seed_rescues');
+                }
                 if (stalledDelay != null) {
                   _stalledPeerRescued = true;
                   _count('stalled_peer_rescues');
@@ -1490,6 +2187,7 @@ class P8PCoordinator {
         _metrics['max_physical_requests'] = book.maxReservations;
         _metrics['max_buffered_reservations'] = book.maxBufferedReservations;
       }
+      writer.onCapacityChanged = _notify;
       writer.resume();
       while (!_closed && active() && !book.closed && !book.complete) {
         poll();
@@ -1567,6 +2265,7 @@ class P8PCoordinator {
         _metrics['repeat_reserved_bytes'] = book.repeatReservedBytes;
         if (_jobs.isEmpty &&
             !book.complete &&
+            !(writer.positioned && book.readyReservations > 0) &&
             book.phase(book.persistedPieces) == P8PPiecePhase.missing) {
           // Includes exhausted retry/byte budgets and no eligible sources.
           final waiting = _sources.values.any(
@@ -1586,6 +2285,7 @@ class P8PCoordinator {
       await writer.idle;
       return book.complete;
     } finally {
+      writer.onCapacityChanged = null;
       await close();
     }
   }

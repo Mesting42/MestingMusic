@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../themes/glass_rendering_mode.dart';
 
-enum PlayerSurface { cover, lyrics, queue }
+enum PlayerSurface { cover, lyrics, queue, comments }
 
 /// One incoming and at most one outgoing surface share the existing transport.
 /// Rapid cover/lyrics/queue changes replace the old departing surface rather

@@ -230,7 +230,6 @@ class KugouDiscoveryPlaylists extends ConsumerWidget {
           '歌单暂时无法加载',
           onRetry: () => ref.invalidate(platformFeaturedProvider),
         ),
-        const DiscoveryQuickLinks(),
       ],
     ),
     data: (rows) {

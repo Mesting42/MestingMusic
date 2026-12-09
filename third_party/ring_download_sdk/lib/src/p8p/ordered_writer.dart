@@ -5,17 +5,20 @@ import '../core/services/app_upgrade_p2p_piece_store.dart';
 import '../core/services/app_upgrade_p2p_protocol.dart';
 import 'leases.dart';
 
-/// Owns verified buffers and the existing contiguous prefix store.
+/// Single disk owner. Positioned mode releases payloads in completion order
+/// while preserving ordered receipts for resume and source attribution.
 class P8POrderedWriter {
-  P8POrderedWriter._(this.book, this.store);
+  P8POrderedWriter._(this.book, this.store, this._positioned);
 
   /// Requires exclusive file ownership, after stopping any HTTPS writer.
   static Future<P8POrderedWriter> open(
     P8PLeaseBook book,
     AppUpgradeP2PPieceStore store, {
     bool paused = false,
+    bool positioned = false,
     Future<void> Function(P8PLease)? beforeWrite,
     void Function(P8PLease)? onVerified,
+    void Function(P8PLease)? onWritten,
     void Function(P8PLease)? onPersisted,
   }) async {
     if (book.fileBytes != store.manifest.fileSize ||
@@ -24,19 +27,51 @@ class P8POrderedWriter {
         book.pieceCount != store.manifest.pieceHashes.length) {
       throw ArgumentError('P8P writer content dimensions differ');
     }
+    if (positioned && (!book.prefetchEnabled || !store.bufferedWrites)) {
+      throw ArgumentError(
+        'Positioned writes require bounded prefetch and a buffered store',
+      );
+    }
     final prefix = await store.verifyPrefix();
     if (book.closed || prefix != book.persistedBytes) {
       throw const AppUpgradeP2PFailure('prefix_changed');
     }
-    return P8POrderedWriter._(book, store)
+    return P8POrderedWriter._(book, store, positioned)
       .._paused = paused
       .._beforeWrite = beforeWrite
       .._onVerified = onVerified
+      .._onWritten = onWritten
       .._onPersisted = onPersisted;
   }
 
   final P8PLeaseBook book;
   final AppUpgradeP2PPieceStore store;
+  final _sinceWrite = Stopwatch();
+  int _maxWriteGapUs = 0, _gapIoUs = 0, _gapPiece = 0, _gapPrefix = 0;
+  Map<String, int> get writeGapMetrics => _maxWriteGapUs == 0
+      ? const {}
+      : {
+          'write_gap_us': _maxWriteGapUs,
+          'write_gap_io_us': _gapIoUs,
+          'write_gap_piece': _gapPiece,
+          'write_gap_prefix': _gapPrefix,
+        };
+  bool _positioned;
+  bool get positioned => _positioned;
+
+  /// The stopped HTTPS bootstrap is imported in prefix order first. Once it
+  /// has drained, future network pieces may use the private positioned file.
+  void enablePositionedWrites() {
+    if (!book.prefetchEnabled || !store.bufferedWrites) {
+      throw StateError(
+        'Positioned writes require bounded prefetch and a buffered store',
+      );
+    }
+    _positioned = true;
+    _kick();
+  }
+
+  void Function()? onCapacityChanged;
   final _buffers = <int, Uint8List>{};
   Future<void> _idle = Future<void>.value();
   bool _draining = false;
@@ -46,12 +81,13 @@ class P8POrderedWriter {
   bool _paused = false;
   Future<void> Function(P8PLease)? _beforeWrite;
   void Function(P8PLease)? _onVerified;
+  void Function(P8PLease)? _onWritten;
   void Function(P8PLease)? _onPersisted;
 
   int get bufferedPieces => _buffers.length;
 
-  /// Reject stale ownership before allocating or hashing. Copy+hash once into
-  /// the store's immutable receipt; the writer can then reuse that receipt.
+  /// Reject stale ownership before hashing. External buffers are copied.
+  /// A sealed receipt from this store can be reused directly.
   bool submit(P8PLease lease, Uint8List bytes) {
     if (_closing != null || !book.accepts(lease)) return false;
     final owned = store.verifyOwnedPiece(lease.index, bytes);
@@ -89,11 +125,11 @@ class P8POrderedWriter {
     P8PWrite? activeWrite;
     try {
       while (_closing == null) {
-        final write = book.beginWrite();
+        final write = book.beginWrite(positioned: positioned);
         if (write == null) {
           if (book.closed) {
             _buffers.clear();
-            await store.close();
+            if (!positioned) await store.close();
           }
           break;
         }
@@ -101,15 +137,38 @@ class P8POrderedWriter {
         final bytes = _buffers[write.index];
         if (bytes == null) throw StateError('P8P verified buffer missing');
         await _beforeWrite?.call(write.lease);
-        await store.append(
-          write.index * AppUpgradeP2PManifest.chunkSize,
-          write.index,
-          bytes,
-        );
-        book.persisted(write);
+        final useOffset = positioned;
+        if (useOffset) {
+          final beforeIo = _sinceWrite.elapsedMicroseconds;
+          await store.writeAt(book.persistedBytes, write.index, bytes);
+          final gap = _sinceWrite.elapsedMicroseconds;
+          // Sample completed writes, including those beyond the first hole.
+          // Exclude startup and save just the worst gap and its write duration.
+          if (_sinceWrite.isRunning && gap >= 500000 && gap > _maxWriteGapUs) {
+            _maxWriteGapUs = gap;
+            _gapIoUs = gap - beforeIo;
+            _gapPiece = write.index;
+            _gapPrefix = book.persistedPieces;
+          }
+          _sinceWrite
+            ..reset()
+            ..start();
+        } else {
+          await store.append(
+            write.index * AppUpgradeP2PManifest.chunkSize,
+            write.index,
+            bytes,
+          );
+        }
+        final contiguous = book.persisted(write);
         activeWrite = null;
         _buffers.remove(write.index);
-        _onPersisted?.call(write.lease);
+        onCapacityChanged?.call();
+        _onWritten?.call(write.lease);
+        for (final lease in contiguous) {
+          if (useOffset) store.creditContiguous(lease.bytes);
+          _onPersisted?.call(lease);
+        }
       }
     } catch (error, stack) {
       _failure = error;
@@ -117,6 +176,7 @@ class P8POrderedWriter {
       if (activeWrite != null) book.writeFailed(activeWrite);
       book.close();
       _buffers.clear();
+      onCapacityChanged?.call();
       rethrow;
     } finally {
       _draining = false;
@@ -133,7 +193,18 @@ class P8POrderedWriter {
       await idle;
     } finally {
       _buffers.clear();
-      await store.close();
+      if (positioned) {
+        try {
+          await store.finishPositioned(
+            book.persistedPieces,
+            book.persistedBytes,
+          );
+        } finally {
+          book.discardWrittenTail();
+        }
+      } else {
+        await store.close();
+      }
     }
   }
 }

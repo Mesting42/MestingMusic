@@ -52,6 +52,51 @@ void main() {
     );
   }, skip: !Platform.isWindows);
 
+  test('Windows writer resets SHA between pieces and releases it on close', () {
+    final hash = AppUpgradeWindowsPieceHash();
+    final backing = Uint8List(1048610);
+    for (var i = 0; i < backing.length; i++) {
+      backing[i] = (i * 131 + 29) & 255;
+    }
+    final large = Uint8List.sublistView(backing, 1).asUnmodifiableView();
+    final short = Uint8List.sublistView(backing, 9, 23).asUnmodifiableView();
+    try {
+      for (final piece in [large, short, Uint8List(0), short, large]) {
+        backing[10] ^= 0xff;
+        expect(hash.tryDigest(piece), sha256.convert(piece).toString());
+      }
+    } finally {
+      hash.close();
+    }
+    hash.close();
+    expect(hash.tryDigest(short), isNull);
+  }, skip: !Platform.isWindows);
+
+  test('Windows SHA256 hashes the current bytes of each view', () {
+    final backing = Uint8List.fromList([91, 1, 2, 3, 4, 5, 92]);
+    final first = Uint8List.sublistView(backing, 1, 5);
+    final overlap = Uint8List.sublistView(first, 2).asUnmodifiableView();
+    final empty = Uint8List.sublistView(backing, backing.length);
+    expect(
+      AppUpgradeWindowsHash.tryBytes(first),
+      sha256.convert([1, 2, 3, 4]).toString(),
+    );
+    expect(
+      AppUpgradeWindowsHash.tryBytes(overlap),
+      sha256.convert([3, 4]).toString(),
+    );
+    expect(
+      AppUpgradeWindowsHash.tryBytes(empty),
+      sha256.convert([]).toString(),
+    );
+    first[2] = 9;
+    expect(
+      AppUpgradeWindowsHash.tryBytes(overlap),
+      sha256.convert([9, 4]).toString(),
+    );
+    expect(backing, [91, 1, 2, 9, 4, 5, 92]);
+  }, skip: !Platform.isWindows);
+
   test('Windows SHA256 never reuses a digest after file replacement', () async {
     final directory = await Directory.systemTemp.createTemp(
       'ring-cng-replace-',

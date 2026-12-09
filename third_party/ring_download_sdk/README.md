@@ -6,7 +6,17 @@ Flutter Android / Windows 共用下载 SDK。已有更新后台选版本和来�
 
 ## 当前版本
 
-Android 当前正式源码版本为 **1.3.0**。Windows x64 当前正式源码版本为 **1.2.8**。
+Android 与 Windows x64 共用正式源码版 **1.3.5**。
+
+1.3.5 调整混合下载选片、尾部补片和节点发现恢复。
+
+1.3.4 改进 Windows 的 WebRTC 收帧和混合下载。已有 Windows 宿主需重新构建以编入 WebRTC 改动。
+
+1.3.3 在 Android 启用 P8P 后默认采用接收端先发 ICE 检查。现有显式设置继续生效。
+
+Android 1.3.2 调用系统 SHA-256 校验分片，改善混合源落盘和 ICE 建连。验收见 `validation/release-1.3.2.json`。
+
+历史版本 Windows 1.3.1 给同一任务的两个普通节点各留一次重连机会。原建连期限、旧连接释放确认、文件校验和 HTTPS 兜底照常执行。验收见 `validation/release-1.3.1.json`。
 
 1.3.0 提升混合下载落盘连续性，按近期校验和剩余工作量选择补片来源。减少停滞期间的误取消与重复工作。 验收见 `validation/release-1.3.0.json`。
 
@@ -38,7 +48,7 @@ Android 当前正式源码版本为 **1.3.0**。Windows x64 当前正式源码�
 
 1.1.5 历史验收：精确候选1.1.5-dev.5完整635项回归和静态检查通过，正式版只调整版本文字。平板实际冷下载155305939字节并通过整包SHA、App取消与资源释放；另以真实Android原生WebRTC和本机HTTP完成三种9MiB+31字节合成文件救援场景，均通过整文件SHA、槽位和原生对象归零。原诊断夹具在扣住get后错误地转发cancel的失败和修正、构建器仅因声明版本元数据写回而失败的记录均保留。详见`validation/release-1.1.5.json`；这些结果不证明历史公网0B根因、所有NAT、固定速度、长期能耗或正式宿主签名安装。
 
-源码包 [Android 1.3.0](https://download.csnas.asia/static/ring-download-sdk-1.3.0.zip)、[Windows 1.2.8](https://download.csnas.asia/static/ring-download-sdk-1.2.8.zip)。历史版本 [1.2.7](https://download.csnas.asia/static/ring-download-sdk-1.2.7.zip)、[1.2.6](https://download.csnas.asia/static/ring-download-sdk-1.2.6.zip)。`enableP8P` 默认 `false`，由接入方明确开启。
+共用源码包 [1.3.5（Android 和 Windows x64）](https://download.csnas.asia/static/ring-download-sdk-1.3.5.zip)。历史版本 [1.2.7](https://download.csnas.asia/static/ring-download-sdk-1.2.7.zip)、[1.2.6](https://download.csnas.asia/static/ring-download-sdk-1.2.6.zip)。`enableP8P` 默认 `false`，由接入方明确开启。
 
 Android分享仅在明确前台、非计费Wi-Fi、业务许可、文件校验和资源状态都允许时运行。手机进程共享1个接收方、正文256KiB/s预算及最多256KiB突发；信令、协议头和重传另计。低电量、省电或温度异常暂停，退后台停止资源观察，不创建后台常驻。B/Linux不采用手机限速。宿主仍须保存收据、重新授权并调用`restoreSharing`；开启配置不会自动找到分享文件。
 

@@ -14,6 +14,8 @@ import 'app_upgrade_https_bootstrap_progress.dart';
 import 'app_upgrade_seed_candidates.dart';
 import 'app_upgrade_p2p_piece_receiver.dart';
 import 'app_upgrade_p2p_piece_store.dart';
+import 'app_upgrade_positioned_file.dart';
+import 'app_upgrade_file_owner.dart';
 import 'app_upgrade_p2p_protocol.dart';
 import 'app_upgrade_p2p_identity.dart';
 import 'app_upgrade_p2p_timeouts.dart';
@@ -51,6 +53,7 @@ class AppUpgradeV40P2PClient {
     this.uploadBudget,
     void Function(AppUpgradeP2PDiagnostic)? diagnostic,
     bool? isAndroid,
+    bool? isWindows,
     bool? platformSupported,
     this.timeouts = const AppUpgradeP2PTimeouts(),
     this.sharingDuration = const Duration(minutes: 3),
@@ -78,6 +81,14 @@ class AppUpgradeV40P2PClient {
        _networkEvents = networkEvents,
        _peerFactory = peerFactory ?? createPeerConnection,
        _diagnosticObserver = diagnostic ?? AppUpgradeP2PDiagnostics.record,
+       _peerReconnectLimit =
+           (isWindows ?? Platform.isWindows) &&
+               isAndroid != true &&
+               platformSupported == true &&
+               !allowSharing
+           ? 2
+           : 1,
+       _androidIce = isAndroid ?? Platform.isAndroid,
        _platformSupported =
            platformSupported ?? isAndroid ?? Platform.isAndroid {
     if (p8pPeerRaceLimit < 2 || p8pPeerRaceLimit > 4) {
@@ -106,7 +117,9 @@ class AppUpgradeV40P2PClient {
     }
   }
 
+  final bool _androidIce;
   final bool _platformSupported;
+  final int _peerReconnectLimit;
   final AppUpgradeP2PTimeouts timeouts;
   // Null keeps a verified cache available for the current foreground lifetime.
   // Compatibility callers retain the existing finite window by default.
@@ -204,27 +217,31 @@ class AppUpgradeV40P2PClient {
     _lastBootstrapUsedBytes = 0;
     late Future<int> flight;
     flight =
-        _downloadVerifiedPrefix(
-          downloadUrl: downloadUrl,
-          expectedSlug: expectedSlug,
-          expectedVersion: expectedVersion,
-          expectedVersionCode: expectedVersionCode,
-          expectedFileSize: expectedFileSize,
-          expectedSha256: expectedSha256,
-          partFile: partFile,
-          onProgress: onProgress,
-          cancelToken: cancelToken,
-          beforeP2PWrite: beforeP2PWrite,
-          bootstrapPiece: bootstrapPiece,
-          bootstrapHandoff: bootstrapHandoff,
-          p8pRangePiece: p8pRangePiece,
-          p8pProgressRangePiece: p8pProgressRangePiece,
-          bootstrapReceivedBytes: bootstrapReceivedBytes,
-          bootstrapProgress: bootstrapProgress,
-          bootstrapRejected: bootstrapRejected,
-          bootstrapInitialBytes: bootstrapInitialBytes,
-          onFileVerified: onFileVerified,
-          labOptions: labOptions,
+        withP8PFileOwner(
+          partFile,
+          cancelToken,
+          () => _downloadVerifiedPrefix(
+            downloadUrl: downloadUrl,
+            expectedSlug: expectedSlug,
+            expectedVersion: expectedVersion,
+            expectedVersionCode: expectedVersionCode,
+            expectedFileSize: expectedFileSize,
+            expectedSha256: expectedSha256,
+            partFile: partFile,
+            onProgress: onProgress,
+            cancelToken: cancelToken,
+            beforeP2PWrite: beforeP2PWrite,
+            bootstrapPiece: bootstrapPiece,
+            bootstrapHandoff: bootstrapHandoff,
+            p8pRangePiece: p8pRangePiece,
+            p8pProgressRangePiece: p8pProgressRangePiece,
+            bootstrapReceivedBytes: bootstrapReceivedBytes,
+            bootstrapProgress: bootstrapProgress,
+            bootstrapRejected: bootstrapRejected,
+            bootstrapInitialBytes: bootstrapInitialBytes,
+            onFileVerified: onFileVerified,
+            labOptions: labOptions,
+          ),
         ).whenComplete(() {
           if (identical(_flight, flight)) {
             _flight = null;
@@ -356,6 +373,14 @@ class AppUpgradeV40P2PClient {
     _lastManifest = null;
     _lastOrigin = null;
     _diagnosticSession = null;
+    // Standalone callers can enter without the v40 HTTPS bootstrap owner.
+    if (cancelToken == null || mixedDownloadOwners[cancelToken]?.owns(partFile) != true) {
+      await AppUpgradePositionedFile.recover(
+        partFile,
+        expectedFileSize,
+        expectedSha256,
+      );
+    }
     final length = partFile.existsSync() ? await partFile.length() : 0;
     final origin = AppUpgradeP2PManifest.originForDownload(
       downloadUrl,
@@ -455,7 +480,9 @@ class AppUpgradeV40P2PClient {
     hybridStartup: hybridStartup,
     enableP8P: enableP8P,
     p8pPeerRaceLimit: p8pPeerRaceLimit,
+    peerReconnectLimit: _peerReconnectLimit,
     p8pSourcePortDiversity: p8pSourcePortDiversity,
+    androidIce: _androidIce,
     p8pReceiverFirstIce: p8pReceiverFirstIce,
     allowSharing: allowSharing && _foreground && _resourcesAllowed,
   );
@@ -840,7 +867,9 @@ class _P2PDownloadSession {
     required this.allowSharing,
     required this.enableP8P,
     required this.p8pPeerRaceLimit,
+    required this.peerReconnectLimit,
     required this.p8pSourcePortDiversity,
+    required this.androidIce,
     required this.p8pReceiverFirstIce,
   });
   final Dio dio;
@@ -869,6 +898,7 @@ class _P2PDownloadSession {
   bool get _p8p => enableP8P && manifest?.p8pAdaptiveWindow == true;
   final int p8pPeerRaceLimit;
   final bool p8pSourcePortDiversity;
+  final bool androidIce;
   final bool p8pReceiverFirstIce;
   int get _ordinaryPeerRaceLimit =>
       _p8p &&
@@ -949,7 +979,12 @@ class _P2PDownloadSession {
   final Set<String> _loggedSuccess = {};
   final Set<String> _failedPeers = {};
   final Set<String> _outboundPeerIds = {};
-  bool _peerReconnectClaimed = false;
+  final int peerReconnectLimit;
+  final _peersWithReconnect = <String>{};
+
+  bool _canClaimPeerReconnect(String peerId) =>
+      _peersWithReconnect.length < peerReconnectLimit &&
+      !_peersWithReconnect.contains(peerId);
   final Set<String> _attemptedCandidateKeys = {};
   int? _p8pCandidateAttemptLimit;
   final List<Map<String, Object?>> _attempts = [];
@@ -1426,6 +1461,7 @@ class _P2PDownloadSession {
       prefetchWindowPieces: 32,
       prefetchLookaheadPieces: 128,
     );
+    var closeFailed = false;
     final cachedIndices = <int>{};
     // Cancellation may retire a peer before its already-started write returns.
     // Keep admitted observations until this writer closes, without reusing IDs.
@@ -1440,6 +1476,15 @@ class _P2PDownloadSession {
         if (lease.source != 'https') await beforeP2PWrite?.call();
         _checkActive();
       },
+      onWritten: (lease) {
+        _lab?.pieceWritten(lease, book);
+        if (book.writtenAheadPieces > 0) {
+          bootstrapProgress?.onMixedWrite?.call(
+            book.writtenBytes,
+            book.fileBytes,
+          );
+        }
+      },
       onPersisted: (lease) {
         _firstPiecePersisted = true;
         _startupTimer?.cancel();
@@ -1469,8 +1514,11 @@ class _P2PDownloadSession {
           observedSources[lease.source],
         );
         _lab?.piecePersisted(lease);
-        _multiCoordinator?.sourceCapacityChanged();
-        onProgress(book.persistedBytes, book.fileBytes);
+        // A hole can release many receipts together. Report the prefix once.
+        // Full coverage is announced after the closed file is back at .part.
+        if (lease.index + 1 == book.persistedPieces && !book.complete) {
+          onProgress(book.persistedBytes, book.fileBytes);
+        }
         _scheduleHeartbeat();
       },
     );
@@ -1479,6 +1527,9 @@ class _P2PDownloadSession {
       writer,
       clockMicros: () => clock.elapsedMicroseconds,
       requestTimeout: timeouts.transfer,
+      enableShortFinalPieceHedge: Platform.isAndroid && !_labPeerBodyOnly,
+      enableOvertakenPeerHttpsRescue: Platform.isWindows && !_labPeerBodyOnly,
+      androidMixedDownload: Platform.isAndroid && !_labPeerBodyOnly,
       hasRecentHttpsProgress: bootstrapProgress == null
           ? null
           : () => bootstrapProgress.hasRecentRangeEvidence,
@@ -1685,7 +1736,34 @@ class _P2PDownloadSession {
             discoveryCancel.isCancelled) {
           return;
         }
-        await _refreshPeers(operationCancel: discoveryCancel);
+        try {
+          await _refreshPeers(operationCancel: discoveryCancel);
+        } on _P2PHttpFailure catch (error) {
+          // A brief gateway failure must not exhaust both startup branches
+          // before the independent HTTPS bootstrap can hand off to peers.
+          const retryDelay = Duration(milliseconds: 150);
+          final elapsed = _connectWatch?.elapsed ?? Duration.zero;
+          if (late ||
+              error.status != 503 ||
+              !_active ||
+              discoveryCancel.isCancelled ||
+              elapsed + retryDelay >= _connectBudget) {
+            rethrow;
+          }
+          await Future.any<void>([
+            Future<void>.delayed(retryDelay),
+            discoveryCancel.whenCancel.then<void>((_) {}),
+            _httpCancel.whenCancel.then<void>((_) {}),
+          ]);
+          if (!_active ||
+              book.closed ||
+              book.complete ||
+              discoveryCancel.isCancelled ||
+              _httpsNearlyComplete) {
+            return;
+          }
+          await _refreshPeers(operationCancel: discoveryCancel);
+        }
         if (!_active ||
             book.closed ||
             book.complete ||
@@ -1844,68 +1922,92 @@ class _P2PDownloadSession {
     var cursor = 0, pendingProbes = 0;
     final probes = <Future<void>>[];
     P8PRtcPieceSource? selected;
-    void probe(P8PRtcPieceSource source) {
-      if (source.closed) return;
-      final httpPrefix =
-          (_bootstrapInitialBytes + (_bootstrapReceivedBytes?.call() ?? 0)) ~/
-          AppUpgradeP2PManifest.chunkSize;
-      final end = min(book.pieceCount, book.persistedPieces + 4);
-      final preferred = min(end - 1, max(book.persistedPieces, httpPrefix));
-      // Prefer bytes beyond the cached HTTP prefix, then any unclaimed piece
-      // in the bounded lookahead. Concurrent probes never request one piece
-      // twice and remain owned by the coordinator after the first proof wins.
-      final indices = [
-        for (var index = preferred; index < end; index++) index,
-        for (var index = book.persistedPieces; index < preferred; index++)
-          index,
-      ];
-      for (final index in indices) {
-        final request = coordinator.probe(index, source.id);
-        if (request == null) continue;
-        pendingProbes++;
-        probes.add(() async {
-          try {
-            await request.verified;
-            if (_active && !source.closed) {
-              final peer = source.id == 'server' ? _server : _peers[source.id];
-              if (peer != null) _attemptStage(peer, 'first_piece_ms');
-              if (selected == null) {
-                selected = source;
-                startupPieceProven = true;
-                _emit(
-                  'hybrid',
-                  'probe_verified',
-                  source: source.id == 'server' ? 'seed' : 'peer',
-                );
-              }
-            }
-          } catch (error) {
-            // A verified competing piece cancels a healthy losing probe. Keep
-            // its existing transport eligible after physical stop; genuine
-            // faults, empty probes and unverified cancellations still retire.
-            final phase = book.phase(index);
-            final superseded =
-                error is P8PLeaseCancelled &&
-                request.receivedBytes > 0 &&
-                (phase == P8PPiecePhase.ready ||
-                    phase == P8PPiecePhase.writing ||
-                    phase == P8PPiecePhase.persisted);
-            // Coordinator owns source retirement and physical cleanup.
-            if (!superseded &&
-                (_ordinaryPeerRaceLimit > 2 || replaceUnprovenStartupPeers) &&
-                source.id != 'server' &&
-                _active &&
-                !book.closed) {
-              coordinator.rejectUnprovenSource(source.id);
-              if (replaceUnprovenStartupPeers) retireFailedPeers();
-            }
-          } finally {
-            pendingProbes--;
-            notify();
-          }
-        }());
-        return;
-      }
+    final windowsBootstrap =
+        Platform.isWindows && handoff != null && _bootstrapPiece != null
+        ? bootstrapProgress
+        : null;
+    // Startup shares four places with the ordered cache import. Keep the last
+    // one for the first covered piece when it cannot drain on resume.
+    bool reserveCacheSlot() =>
+        windowsBootstrap != null &&
+        book.reservations >= 3 &&
+        !book.complete &&
+        _bootstrapInitialBytes + windowsBootstrap.writtenBytes >=
+            (book.persistedPieces + 1) * book.pieceBytes &&
+        book.phase(book.persistedPieces) != P8PPiecePhase.ready;
+    P8PSourceRequest? startProbe(P8PRtcPieceSource source) {
+      if (book.complete || reserveCacheSlot()) return null;
+      if (windowsBootstrap != null) {
+        final request = coordinator.probeAfterBootstrap(
+          _bootstrapInitialBytes + windowsBootstrap.writtenBytes,
+          source.id,
+        );
+        if (request != null) return request;
+      }
+      // Sparse peers and short files can still prove themselves near the prefix.
+      final first = book.persistedPieces;
+      final end = min(book.pieceCount, first + 4);
+      final received =
+          _bootstrapInitialBytes + (_bootstrapReceivedBytes?.call() ?? 0);
+      final preferred = min(end - 1, max(first, received ~/ book.pieceBytes));
+      for (var i = preferred; i < end; i++) {
+        final request = coordinator.probe(i, source.id);
+        if (request != null) return request;
+      }
+      for (var i = first; i < preferred; i++) {
+        final request = coordinator.probe(i, source.id);
+        if (request != null) return request;
+      }
+      return null;
+    }
+
+    void probe(P8PRtcPieceSource source) {
+      if (source.closed) return;
+      final request = startProbe(source);
+      if (request == null) return;
+      final index = request.lease.index;
+      pendingProbes++;
+      probes.add(() async {
+        try {
+          await request.verified;
+          if (_active && !source.closed) {
+            final peer = source.id == 'server' ? _server : _peers[source.id];
+            if (peer != null) _attemptStage(peer, 'first_piece_ms');
+            if (selected == null) {
+              selected = source;
+              startupPieceProven = true;
+              _emit(
+                'hybrid',
+                'probe_verified',
+                source: source.id == 'server' ? 'seed' : 'peer',
+              );
+            }
+          }
+        } catch (error) {
+          // A verified competing piece cancels a healthy losing probe. Keep
+          // its existing transport eligible after physical stop; genuine
+          // faults, empty probes and unverified cancellations still retire.
+          final phase = book.phase(index);
+          final superseded =
+              error is P8PLeaseCancelled &&
+              request.receivedBytes > 0 &&
+              (phase == P8PPiecePhase.ready ||
+                  phase == P8PPiecePhase.writing ||
+                  phase == P8PPiecePhase.persisted);
+          // Coordinator owns source retirement and physical cleanup.
+          if (!superseded &&
+              (_ordinaryPeerRaceLimit > 2 || replaceUnprovenStartupPeers) &&
+              source.id != 'server' &&
+              _active &&
+              !book.closed) {
+            coordinator.rejectUnprovenSource(source.id);
+            if (replaceUnprovenStartupPeers) retireFailedPeers();
+          }
+        } finally {
+          pendingProbes--;
+          notify();
+        }
+      }());
     }
 
     _lab?.startBody(
@@ -1940,6 +2042,16 @@ class _P2PDownloadSession {
       // bootstrap. It remains paused in the writer until that stream quiesces.
       if (handoff != null) {
         var quiesced = false;
+        // Snapshot both cursors immediately before the synchronous stop flag.
+        // Only ready pieces have passed SHA while this writer is paused.
+        bootstrapProgress?.observeHandoff(
+          initialBytes: _bootstrapInitialBytes,
+          bodyBytes: _bootstrapReceivedBytes?.call() ?? 0,
+          pieceBytes: AppUpgradeP2PManifest.chunkSize,
+          isReady: (index) =>
+              index < book.pieceCount &&
+              book.phase(index) == P8PPiecePhase.ready,
+        );
         // Calling handoff synchronously sets the downloader's stop flag before
         // taking the byte observation. Its writer can finish at most the next
         // whole-piece boundary, even if another body chunk is already queued.
@@ -1976,17 +2088,29 @@ class _P2PDownloadSession {
                 );
             index++
           ) {
+            if (reserveCacheSlot()) return;
             final request = coordinator.prefetchDuringHandoff(
               index,
               selected!.id,
             );
             if (request == null) continue;
-            // The coordinator owns SHA, deadlines, failures and physical stop.
-            // Never hold up the HTTP handoff awaiting this optional request.
-            probes.add(
-              request.verified.then<void>((_) {}, onError: (Object _) {}),
-            );
-            break;
+            // Refill only after both SHA and physical retirement. HTTP always
+            // wins the handoff immediately, including with a stalled RTC peer.
+            final retired = Future.wait<void>([
+              request.verified,
+              request.stopped,
+            ]).then<bool>((_) => true, onError: (Object _) => false);
+            final refill = await Future.any<bool>([
+              retired,
+              stopping.then((_) => false),
+            ]);
+            if (!refill ||
+                quiesced ||
+                !_active ||
+                _httpsNearlyComplete ||
+                book.reservations >= 3) {
+              return;
+            }
           }
         }
 
@@ -1997,7 +2121,7 @@ class _P2PDownloadSession {
       // The stopped HTTP prefix can extend beyond the startup lookahead.
       // Drain it through the same four-slot writer before scheduling network
       // work, so later cached pieces cannot lose a race to an RTC request.
-      // A live probe still owns its lease; do not overwrite or refund it.
+      // Losing probes retain physical ownership until their transport stops.
       writer.resume();
       var cacheUnavailable = _labPeerBodyOnly;
       while (_active && !book.closed && !book.complete && !cacheUnavailable) {
@@ -2010,8 +2134,20 @@ class _P2PDownloadSession {
               book.reservations < 4;
           index++
         ) {
-          if (book.phase(index) != P8PPiecePhase.missing) continue;
+          final phase = book.phase(index);
+          final blockedPrefix =
+              windowsBootstrap != null &&
+              index == book.persistedPieces &&
+              phase == P8PPiecePhase.leased;
+          if (phase != P8PPiecePhase.missing && !blockedPrefix) continue;
           final cached = await _bootstrapPiece?.call(index);
+          if (!_active || book.closed) break;
+          // A physical probe may finish while the local file read is pending.
+          final current = book.phase(index);
+          if (current != P8PPiecePhase.missing &&
+              !(blockedPrefix && current == P8PPiecePhase.leased)) {
+            continue;
+          }
           if (cached == null) {
             cacheUnavailable = true;
             break;
@@ -2021,19 +2157,21 @@ class _P2PDownloadSession {
             cacheUnavailable = true;
             break;
           }
-          final lease = book.request(
-            index,
-            'https',
-            timeout: timeouts.transfer,
-          );
-          if (lease == null) break;
-          cachedIndices.add(index);
+          final lease = current == P8PPiecePhase.leased
+              ? coordinator.claimCachedPrefix(index)
+              : book.request(index, 'https', timeout: timeouts.transfer);
+          if (lease == null) {
+            if (blockedPrefix) continue;
+            break;
+          }
           if (!writer.submit(lease, verified)) {
             book.cancel(lease);
             book.acknowledgeStopped(lease);
             cacheUnavailable = true;
             break;
           }
+          cachedIndices.add(index);
+          if (current == P8PPiecePhase.leased) coordinator.poll();
         }
         await writer.idle;
         // A different in-flight probe may own the missing prefix. Let normal
@@ -2084,6 +2222,16 @@ class _P2PDownloadSession {
         );
         coordinator.add(http, diagnosticAlias: 'https');
       }
+      const positioned = bool.fromEnvironment(
+        'RING_P8P_POSITIONED_WRITES',
+        defaultValue: true,
+      );
+      if (positioned &&
+          (Platform.isAndroid || Platform.isWindows) &&
+          !book.closed &&
+          !book.complete) {
+        writer.enablePositionedWrites();
+      }
       _emit('p8p', 'multisource_started');
       // A newly published APK can reach permanent nodes after startup. Keep
       // one bounded discovery task beside the running writer, with no extra
@@ -2101,7 +2249,7 @@ class _P2PDownloadSession {
               (!manifest!.peerCandidateReplacement &&
                   admittedPeerIds.length >= 2) ||
               discoveredPeerIds.length >= candidateLimit ||
-              book.fileBytes - book.persistedBytes <=
+              book.fileBytes - book.writtenBytes <=
                   2 * AppUpgradeP2PManifest.chunkSize) {
             break;
           }
@@ -2137,8 +2285,9 @@ class _P2PDownloadSession {
       discoveryTimer?.cancel();
       if (discoveryWait?.isCompleted == false) discoveryWait!.complete();
       try {
-        await coordinator.close();
-      } catch (_) {
+        await coordinator.close();
+      } catch (_) {
+        closeFailed = true;
         if (!_ended) _reason = 'channel_closed';
       } finally {
         _lab?.stopBody();
@@ -2203,7 +2352,19 @@ class _P2PDownloadSession {
         );
       }
     }
-    return book.persistedBytes;
+    // A failed flush or rename must not turn a private high-water mark into
+    // an HTTP offset. Recover from hashes before handing ownership back.
+    if (writer.positioned && closeFailed) {
+      await AppUpgradePositionedFile.recover(
+        file,
+        book.fileBytes,
+        book.fileSha256,
+      );
+    }
+    final available = file.existsSync() ? await file.length() : 0;
+    final contiguous = min(available, book.persistedBytes);
+    if (contiguous == book.fileBytes) onProgress(contiguous, book.fileBytes);
+    return contiguous;
   }
 
   Future<void> _probeHybridSource(int index) async {
@@ -2927,14 +3088,15 @@ class _P2PDownloadSession {
     bool leased = false,
     bool lateDiscovery = false,
   }) async {
-    // One retry per task, negotiated only with an updated permanent node.
+    // Each retry is negotiated with an updated permanent node. Windows
+    // receivers can recover two different peers within the same task deadline.
     // Late discovery spends the original per-peer deadline across both attempts.
     final capable =
         _p8p &&
         _hybrid &&
         leased &&
         trickle &&
-        !_peerReconnectClaimed &&
+        _canClaimPeerReconnect(id) &&
         !_outboundPeerIds.contains(id) &&
         _candidates.any(
           (c) => c['peer_id'] == id && c['peer_reconnect_supported'] == true,
@@ -2992,7 +3154,7 @@ class _P2PDownloadSession {
     } on AppUpgradeP2PFailure catch (error) {
       final previous = first;
       if (previous == null ||
-          _peerReconnectClaimed ||
+          !_canClaimPeerReconnect(id) ||
           !previous.remoteReady ||
           !previous.diagnosticStages.contains('offer_accepted') ||
           _peerHasCheckProgress(previous) ||
@@ -3014,15 +3176,18 @@ class _P2PDownloadSession {
       if (retirementBudget < const Duration(seconds: 2)) {
         rethrow;
       }
-      _peerReconnectClaimed = true;
+      _peersWithReconnect.add(id);
       _emit('attempt', 'peer_reconnect_releasing', source: 'peer');
       final cancel = CancelToken();
       unawaited(
         _httpCancel.whenCancel.then((_) => cancel.cancel('session_stopped')),
       );
       Future<void> remoteClosed() async {
-        for (var poll = 0; poll < 8; poll++) {
+        const maxPolls = 8;
+        for (var poll = 0; poll < maxPolls; poll++) {
+          if (cancel.isCancelled) throw cancel.cancelError!;
           final remaining = left();
+          final started = watch.elapsed;
           final response = await _request(
             'peer_close',
             '${manifest!.apiBase}/peer-close',
@@ -3036,17 +3201,21 @@ class _P2PDownloadSession {
             operationCancel: cancel,
           );
           if (response['closed'] == true) return;
-          await Future.any([
-            Future<void>.delayed(
-              _shorter(
-                left(),
-                Duration(milliseconds: min(1000, 150 << min(poll, 3))),
-              ),
-            ),
-            _httpCancel.whenCancel,
-          ]);
-          left();
+          if (poll + 1 == maxPolls) break;
+          // Count the coordinator's acknowledgement wait toward the minimum
+          // poll interval. A legacy coordinator can still reply immediately.
+          final interval = Duration(
+            milliseconds: min(1000, 150 << min(poll, 3)),
+          );
+          final delay = interval - (watch.elapsed - started);
+          if (delay > Duration.zero) {
+            await Future.any([
+              Future<void>.delayed(_shorter(left(), delay)),
+              cancel.whenCancel,
+            ]);
+          }
         }
+        left();
         _emit('attempt', 'peer_reconnect_unconfirmed', source: 'peer');
         throw const AppUpgradeP2PFailure('peer_connect_timeout');
       }
@@ -3066,6 +3235,11 @@ class _P2PDownloadSession {
         if (_ordinaryPeerOwners.contains(previous) || _httpsNearlyComplete) {
           rethrow;
         }
+        final remaining = left();
+        final retryReceiverFirst =
+            previous.diagnosticStages.contains('receiver_first_ice_busy') &&
+            previous.diagnosticStages.contains('peer_reconnect_zero_reply') &&
+            remaining >= ReceiverFirstIce.holdLimit + const Duration(seconds: 1);
         _emit('attempt', 'peer_reconnect_started', source: 'peer');
         return await _openPeerOnce(
           id,
@@ -3075,7 +3249,8 @@ class _P2PDownloadSession {
           peerAttemptId: freshId(),
           previousPeerAttemptId: firstId,
           reconnectAlias: previous.attempt?['alias'] as String?,
-          startupLimit: left(),
+          retryReceiverFirst: retryReceiverFirst,
+          startupLimit: remaining,
         );
       } finally {
         cancel.cancel('peer_reconnect_finished');
@@ -3091,6 +3266,7 @@ class _P2PDownloadSession {
     String? peerAttemptId,
     String? previousPeerAttemptId,
     String? reconnectAlias,
+    bool retryReceiverFirst = false,
     Duration? startupLimit,
     Duration? reconnectSlice,
     void Function(_P2PPeer)? onPeer,
@@ -3144,7 +3320,7 @@ class _P2PDownloadSession {
         leased &&
         peer.trickle &&
         !lateDiscovery &&
-        previousPeerAttemptId == null) {
+        (previousPeerAttemptId == null || retryReceiverFirst)) {
       peer.holdPublicCandidates = true;
     }
     onPeer?.call(peer);
@@ -3566,7 +3742,7 @@ class _P2PDownloadSession {
             bool mayRetire() =>
                 reconnectCheckActive &&
                 _active &&
-                !_peerReconnectClaimed &&
+                _canClaimPeerReconnect(peer.id) &&
                 !peer.closed &&
                 identical(_peers[peer.id], peer) &&
                 !_httpsNearlyComplete &&
@@ -4026,7 +4202,39 @@ class _P2PDownloadSession {
 
   void _releasePublicCandidates(_P2PPeer peer, [String? reason]) {
     if (!peer.holdPublicCandidates || peer.closed) return;
-    peer.holdPublicCandidates = false;
+    peer.holdPublicCandidates = false;
+    // A busy checklist can still be probing LAN interfaces when the public
+    // hold expires. Observe the first public checks between the regular reads
+    // at 400 and 1900 ms, without shortening the required evidence window.
+    if ((reason == 'receiver_first_ice_deadline' ||
+            reason == 'receiver_first_ice_busy') &&
+        peer.reconnectSlice != null &&
+        peer.publicChecksObservedAt == null &&
+        peer.recoveryPublicCheckTargets.isNotEmpty) {
+      // Public pairs may still be queued on the first read after release.
+      // Bound observation to three ticks. Only the recovery check can retire
+      // an owner, after its full observation window and a fresh zero reply.
+      peer.postReleaseStatsTimer = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (timer) {
+          if (!_active ||
+              peer.closed ||
+              !identical(_peers[peer.id], peer) ||
+              !_canClaimPeerReconnect(peer.id) ||
+              peer.candidateFailed ||
+              peer.recoveryPublicCheckOverflow ||
+              peer.publicChecksObservedAt != null ||
+              _peerHasCheckProgress(peer)) {
+            timer.cancel();
+            return;
+          }
+          if (timer.tick >= 3) timer.cancel();
+          if (peer.iceStatsRead == null) {
+            unawaited(_sampleIceChecks(peer, supplemental: true));
+          }
+        },
+      );
+    }
     peer.publicCandidateDeadline?.cancel();
     peer.publicCandidateCheckDeadline?.cancel();
     peer.publicCandidatePoll?.cancel();
@@ -4039,6 +4247,38 @@ class _P2PDownloadSession {
     if (peer.candidatesStarted) _startCandidates(peer);
   }
 
+  // Give Android the first check as usual. On a busy checklist, other
+  // interfaces can consume the entire hold while the remote peer has no
+  // mapping to check. Let it start too, using the same ICE generation.
+  // This only releases signaling. Recovery still requires its own fresh
+  // public-path evidence, full observation interval and physical retirement.
+  bool _shouldReleaseBusyChecklist(_P2PPeer peer, _IceStatsSample sample) {
+    final applied = peer.remotePublicCandidateAppliedAt;
+    // A retry that opted back into receiver-first already tried releasing on
+    // a busy checklist. Give this generation its bounded public-check window.
+    if (!androidIce ||
+        peer.finalReconnectAttempt ||
+        !peer.holdPublicCandidates ||
+        peer.candidateFailed ||
+        applied == null ||
+        sample.startedAtMs < applied + 200 ||
+        peer.connectWatch.elapsedMilliseconds - sample.startedAtMs > 150 ||
+        peer.iceStatsAt != sample.startedAtMs ||
+        _peerHasCheckProgress(peer) ||
+        !peer.heldPublicCandidates.any((candidate) => candidate != null)) {
+      return false;
+    }
+    // The shared native read records these counters before waking waiters.
+    // Partial/truncated snapshots never prove an unanswered checklist.
+    final stats = peer.iceStats;
+    return stats['ice_pairs_truncated'] == 0 &&
+        (stats['ice_pair_count'] ?? 0) >= 8 &&
+        (stats['ice_requests_sent'] ?? 0) >= 2 &&
+        stats['ice_requests_received'] == 0 &&
+        stats['ice_responses_received'] == 0 &&
+        stats['ice_responses_sent'] == 0;
+  }
+
   void _observePublicCheck(_P2PPeer peer, (String, int)? endpoint) {
     if (endpoint == null) return;
     if (!peer.recoveryPublicCheckTargets.contains(endpoint)) {
@@ -4077,14 +4317,20 @@ class _P2PDownloadSession {
           // One native request at a time. A stalled adapter is released by the
           // independent deadline and does not own signaling or the HTTPS task.
           final sample = await _readPeerIceStats(peer, rtc);
-          if (_active &&
-              identical(rtc, peer.pc) &&
-              ReceiverFirstIce.sentPublicCheck(
-                sample.reports,
-                peer.publicCheckTargets,
-              )) {
-            _releasePublicCandidates(peer, 'receiver_first_ice_check_sent');
-          }
+          if (!_active ||
+              peer.closed ||
+              !peer.holdPublicCandidates ||
+              !identical(rtc, peer.pc)) {
+            return;
+          }
+          if (ReceiverFirstIce.sentPublicCheck(
+            sample.reports,
+            peer.publicCheckTargets,
+          )) {
+            _releasePublicCandidates(peer, 'receiver_first_ice_check_sent');
+          } else if (_shouldReleaseBusyChecklist(peer, sample)) {
+            _releasePublicCandidates(peer, 'receiver_first_ice_busy');
+          }
         } catch (_) {
           _releasePublicCandidates(peer, 'receiver_first_ice_deadline');
         } finally {
@@ -4097,6 +4343,22 @@ class _P2PDownloadSession {
   bool get _fastCandidateSignaling =>
       fastSignaling || (manifest!.fastSignalPollMs ?? 250) < 250;
 
+  // Move only the first queued public IPv4 path. Preserve the order of
+  // every other interface and never move a candidate across an end marker.
+  static void _prioritizePublicCandidate<T extends Object>(
+    List<T?> queue,
+    String? Function(T) candidateText,
+  ) {
+    for (var i = 0; i < queue.length; i++) {
+      final candidate = queue[i];
+      if (candidate == null) return;
+      if (ReceiverFirstIce.publicEndpoint(candidateText(candidate)) != null) {
+        if (i > 0) queue.insert(0, queue.removeAt(i));
+        return;
+      }
+    }
+  }
+
   void _startCandidates(_P2PPeer peer) {
     if (!peer.trickle || !_active || peer.closed) return;
     peer.candidatesStarted = true;
@@ -4116,6 +4378,16 @@ class _P2PDownloadSession {
           if (!_active || peer.closed) break;
           if (!peer.inbound) _remaining(peer);
           final seed = peer.id == 'server';
+          // After a failed first generation, publish the new mapping in
+          // the first available wave, even with many local interfaces.
+          if (peer.finalReconnectAttempt &&
+              peer.localPublicCandidatePostedAt == null &&
+              peer.localCandidates.length > 1) {
+            _prioritizePublicCandidate(
+              peer.localCandidates,
+              (candidate) => candidate['candidate'] as String?,
+            );
+          }
           final wave = <Map<String, Object?>?>[];
           final limit = manifest!.candidateBatch ? 8 : 1;
           while (wave.length < limit && peer.localCandidates.isNotEmpty) {
@@ -4238,7 +4510,17 @@ class _P2PDownloadSession {
     unawaited(() async {
       try {
         while (_active && !peer.closed && peer.remoteCandidates.isNotEmpty) {
-          final candidate = peer.remoteCandidates.removeAt(0);
+          if (!peer.inbound &&
+              peer.leased &&
+              peer.id != 'server' &&
+              peer.remotePublicCandidateAppliedAt == null &&
+              peer.remoteCandidates.length > 1) {
+            _prioritizePublicCandidate(
+              peer.remoteCandidates,
+              (candidate) => candidate.candidate,
+            );
+          }
+          final candidate = peer.remoteCandidates.removeAt(0);
           // Android's native adapter does not expose addIceCandidate(null).
           // End markers terminate our queue; ICE can connect with the candidates
           // already added and must not fail on a synthetic empty candidate.
@@ -4419,9 +4701,21 @@ class _P2PDownloadSession {
       final allowCandidateGrace =
           _p8p && peer.leased && peer.trickle && peer.id != 'server';
       final hardLimit = allowCandidateGrace ? _remaining(peer) : softLimit;
-      Timer? timer;
-      void arm(Duration left) {
-        timer?.cancel();
+      Timer? timer, finalSample;
+      void arm(Duration left) {
+        timer?.cancel();
+        finalSample?.cancel();
+        // ICE may already be connected while DTLS/SCTP is still opening.
+        // Capture that path before either the channel or the outer clock wins.
+        final untilClose = _shorter(left, hardLimit - watch.elapsed);
+        if ((peer.finalReconnectAttempt ||
+                (allowCandidateGrace && peer.attempt != null)) &&
+            untilClose > const Duration(seconds: 2)) {
+          finalSample = Timer(
+            untilClose - const Duration(milliseconds: 250),
+            () => _sampleChannelDeadline(peer),
+          );
+        }
         timer = Timer(left, () {
           if (!expired.isCompleted) {
             expired.completeError(AppUpgradeP2PFailure(timeoutCode));
@@ -4462,7 +4756,8 @@ class _P2PDownloadSession {
       try {
         await Future.any([states, expired.future]);
       } finally {
-        timer?.cancel();
+        timer?.cancel();
+        finalSample?.cancel();
         peer.remoteIceProgress = null;
       }
     }
@@ -4750,6 +5045,9 @@ class _P2PDownloadSession {
         return;
       }
       peer.transfer = P8PTransferReceiver(
+        observeCancelDrain: Platform.isWindows ||
+            (peer.id != 'server' &&
+                (_multiCoordinator?.androidMixedDownload ?? false)),
         source: peer.id,
         writer: writer,
         singleRequest:
@@ -5723,7 +6021,7 @@ class _P2PDownloadSession {
             cacheVerified,
           );
         }
-        throw AppUpgradeP2PFailure(code);
+        throw _P2PHttpFailure(code, status);
       }
       _emit(
         stage,
@@ -6056,8 +6354,30 @@ class _P2PDownloadSession {
     return false;
   }
 
-  Future<void> _sampleIceChecks(_P2PPeer peer) async {
-    peer.iceStatsTimer = null;
+  void _sampleChannelDeadline(_P2PPeer peer) {
+    final pc = peer.pc;
+    if (!_active ||
+        peer.closed ||
+        pc == null ||
+        peer.channel?.state == RTCDataChannelState.RTCDataChannelOpen) {
+      return;
+    }
+    final state = peer.iceState;
+    if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+        state == RTCIceConnectionState.RTCIceConnectionStateCompleted ||
+        (peer.finalReconnectAttempt &&
+            state == RTCIceConnectionState.RTCIceConnectionStateChecking)) {
+      // The owner records successful stats and coalesces concurrent native reads.
+      // A stalled adapter must never hold up a channel timeout or cancellation.
+      _readPeerIceStats(peer, pc).ignore();
+    }
+  }
+
+  Future<void> _sampleIceChecks(
+    _P2PPeer peer, {
+    bool supplemental = false,
+  }) async {
+    if (!supplemental) peer.iceStatsTimer = null;
     final pc = peer.pc;
     if (!_active ||
         peer.closed ||
@@ -6065,9 +6385,8 @@ class _P2PDownloadSession {
         peer.iceState != RTCIceConnectionState.RTCIceConnectionStateChecking) {
       return;
     }
-    // Sample at most twice during checking. Never join this optional platform
-    // call from a transfer, cancellation or native transport retirement.
-    peer.iceStatsAttempts++;
+    // Supplemental reads share the native flight and never rearm the timer.
+    if (!supplemental) peer.iceStatsAttempts++;
     try {
       await _readPeerIceStats(
         peer,
@@ -6077,8 +6396,9 @@ class _P2PDownloadSession {
     } catch (_) {
       // Optional platform statistics cannot delay negotiation or disposal.
     } finally {
-      if (_active &&
-          !peer.closed &&
+      if (!supplemental &&
+          _active &&
+          !peer.closed &&
           peer.iceStatsAttempts < 2 &&
           peer.iceState ==
               RTCIceConnectionState.RTCIceConnectionStateChecking) {
@@ -6137,7 +6457,8 @@ class _P2PDownloadSession {
 
   void _closePeer(_P2PPeer? peer, {String? reason}) {
     if (peer == null || peer.closed) return;
-    peer.iceStatsTimer?.cancel();
+    peer.iceStatsTimer?.cancel();
+    peer.postReleaseStatsTimer?.cancel();
     peer.publicCandidateDeadline?.cancel();
     peer.publicCandidateCheckDeadline?.cancel();
     peer.publicCandidatePoll?.cancel();
@@ -6606,6 +6927,12 @@ class _P2PDownloadSession {
   }
 }
 
+class _P2PHttpFailure extends AppUpgradeP2PFailure {
+  const _P2PHttpFailure(super.code, this.status);
+
+  final int status;
+}
+
 /// Short-lived observations of the exact live peer registration, local to
 /// this SDK instance. No stable device identifiers, disk or telemetry.
 class _P2PCandidateHistory {
@@ -6660,7 +6987,7 @@ class _P2PPeer {
   Duration? startupLimit;
   final signalingCancel = CancelToken();
   Timer? deadline;
-  Timer? iceStatsTimer;
+  Timer? iceStatsTimer, postReleaseStatsTimer;
   int iceStatsAttempts = 0;
   int? iceStatsAt;
   Map<String, int> iceStats = const {};

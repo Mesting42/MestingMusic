@@ -16,8 +16,11 @@ import 'app_upgrade_v40_p2p_client.dart';
 import 'app_upgrade_https_bootstrap_progress.dart';
 import 'app_upgrade_p2p_diagnostics.dart';
 import 'app_upgrade_p2p_identity.dart';
+import 'app_upgrade_p2p_piece_store.dart' show ReceivedPieceBuffer;
 import 'app_upgrade_service_events.dart';
 import 'app_upgrade_p2p_protocol.dart';
+import 'app_upgrade_positioned_file.dart';
+import 'app_upgrade_file_owner.dart';
 import 'app_upgrade_file_io.dart';
 
 /// Implements the external v40 HTTP session contract for explicit v40 updates only.
@@ -140,6 +143,42 @@ class AppUpgradeV40DownloadClient {
   }) async {
     final token = cancelToken ?? CancelToken();
     _activeCancel = token;
+    AppUpgradeFileOwner? owner;
+    try {
+      if (token.isCancelled) throw token.cancelError!;
+      final directory = await _supportDirectoryLoader();
+      final downloadDirectory = await Directory(
+        path.join(directory.path, 'app-upgrades'),
+      ).create(recursive: true);
+      owner = await AppUpgradeFileOwner.acquire(
+        _partFor(downloadDirectory, info),
+      );
+      return await _runOwnedDownload(
+        info: info,
+        url: url,
+        backupUrl: backupUrl,
+        refreshRelease: refreshRelease,
+        onProgress: onProgress,
+        token: token,
+        downloadDirectory: downloadDirectory,
+        owner: owner,
+      );
+    } finally {
+      if (identical(_activeCancel, token)) _activeCancel = null;
+      await owner?.release();
+    }
+  }
+
+  Future<File> _runOwnedDownload({
+    required AppUpgradeInfo info,
+    required String url,
+    required String? backupUrl,
+    required Future<AppUpgradeInfo?> Function() refreshRelease,
+    required void Function(int received, int total) onProgress,
+    required CancelToken token,
+    required Directory downloadDirectory,
+    required AppUpgradeFileOwner owner,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final durationKey = "$_taskPrefix${info.releaseId}.active_ms";
     _savedActiveMs = prefs.getInt(durationKey) ?? 0;
@@ -168,6 +207,8 @@ class AppUpgradeV40DownloadClient {
         refreshRelease: refreshRelease,
         onProgress: onProgress,
         cancelToken: token,
+        downloadDirectory: downloadDirectory,
+        owner: owner,
       );
       if (token.isCancelled) throw token.cancelError!;
       verifiedDownload = true;
@@ -209,7 +250,6 @@ class AppUpgradeV40DownloadClient {
           await prefs.setInt(durationKey, duration.clamp(0, 604800000));
         }
       } catch (_) {}
-      if (identical(_activeCancel, token)) _activeCancel = null;
     }
   }
 
@@ -220,6 +260,8 @@ class AppUpgradeV40DownloadClient {
     required Future<AppUpgradeInfo?> Function() refreshRelease,
     required void Function(int received, int total) onProgress,
     required CancelToken cancelToken,
+    required Directory downloadDirectory,
+    required AppUpgradeFileOwner owner,
     bool metadataRefreshed = false,
   }) async {
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
@@ -240,27 +282,9 @@ class AppUpgradeV40DownloadClient {
     String? redirectedHttpsSource;
 
     final deviceId = await _loadOrCreateDeviceId();
-    final directory = await _supportDirectoryLoader();
-    final downloadDirectory = Directory(
-      path.join(directory.path, 'app-upgrades'),
-    );
-    await downloadDirectory.create(recursive: true);
-
     final digest = currentInfo.sha256.trim().toLowerCase();
-    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ||
-        currentInfo.fileSize <= 0 ||
-        currentInfo.downloadSlug.trim().isEmpty) {
-      throw const HttpException(
-        'v40 release is missing valid size or SHA-256 metadata',
-      );
-    }
-    final fileStem = _safeFileStem(currentInfo.releaseId);
-    final partFile = File(
-      path.join(
-        downloadDirectory.path,
-        '$fileStem-${digest.substring(0, 12)}.$fileExtension.part',
-      ),
-    );
+    final partFile = _partFor(downloadDirectory, currentInfo);
+    if (!owner.owns(partFile)) throw StateError('download_file_owner_changed');
     final targetFile = File(
       partFile.path.substring(0, partFile.path.length - 5),
     );
@@ -273,6 +297,12 @@ class AppUpgradeV40DownloadClient {
       slug: currentInfo.downloadSlug,
       sha256: digest,
       fileSize: currentInfo.fileSize,
+    );
+    // Recovery must precede even the independent HTTPS bootstrap copy.
+    await AppUpgradePositionedFile.recover(
+      partFile,
+      currentInfo.fileSize,
+      digest,
     );
 
     final preferences = await SharedPreferences.getInstance();
@@ -298,10 +328,21 @@ class AppUpgradeV40DownloadClient {
     Future<bool>? bootstrapFlight;
     AppUpgradeHttpsBootstrapProgress? bootstrapProgress;
     var bootstrapInitialBytes = 0;
+    int? stoppedBootstrapLength;
     var bootstrapComplete = false, handoffRequested = false;
     var httpsRejected = false;
     String? bootstrapChecksumFailureSource;
     final p2pCancel = CancelToken();
+    mixedDownloadOwners[p2pCancel] = owner;
+    var mixedContributionSaved = false;
+    Future<void> beforePeerWrite() async {
+      // After handoff the mixed writer owns this file exclusively. Persist
+      // provenance before its first peer write, then reuse that receipt.
+      if (handoffRequested && mixedContributionSaved) return;
+      await _markP2PContribution(taskKey);
+      mixedContributionSaved = handoffRequested;
+    }
+
     unawaited(
       cancelToken.whenCancel.then((_) => p2pCancel.cancel('user_cancelled')),
     );
@@ -329,7 +370,9 @@ class AppUpgradeV40DownloadClient {
       }
       bootstrapCancel = CancelToken();
       final bootstrapToken = bootstrapCancel;
-      final progress = bootstrapProgress = AppUpgradeHttpsBootstrapProgress();
+      final progress = bootstrapProgress = AppUpgradeHttpsBootstrapProgress(
+        onMixedWrite: onProgress,
+      );
       unawaited(
         cancelToken.whenCancel.then(
           (_) => bootstrapToken.cancel('user_cancelled'),
@@ -362,7 +405,13 @@ class AppUpgradeV40DownloadClient {
         return;
       }
       handoffRequested = true;
-      if (bootstrapFile?.existsSync() == true &&
+      if (bootstrapProgress?.duplicateAtHandoff == true &&
+          bootstrapCancel?.isCancelled == false) {
+        // The mixed writer already holds this piece. Keep the partial file
+        // for normal recovery, and still await the HTTP owner's physical stop.
+        bootstrapCancel?.cancel('handoff_verified_overlap');
+        _p2pClient.recordDownloadDiagnostic('https', 'handoff_verified_overlap');
+      } else if (bootstrapFile?.existsSync() == true &&
           await bootstrapFile!.length() % AppUpgradeP2PManifest.chunkSize ==
               0) {
         bootstrapCancel?.cancel('handoff_boundary');
@@ -481,7 +530,7 @@ class AppUpgradeV40DownloadClient {
         partFile: partFile,
         onProgress: onProgress,
         cancelToken: p2pCancel,
-        beforeP2PWrite: () => _markP2PContribution(taskKey),
+        beforeP2PWrite: beforePeerWrite,
         bootstrapReceivedBytes: httpsHeadStart
             ? () => _lastBootstrapBodyBytes
             : null,
@@ -489,19 +538,39 @@ class AppUpgradeV40DownloadClient {
         bootstrapPiece: bootstrapFlight == null
             ? null
             : (index) async {
-                await stopBootstrap();
-                if (cancelToken.isCancelled ||
-                    httpsRejected ||
-                    !bootstrapFile!.existsSync()) {
-                  return null;
-                }
                 final start = index * AppUpgradeP2PManifest.chunkSize;
                 final end = (start + AppUpgradeP2PManifest.chunkSize).clamp(
                   0,
                   currentInfo.fileSize,
                 );
-                if (await bootstrapFile.length() < end) return null;
-                final bytes = await bootstrapFile!
+                // Once the writer has closed, the prefix cannot grow. On
+                // Windows most mixed HTTPS reads are beyond this boundary.
+                final limit = stoppedBootstrapLength;
+                if (limit == null) {
+                  await stopBootstrap();
+                } else if (end > limit) {
+                  return null;
+                }
+                if (cancelToken.isCancelled || httpsRejected) return null;
+                final file = bootstrapFile!;
+                if (Platform.isWindows) {
+                  if (start < 0 || start >= currentInfo.fileSize) return null;
+                  if (stoppedBootstrapLength == null) {
+                    final stat = await file.stat();
+                    stoppedBootstrapLength ??=
+                        stat.type == FileSystemEntityType.file ? stat.size : 0;
+                  }
+                  if (end > stoppedBootstrapLength!) return null;
+                  return ReceivedPieceBuffer.readFileRange(
+                    file.path,
+                    start,
+                    end - start,
+                  );
+                }
+                if (!file.existsSync() || await file.length() < end) {
+                  return null;
+                }
+                final bytes = await file
                     .openRead(start, end)
                     .fold<BytesBuilder>(
                       BytesBuilder(copy: false),
@@ -523,6 +592,13 @@ class AppUpgradeV40DownloadClient {
       // Without a usable channel, keep the SAME HTTPS stream running. If the
       // channel fails after handoff, normal HTTPS resumes from the P2P prefix.
       await bootstrapFlight;
+      // A disk error can interrupt the mixed writer's final rename. Never
+      // substitute its high water mark for the contiguous Range offset.
+      await AppUpgradePositionedFile.recover(
+        partFile,
+        currentInfo.fileSize,
+        digest,
+      );
       if (!cancelToken.isCancelled &&
           !httpsRejected &&
           bootstrapFile?.existsSync() == true &&
@@ -596,6 +672,8 @@ class AppUpgradeV40DownloadClient {
           onProgress: onProgress,
           cancelToken: cancelToken,
           metadataRefreshed: true,
+          downloadDirectory: downloadDirectory,
+          owner: owner,
         );
       }
     }
@@ -1000,6 +1078,24 @@ class AppUpgradeV40DownloadClient {
   String _eventContextKey(String releaseId) =>
       "$_taskPrefix$releaseId.event_context";
 
+  File _partFor(Directory directory, AppUpgradeInfo info) {
+    final digest = info.sha256.trim().toLowerCase();
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ||
+        info.fileSize <= 0 ||
+        info.downloadSlug.trim().isEmpty) {
+      throw const HttpException(
+        'v40 release is missing valid size or SHA-256 metadata',
+      );
+    }
+    final stem = _safeFileStem(info.releaseId);
+    return File(
+      path.join(
+        directory.path,
+        '$stem-${digest.substring(0, 12)}.$fileExtension.part',
+      ),
+    );
+  }
+
   Future<bool> _downloadHttpsBootstrap({
     required AppUpgradeInfo info,
     required String url,
@@ -1221,29 +1317,55 @@ class AppUpgradeV40DownloadClient {
       }
       final body = response.data;
       if (body == null) throw const HttpException('Empty P8P response');
-      final bytes = Uint8List(end - start + 1);
+      final piece = ReceivedPieceBuffer(end - start + 1);
+
+      void acceptFrame(Uint8List frame) {
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        _lastHttpsBodyBytes += frame.length;
+        if (frame.length > piece.length - piece.received) {
+          throw const HttpException('P8P body exceeded piece');
+        }
+        piece.add(frame);
+        onReceived?.call(piece.received);
+      }
+
+      Uint8List finishRange() {
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        if (piece.received != piece.length) {
+          throw const HttpException('P8P body length mismatch');
+        }
+        return piece.finishHttpRange();
+      }
+
+      const idleTimeout = Duration(seconds: 8);
+      if (Platform.isWindows || Platform.isAndroid) {
+        // Drain the bounded range without pausing and resuming for each frame.
+        // map forwards validation errors to asFuture. Only one cancellation
+        // listener survives until the source retires this request's token.
+        final subscription = body.stream
+            .timeout(idleTimeout)
+            .map<void>(acceptFrame)
+            .listen(null);
+        try {
+          await Future.any<void>([
+            subscription.asFuture<void>(),
+            cancelToken.whenCancel.then<void>((_) {}),
+          ]);
+          return finishRange();
+        } finally {
+          await subscription.cancel();
+        }
+      }
+
       final iterator = StreamIterator<Uint8List>(body.stream);
-      var received = 0;
       try {
         while (await Future.any<bool>([
           iterator.moveNext(),
           cancelToken.whenCancel.then<bool>((error) => throw error),
-        ]).timeout(const Duration(seconds: 8))) {
-          if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-          final frame = iterator.current;
-          _lastHttpsBodyBytes += frame.length;
-          if (received + frame.length > bytes.length) {
-            throw const HttpException('P8P body exceeded piece');
-          }
-          bytes.setRange(received, received + frame.length, frame);
-          received += frame.length;
-          onReceived?.call(received);
+        ]).timeout(idleTimeout)) {
+          acceptFrame(iterator.current);
         }
-        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-        if (received != bytes.length) {
-          throw const HttpException('P8P body length mismatch');
-        }
-        return bytes;
+        return finishRange();
       } finally {
         await iterator.cancel();
       }
@@ -1550,9 +1672,32 @@ class AppUpgradeV40DownloadClient {
     final responseBytes = range == null
         ? expectedBytes
         : range.end - range.start + 1;
+    // Windows FlushFileBuffers can stall the HTTPS reader on every 64 KiB
+    // bootstrap progress update. Use the mixed writer's 4 MiB / 1 s cadence.
+    final checkpoint = Platform.isWindows ? (Stopwatch()..start()) : null;
     var bytesSinceFlush = 0;
+    var bytesSinceProgress = 0;
     var bytesWritten = 0;
     final chunks = StreamIterator(body.stream);
+    Future<RandomAccessFile> flushWrites() {
+      // If flushing fails, propagate the disk error without retrying in cleanup.
+      bytesSinceFlush = 0;
+      return handle.flush();
+    }
+
+    Future<void> finishHandoff() async {
+      if (checkpoint == null || bytesSinceFlush > 0) await flushWrites();
+      final received = writeOffset + bytesWritten;
+      if (checkpoint != null &&
+          bytesSinceProgress > 0 &&
+          received % AppUpgradeP2PManifest.chunkSize == 0 &&
+          (bodyCancelToken?.isCancelled != true ||
+              bodyCancelToken?.cancelError?.error == 'handoff_boundary')) {
+        bytesSinceProgress = 0;
+        onProgress(received, expectedBytes);
+      }
+    }
+
     try {
       await _saveTask(
         taskKey: taskKey,
@@ -1602,28 +1747,56 @@ class AppUpgradeV40DownloadClient {
           await handle.writeFrom(chunk, cursor, cursor + count);
           cursor += count;
           bytesWritten += count;
-          onWrittenBytes?.call(count);
           bytesSinceFlush += count;
+          bytesSinceProgress += count;
+          onWrittenBytes?.call(count);
           final received = writeOffset + bytesWritten;
-          if (bytesSinceFlush >= progressFlushBytes) {
-            await handle.flush();
-            bytesSinceFlush = 0;
+          final flushDue = checkpoint == null
+              ? bytesSinceFlush >= progressFlushBytes
+              : bytesSinceFlush >= 4 * 1024 * 1024 ||
+                    checkpoint.elapsedMilliseconds >= 1000;
+          if (flushDue) {
+            await flushWrites();
+            checkpoint?.reset();
+          }
+          if (bytesSinceProgress >= progressFlushBytes) {
+            bytesSinceProgress = 0;
             onProgress(received, expectedBytes);
           }
           if (shouldHandoff?.call() == true &&
               received % AppUpgradeP2PManifest.chunkSize == 0) {
-            await handle.flush();
+            await finishHandoff();
             return;
           }
         }
       }
-      await handle.flush();
-      onProgress(writeOffset + bytesWritten, expectedBytes);
+      if (checkpoint == null || bytesSinceFlush > 0 || bytesWritten == 0) {
+        await flushWrites();
+      }
+      if (checkpoint == null ||
+          shouldHandoff == null ||
+          bytesWritten == 0 ||
+          bytesSinceProgress > 0) {
+        onProgress(writeOffset + bytesWritten, expectedBytes);
+      }
+    } on DioException catch (error) {
+      // stopBootstrap can find the completed piece while the reader is
+      // already waiting for another body chunk.
+      if (checkpoint != null &&
+          CancelToken.isCancel(error) &&
+          error.error == 'handoff_boundary') {
+        await finishHandoff();
+      }
+      rethrow;
     } finally {
       try {
         await chunks.cancel();
       } finally {
-        await handle.close();
+        try {
+          if (checkpoint != null && bytesSinceFlush > 0) await flushWrites();
+        } finally {
+          await handle.close();
+        }
       }
     }
 
@@ -1668,7 +1841,10 @@ class AppUpgradeV40DownloadClient {
             '${_safeFileStem(releaseId)}-${existing.sha256.substring(0, 12)}.$fileExtension.part',
           ),
         );
-        if (oldPart.path != partFile.path) await _deleteIfExists(oldPart);
+        if (oldPart.path != partFile.path) {
+          await _deleteIfExists(oldPart);
+          await AppUpgradePositionedFile.discard(oldPart);
+        }
       }
       await preferences.remove('$taskKey.event_context');
       await _clearTask(taskKey, partFile);
@@ -1701,6 +1877,7 @@ class AppUpgradeV40DownloadClient {
       (prefs) => prefs.remove(taskKey),
     );
     await _deleteIfExists(partFile);
+    await AppUpgradePositionedFile.discard(partFile);
   }
 
   Future<void> _discardResponse(Response<ResponseBody> response) async {

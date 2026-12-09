@@ -1,3 +1,6 @@
+import 'package:go_router/go_router.dart';
+import '../../music_platform/platform_catalog_providers.dart';
+import '../../music_platform/presentation/platform_mode_play.dart';
 import '../../themes/theme_pack/theme_pack.dart';
 import '../../themes/theme_pack/bikini_character_badge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -263,6 +266,48 @@ class DiscoveryPlaylistCard {
   final VoidCallback open;
 }
 
+/// Daily songs are independent of the recommended-playlist request below them.
+class DiscoveryDailyShowcase extends ConsumerWidget {
+  const DiscoveryDailyShowcase({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tracks = ref.watch(platformDailyProvider).value;
+    final daily = DiscoveryPlaylistCard(
+      title: '每日推荐',
+      subtitle: '为你推荐的歌曲',
+      cover:
+          tracks
+              ?.map((track) => track.coverAsset)
+              .firstWhere((cover) => cover.isNotEmpty, orElse: () => '') ??
+          '',
+      playAction: const PlatformModePlayButton(
+        mode: PlatformHighlightMode.daily,
+        title: '每日推荐',
+      ),
+      open: () => context.push('/music?view=daily'),
+    );
+
+    if (mestingIsLandscapeTablet(MediaQuery.sizeOf(context))) {
+      return _TabletDiscoveryFeatures(featured: daily);
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+          child: DiscoveryCoverCard(
+            key: const ValueKey('discovery-daily-recommendations'),
+            item: daily,
+            featured: true,
+            playButtonOffset: const Offset(0, 4),
+          ),
+        ),
+        const DiscoveryQuickLinks(),
+      ],
+    );
+  }
+}
+
 class DiscoveryPlaylistShowcase extends StatelessWidget {
   const DiscoveryPlaylistShowcase({
     required this.playlists,
@@ -275,95 +320,72 @@ class DiscoveryPlaylistShowcase extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (playlists.isEmpty) {
-      return const Column(
-        children: [EditorialEmpty('平台暂未返回歌单'), DiscoveryQuickLinks()],
-      );
+      return const EditorialEmpty('平台暂未返回歌单');
     }
-    final featured = playlists.firstWhere(
-      (item) => item.cover.isNotEmpty,
-      orElse: () => playlists.first,
-    );
     final tablet = mestingIsLandscapeTablet(MediaQuery.sizeOf(context));
-    final cards = playlists
-        .where((item) => !identical(item, featured))
-        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (tablet)
-          _TabletDiscoveryFeatures(featured: featured)
-        else
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
-            child: DiscoveryCoverCard(
-              item: featured,
-              featured: true,
-              playButtonOffset: const Offset(0, 4),
-            ),
-          ),
-        if (!tablet) const DiscoveryQuickLinks(),
-        if (cards.isNotEmpty) ...[
-          EditorialSection(
-            '更多推荐',
-            onTap: openPlaylists,
-            decoration: hasBikiniTheme(context)
-                ? const BikiniCharacterBadge(
-                    BikiniCharacter.recliningPatrick,
-                    size: 48,
-                  )
-                : null,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 12.0;
-                if (tablet) {
-                  final columns = (constraints.maxWidth / 170).floor().clamp(
-                    3,
-                    5,
-                  );
-                  final width =
-                      (constraints.maxWidth - gap * (columns - 1)) / columns;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: 14,
-                    children: [
-                      for (final item in cards.take(columns * 2))
-                        SizedBox(
+        EditorialSection(
+          '更多推荐',
+          onTap: openPlaylists,
+          decoration: hasBikiniTheme(context)
+              ? const BikiniCharacterBadge(
+                  BikiniCharacter.recliningPatrick,
+                  size: 48,
+                )
+              : null,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 12.0;
+              if (tablet) {
+                final columns = (constraints.maxWidth / 170).floor().clamp(
+                  3,
+                  5,
+                );
+                final width =
+                    (constraints.maxWidth - gap * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: 14,
+                  children: [
+                    for (final item in playlists.take(columns * 2))
+                      SizedBox(
+                        width: width,
+                        child: DiscoveryCoverCard(item: item),
+                      ),
+                  ],
+                );
+              }
+              final width = (constraints.maxWidth - gap) / 2;
+              // The first viewport fits exactly two covers. All remaining
+              // recommendations continue in the same horizontal viewport.
+              return SingleChildScrollView(
+                key: const ValueKey('discovery-more-recommendations'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (index, item) in playlists.take(6).indexed)
+                      Padding(
+                        padding: EdgeInsets.only(left: index == 0 ? 0 : gap),
+                        child: SizedBox(
                           width: width,
-                          child: DiscoveryCoverCard(item: item),
-                        ),
-                    ],
-                  );
-                }
-                final width = (constraints.maxWidth - gap) / 2;
-                // The first viewport fits exactly two covers. All remaining
-                // recommendations continue in the same horizontal viewport.
-                return SingleChildScrollView(
-                  key: const ValueKey('discovery-more-recommendations'),
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final (index, item) in cards.take(6).indexed)
-                        Padding(
-                          padding: EdgeInsets.only(left: index == 0 ? 0 : gap),
-                          child: SizedBox(
-                            width: width,
-                            child: DiscoveryCoverCard(
-                              item: item,
-                              playButtonOffset: const Offset(2, 6),
-                            ),
+                          child: DiscoveryCoverCard(
+                            item: item,
+                            playButtonOffset: const Offset(2, 6),
                           ),
                         ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
-        ],
+        ),
       ],
     );
   }
@@ -511,13 +533,6 @@ class DiscoveryCoverCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '今日推荐',
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
                               item.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -526,6 +541,17 @@ class DiscoveryCoverCard extends StatelessWidget {
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
+                            if (caption.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

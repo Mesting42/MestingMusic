@@ -1,3 +1,9 @@
+# 2026-12-08 Mesting Music Android 1.2.9 · Ring Download SDK 1.3.5
+
+- [官方发布页](https://download.csnas.asia/sdk) · [原始源码包](https://download.csnas.asia/static/ring-download-sdk-1.3.5.zip) · [官方 SHA-256](https://download.csnas.asia/static/ring-download-sdk-1.3.5.sha256)
+- ZIP SHA-256 为 `9b9860929b82964be8b2353f8c23b168886844363f87c3e48d9afadd13fe5488`。官方清单的 344 项逐一校验，含清单在内的 345 个文件与官方归档逐字节一致。保留宿主的 `.gitattributes` 和历史验证记录 `validation/music-host-patch-1.1.9.json`。
+- 继续通过本地 path 依赖编译，沿用 `appId=music`、更新源、P2P/P8P 和 `allowSharing=false`。
+
 # 2026-12-04 Mesting Music Android 1.2.5 · Ring Download SDK 1.3.0
 
 - [Android 正式发布页](https://download.csnas.asia/sdk) · [原始源码包](https://download.csnas.asia/static/ring-download-sdk-1.3.0.zip) · [官方 SHA-256](https://download.csnas.asia/static/ring-download-sdk-1.3.0.sha256)

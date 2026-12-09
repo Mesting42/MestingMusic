@@ -1,7 +1,7 @@
 {
   "platform": "android",
-  "version": "1.2.8",
-  "versionCode": 245,
+  "version": "1.2.11",
+  "versionCode": 249,
   "snapshotMode": "product-files-without-history",
   "productFiles": [
     {
@@ -931,8 +931,8 @@
     },
     {
       "path": "assets/data/release-notes.json",
-      "bytes": 768,
-      "sha256": "8ce2d68a58062054e1d04bde41d554db73aafca66dc811f27d93f4e0f742ac9e"
+      "bytes": 682,
+      "sha256": "fcf6c2ee674d565cb5be141421b46b40010215cc244ce038e37e95db1ca904e2"
     },
     {
       "path": "assets/images/kugou-chat-emoji/PROVENANCE.json",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "lib/features/app_update/domain/release_history.dart",
-      "bytes": 121238,
-      "sha256": "d8b160c56864bb30b770ab4b1079be02612ddf5d1cb85522648559b8964f766b"
+      "bytes": 123143,
+      "sha256": "51778de3a850ba55280051365218da7107dbe36cfd334eb5b3e5e7633ac0f1e8"
     },
     {
       "path": "lib/features/app_update/presentation/app_update_coordinator.dart",
@@ -3281,8 +3281,8 @@
     },
     {
       "path": "lib/features/experience/presentation/apple_player_controls.dart",
-      "bytes": 30630,
-      "sha256": "68fe36e4ecc2c8903d851385be0c9150a956125216c424e8c4b173ccfe4d9029"
+      "bytes": 32879,
+      "sha256": "8258cd76126ab2ce2837a5ee539c5a8878229ec8fa57805cb8cf06c0f0bd46ee"
     },
     {
       "path": "lib/features/experience/presentation/beta_bottom_bar.dart",
@@ -3296,8 +3296,8 @@
     },
     {
       "path": "lib/features/experience/presentation/beta_now_playing_page.dart",
-      "bytes": 62039,
-      "sha256": "ec0f6b6bf05fbcac98a8108d8b8a2ae3a841c081b25843abcb5f12683588226e"
+      "bytes": 75927,
+      "sha256": "3226c7bd33cacc2c7fcf6d95277907badbfffad0858b892f8d89c8b4f15c1b52"
     },
     {
       "path": "lib/features/experience/presentation/beta_search_back_history.dart",
@@ -3321,8 +3321,8 @@
     },
     {
       "path": "lib/features/experience/presentation/discovery_playlist_showcase.dart",
-      "bytes": 23840,
-      "sha256": "d8ab4fe720a4f98f33d47f175584d3e44bcc14e8fb1e1ad28d050ef7c7496978"
+      "bytes": 24688,
+      "sha256": "c81719b72df832d1a047fab0d7126c5259d93a381f18ed0bfc5526367cb266ac"
     },
     {
       "path": "lib/features/experience/presentation/editorial_widgets.dart",
@@ -3331,8 +3331,8 @@
     },
     {
       "path": "lib/features/experience/presentation/favorite_tracks_search.dart",
-      "bytes": 18056,
-      "sha256": "03aa0682a821872db138b2e32a5366b7ba9d42f033c71a153c9abfcebc00c203"
+      "bytes": 18278,
+      "sha256": "4fa1dc0ddb3869e49acc0136ce9951ccc9e0f730a0475a89fc2d441714368738"
     },
     {
       "path": "lib/features/experience/presentation/floating_playback_pill.dart",
@@ -3356,8 +3356,8 @@
     },
     {
       "path": "lib/features/experience/presentation/music_discovery_sections.dart",
-      "bytes": 10334,
-      "sha256": "ea0de5338041604a51b9fb497ecf7f987699db43b38ece646fb4618af6ea6cfb"
+      "bytes": 10297,
+      "sha256": "dfd27dc37629de3567682d4ef414100673eb6959fba957ace6d31f63fff2a2e7"
     },
     {
       "path": "lib/features/experience/presentation/music_functions_page.dart",
@@ -3371,8 +3371,8 @@
     },
     {
       "path": "lib/features/experience/presentation/music_landing_page.dart",
-      "bytes": 6344,
-      "sha256": "a0a75fade98c1ed3acb17f8bef18f605ccadfde4a5e5e7b496398c9fa517d812"
+      "bytes": 6389,
+      "sha256": "4e230c931aaf0b57283b96bbc90aca399c37d394e23a6c13b65f53844106ff29"
     },
     {
       "path": "lib/features/experience/presentation/music_library_page.dart",
@@ -3396,8 +3396,8 @@
     },
     {
       "path": "lib/features/experience/presentation/player_album_backdrop.dart",
-      "bytes": 4593,
-      "sha256": "2ae2384311a3c194b58a8d4eb5f72d63b60a5e31937e817d08cbdf5ee939747b"
+      "bytes": 4754,
+      "sha256": "60fb882482d1d04ea3ffa5e625b17d4381238a063ba0687fc4a10ca83cee8a7c"
     },
     {
       "path": "lib/features/experience/presentation/player_artwork_transition.dart",
@@ -3411,13 +3411,13 @@
     },
     {
       "path": "lib/features/experience/presentation/player_compact_menu.dart",
-      "bytes": 10564,
-      "sha256": "28ea4cd21c1f5405d5d0f9ebc71560b117f273110628fe0b26681b61a4e56126"
+      "bytes": 13173,
+      "sha256": "1845c63c8676b09605840802a22b9e5552a465e0df4910570f0341d5f51b3406"
     },
     {
       "path": "lib/features/experience/presentation/player_content_transition.dart",
-      "bytes": 8320,
-      "sha256": "d1b66992ea43e0cd8c344e4967141b5fe5ea2d572724009403f157b9f8ab258f"
+      "bytes": 8330,
+      "sha256": "aa87eefb0a5137da7956fd81e59fbb8c4c00331d7d087d8a13b11c4c7b4e8aab"
     },
     {
       "path": "lib/features/experience/presentation/player_dismiss_motion.dart",
@@ -3425,9 +3425,19 @@
       "sha256": "809574a3d454303b2ce464eb01241b5c9f3cfd2a32617d232fa4bf41d8d46695"
     },
     {
+      "path": "lib/features/experience/presentation/player_fullscreen_backdrop.dart",
+      "bytes": 8969,
+      "sha256": "68b3af3b8b6ef09b163dc3898503c05cd539adcd486ae3c0f6c3e50e994568d8"
+    },
+    {
       "path": "lib/features/experience/presentation/player_glass_button.dart",
-      "bytes": 3283,
-      "sha256": "c61142893ef5c29569f036275fd907b658973db7c70334f623f423bb241408c6"
+      "bytes": 5628,
+      "sha256": "e72875aa0281c1c52d63c9b79dfe76283a72757e253e425ab58a853d67e4f0a0"
+    },
+    {
+      "path": "lib/features/experience/presentation/player_landscape_tabs.dart",
+      "bytes": 2802,
+      "sha256": "06a12af706c2dde832ade51418cbd52e7e9388c40826c401db5e10c91710380d"
     },
     {
       "path": "lib/features/experience/presentation/player_light_sweep.dart",
@@ -3441,8 +3451,8 @@
     },
     {
       "path": "lib/features/experience/presentation/player_more_menu.dart",
-      "bytes": 11512,
-      "sha256": "df600b58afd1ab60668db5c93efa8a7165e961c2f8f77b4b410398e5fb91ac4e"
+      "bytes": 11812,
+      "sha256": "98db041e4e672d0a329deb35cb5b6bc7ffff0d415951894f411741c1d81af938"
     },
     {
       "path": "lib/features/experience/presentation/player_orientation_transition.dart",
@@ -3716,8 +3726,8 @@
     },
     {
       "path": "lib/features/library/presentation/favorite_toggle_button.dart",
-      "bytes": 13964,
-      "sha256": "c3e6da8b161f6f89091d29afcb790f8bb6a16fdb9f62c82c044184a7c63cf12a"
+      "bytes": 14151,
+      "sha256": "87dcd9e4558d47ca88c4854b376a7e5aba5a67411ca9513077148a9091a60287"
     },
     {
       "path": "lib/features/library/presentation/library_access.dart",
@@ -4831,8 +4841,8 @@
     },
     {
       "path": "lib/features/music_platform/netease/netease_features_page.dart",
-      "bytes": 69082,
-      "sha256": "47b2acc158e850b4fe4e4192ae90e6385029db951253ff4840305f507f6f9435"
+      "bytes": 69396,
+      "sha256": "a7e8b4cfd3c6f9f097b0621bb438fcf471c5b841399a53ddc7222ce3983001cc"
     },
     {
       "path": "lib/features/music_platform/netease/netease_features_repository.dart",
@@ -5240,6 +5250,11 @@
       "sha256": "7456d791ef08eecf16ab9cec1acf48d53035e7b73efd49bb1767f972535d8112"
     },
     {
+      "path": "lib/features/music_platform/player_artist_photos.dart",
+      "bytes": 1622,
+      "sha256": "bec3228f0482cc2fe8119843cf76df9d8bd9ead82aae9bc7e10530cc2abc5456"
+    },
+    {
       "path": "lib/features/music_platform/presentation/account_switch_dialog.dart",
       "bytes": 1552,
       "sha256": "46d336c38e9f5ad43c751ee0193e2bfd852ad98d9c29188b93abf0e5f7bcb7c8"
@@ -5496,8 +5511,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_comment_card.dart",
-      "bytes": 6477,
-      "sha256": "81dd68bff85215bc45bfe352d7ca61094dd71615af0c9390e7c842042f2551de"
+      "bytes": 7514,
+      "sha256": "e1f4e54f7ec4e706ed3f88b773d88a75b43840423d813fbb3400d6cb8ae7d3fa"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_comment_composer.dart",
@@ -5506,8 +5521,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/platform_comments_page.dart",
-      "bytes": 34446,
-      "sha256": "0bfdcae2930a7233514494131b33b80e39d6a597e8512ae98f8fe4e94b3b25ba"
+      "bytes": 37901,
+      "sha256": "f9a9f87f21fa41d2d68754fc01e4e22334a2a1c657bcf5a1e05b5c59bd03ea30"
     },
     {
       "path": "lib/features/music_platform/presentation/platform_design.dart",
@@ -5641,8 +5656,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/song_actions_sheet.dart",
-      "bytes": 26071,
-      "sha256": "dfca055a38ba4c68e149798ddec161cf3b664ee25c6d89e3e882757de63ec24b"
+      "bytes": 26436,
+      "sha256": "53b23394e955d2af28ad2867ee4c534afe8c65324621a28f3221527098d63648"
     },
     {
       "path": "lib/features/music_platform/presentation/song_comments_route.dart",
@@ -5656,8 +5671,8 @@
     },
     {
       "path": "lib/features/music_platform/presentation/source_comments_page.dart",
-      "bytes": 14977,
-      "sha256": "5ead7499737989f9d9049815f42e7334d3e0914f9f602b2c735e64cbb1632b1f"
+      "bytes": 18651,
+      "sha256": "790352122cb626dc0af0deb952850f504c6ae8a842997db69b02c3be3c89e230"
     },
     {
       "path": "lib/features/music_platform/presentation/source_login_prompt.dart",
@@ -6190,6 +6205,11 @@
       "sha256": "89927f5f3c54f9614fe34775def77ddb3d971c3a3af87926e3f6202069687c04"
     },
     {
+      "path": "lib/features/player/player_fullscreen_cover.dart",
+      "bytes": 707,
+      "sha256": "f87fb5eb6365d98b4b3de448e2eb8d4b80d7eabe1687fa28758071d7eecaf214"
+    },
+    {
       "path": "lib/features/player/player_visual_style.dart",
       "bytes": 2350,
       "sha256": "05bc280b65f7348d8d994023a9e0aee02be4dee90bbfa72ef7d232372d520dd5"
@@ -6381,8 +6401,8 @@
     },
     {
       "path": "lib/features/queue/presentation/beta_playback_queue.dart",
-      "bytes": 22254,
-      "sha256": "93ec69ee4b39c9e87825ecf0b5812a945803f5ecec8ae70d80b59ba1883061fc"
+      "bytes": 21847,
+      "sha256": "784fde0da400d280e68066736618e043d9f73cf303488f7f623cf1c489aa9e01"
     },
     {
       "path": "lib/features/queue/presentation/kugou_queue_history_view.dart",
@@ -6396,8 +6416,8 @@
     },
     {
       "path": "lib/features/queue/presentation/queue_page.dart",
-      "bytes": 19455,
-      "sha256": "e8baee8ece72f40f07b4cbb5370726ebead4b7b66b24a145d2383327d163154d"
+      "bytes": 19679,
+      "sha256": "6aca54b348f0e7be79bdd9bfda1f2e41d6b6a941554a8f1323b1cd2b1e3c3f69"
     },
     {
       "path": "lib/features/queue/presentation/queue_track_duration.dart",
@@ -6951,8 +6971,8 @@
     },
     {
       "path": "lib/shared/widgets/beta_anchored_menu.dart",
-      "bytes": 10728,
-      "sha256": "d1d52290fe9fd7808d6279303b42eeddbbc5e80b219b159d5dfe14651852ba82"
+      "bytes": 11990,
+      "sha256": "cd2da62af0da956a7ea9166cc5756a05eeb7facac9e3a62a7ca29f493415388b"
     },
     {
       "path": "lib/shared/widgets/beta_back_state_changes.dart",
@@ -7151,8 +7171,8 @@
     },
     {
       "path": "lib/shared/widgets/collection_track_search.dart",
-      "bytes": 18210,
-      "sha256": "dd63e44744f1b2fb455689989738aae24d55d50310d8d746a1900f6dea1c752a"
+      "bytes": 19903,
+      "sha256": "6a9a735a8e8ae948b855071b5adb4e521625a84a890e66b1bbf4f56d6579a812"
     },
     {
       "path": "lib/shared/widgets/glass_card.dart",
@@ -7356,13 +7376,13 @@
     },
     {
       "path": "pubspec.lock",
-      "bytes": 44072,
-      "sha256": "f8a0c37bf9c7dec3407e3b3375775c251f503c9410c7a3188df0760833d46c59"
+      "bytes": 44516,
+      "sha256": "783c1b7420b8413c2baee6e49f19d141112903cd6ae260570a081385caa54a2f"
     },
     {
       "path": "pubspec.yaml",
-      "bytes": 16248,
-      "sha256": "78eda1bb0786e937cec23845db4339c666dcea55ce8b1c3371cacc7de9e26ef5"
+      "bytes": 16249,
+      "sha256": "82fa9307c4ce51a6967c6fe8b198a9a37b392957b1d2c8bd9519a0c577225f14"
     },
     {
       "path": "test/accounts184_order_test.dart",
@@ -7491,8 +7511,8 @@
     },
     {
       "path": "test/beta17_player_ui_test.dart",
-      "bytes": 8936,
-      "sha256": "f1f04015857a33daf8576e106b94c1d73e2a1985b6eea3e71af6a3f0e08db8b8"
+      "bytes": 9235,
+      "sha256": "f7c8596f34d4c1dfa3602b15088c15afee1a2ea6ef0e83d6f348018d592afa39"
     },
     {
       "path": "test/beta17_render_test.dart",
@@ -7516,8 +7536,8 @@
     },
     {
       "path": "test/beta21_refinements_test.dart",
-      "bytes": 23468,
-      "sha256": "68e4e1a512ff2b1bb84730da2ddf70f660faf8ed24413559511a158ad4c8fd07"
+      "bytes": 25008,
+      "sha256": "02366d23934512d129191c47a57ba346b47c3a6846aacc25039671ff19148611"
     },
     {
       "path": "test/beta5_cloud_cover_test.dart",
@@ -7531,8 +7551,8 @@
     },
     {
       "path": "test/beta5_ui_test.dart",
-      "bytes": 161359,
-      "sha256": "3dba116a4f0616e91ea472aee2397dec36b68cac48aeaf964ddadb619e63e427"
+      "bytes": 163387,
+      "sha256": "33f0bec2745c0f8194e909cd63e2bab936a4962b04f3aea982aff3c5c3b02ab5"
     },
     {
       "path": "test/beta6_audio_refresh_test.dart",
@@ -7626,8 +7646,8 @@
     },
     {
       "path": "test/comments187_sources_test.dart",
-      "bytes": 17295,
-      "sha256": "3337fc5da68267c79a5e32131f1225166459b035c7b051f5efdbd5313b40395c"
+      "bytes": 22214,
+      "sha256": "c421707a9a5bdb95c8850ccb5cabad96ba1be657737fad6071632fb4131aa1c4"
     },
     {
       "path": "test/comments_prefetch_test.dart",
@@ -7951,8 +7971,8 @@
     },
     {
       "path": "test/kugou_queue143_ui_test.dart",
-      "bytes": 9852,
-      "sha256": "852617871b799678f40c50e9043bd5fb4df553699cf85b1ebf52b87b4ccf3d35"
+      "bytes": 11128,
+      "sha256": "eee428229c46a1e2da542e70c39dd912fd728b2ed433651f0255e888de52a479"
     },
     {
       "path": "test/kugou_queue_history_test.dart",
@@ -8076,8 +8096,8 @@
     },
     {
       "path": "test/lyrics_player_visual_test.dart",
-      "bytes": 31098,
-      "sha256": "7b2d8a071b9fcf7b33c4881d069de8aeda63d5c0ad8ec1837c83533dc229acb5"
+      "bytes": 44196,
+      "sha256": "2640fbc9c93f54a40e9dc430e7271d024b7258fbd316707409a110a1cbb2726a"
     },
     {
       "path": "test/lyrics_scroll_preview_test.dart",
@@ -8146,8 +8166,8 @@
     },
     {
       "path": "test/music_library_song_search_test.dart",
-      "bytes": 7198,
-      "sha256": "b2682d2d0e6b15a301f012ffd492ad90439a16e51c7f9981e00aafa7205929be"
+      "bytes": 10553,
+      "sha256": "20091e5a6fdb74282d0a8a571aaa796e0912bd418251be83150d263ea0f5976b"
     },
     {
       "path": "test/music_navigation_test.dart",
@@ -8850,14 +8870,19 @@
       "sha256": "536eaa1e9fd6c7531e48439a3c0b197e5cc3014a4bd0ae6003ed1fc7fa7e05fc"
     },
     {
+      "path": "test/player_artist_photos_test.dart",
+      "bytes": 1085,
+      "sha256": "936c96d7ee487dca6b3133c9a4cefefb61a045922913f95d6f9d1940a5859131"
+    },
+    {
       "path": "test/player_comments_route_test.dart",
       "bytes": 4445,
       "sha256": "292522fffb21632d61235ee4904d37caeca3b57c8c4ffde363fe40cb78a9cc3c"
     },
     {
       "path": "test/player_compact_menu_direct_action_test.dart",
-      "bytes": 2324,
-      "sha256": "6fa1f268935f458218b916d91fbba5abb2ef0706865b55ae5ad099ece0bd0464"
+      "bytes": 5114,
+      "sha256": "9ecdff5e0200f72ce8d48678ae7318641ca8e1a6f2e0b569098c6567721e12d9"
     },
     {
       "path": "test/player_favorite_badge_test.dart",
@@ -9641,8 +9666,8 @@
     },
     {
       "path": "test/release_144_discovery_refresh_test.dart",
-      "bytes": 15378,
-      "sha256": "281ee0a92f17e8399ae69619b396660b60cd411c3c8f5789750e0305722cb8d6"
+      "bytes": 16996,
+      "sha256": "f242cc4977f73d3fb14f981ed3e87921d72870e5a84a9bf23439a0508af23512"
     },
     {
       "path": "test/release_144_kugou_favorites_test.dart",
@@ -9976,13 +10001,13 @@
     },
     {
       "path": "test/release_158_ui_test.dart",
-      "bytes": 28202,
-      "sha256": "5aa2c93485541d737319c73f56053079520a4744f654e0ff9223c0ea11441939"
+      "bytes": 28231,
+      "sha256": "9386766b6bb73d7c636683ea2e02d21f1a281c19a1acf5306d22770380daa608"
     },
     {
       "path": "test/release_159_play_ui_test.dart",
-      "bytes": 26318,
-      "sha256": "2b24f4932f8797a573cb1518d523641660f9a63ebf30bcffffff56a414b658c9"
+      "bytes": 26862,
+      "sha256": "e2778524e88ddd26b16511326b9f8364e99bbddb066d6872888caa2ae559ba8a"
     },
     {
       "path": "test/release_159_reward_controller_test.dart",
@@ -13576,8 +13601,8 @@
     },
     {
       "path": "third_party/ring_download_sdk.SOURCE.md",
-      "bytes": 7644,
-      "sha256": "879742bd05d1bca11ebbd64286fc5dc698e1e402e1a2c8398b77908ced51acd3"
+      "bytes": 8381,
+      "sha256": "cad578bcb2ba99131722a17a40f1de13267c2301f450b908619673471f0d3713"
     },
     {
       "path": "third_party/ring_download_sdk/.gitattributes",
@@ -13591,8 +13616,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/CHANGELOG.md",
-      "bytes": 36167,
-      "sha256": "73a17f06344d98330665439e653baf1cf88461db5c628e4f94d77b5d20c676f8"
+      "bytes": 37066,
+      "sha256": "69d9823c06e9033a3887b557342a373a9add8e61d7604098c11514be27dd8faa"
     },
     {
       "path": "third_party/ring_download_sdk/LICENSE",
@@ -13601,8 +13626,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/README.md",
-      "bytes": 20414,
-      "sha256": "e7895955123894d41d206c66bfadae39838b2c8a14179edc86fc4b94c2af30fb"
+      "bytes": 20809,
+      "sha256": "e8e2eb2c5c5283b54fa1d10b3ce4d5529aae59188b766363bf6169d5bca7a94f"
     },
     {
       "path": "third_party/ring_download_sdk/analysis_options.yaml",
@@ -13721,8 +13746,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/docs/windows-integration.md",
-      "bytes": 2303,
-      "sha256": "056b59f05a1b3000126f722eb680658ec18f5968b773fb96904b583ab5459a8b"
+      "bytes": 2458,
+      "sha256": "d1f062415f9caa814c0a252218481d03c294419b4f7d27859d35b4d659545192"
     },
     {
       "path": "third_party/ring_download_sdk/example/.gitignore",
@@ -13892,7 +13917,7 @@
     {
       "path": "third_party/ring_download_sdk/example/pubspec.lock",
       "bytes": 15239,
-      "sha256": "143bdccc7466700d814f3d0ada78c962cef10ed8c9f7e565f197fda07fc90f6f"
+      "sha256": "620080cdad2c7ef41a2a046470dd23db4fbc9eb6c7b44cc811d4d417d385c892"
     },
     {
       "path": "third_party/ring_download_sdk/example/pubspec.yaml",
@@ -13921,8 +13946,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/compat.dart",
-      "bytes": 786,
-      "sha256": "5f3c9e190eb7db1509450b7aab5ecc7f77be7c1bc07493f39ed366a9f9a9012f"
+      "bytes": 819,
+      "sha256": "5e4dc25a13b1192bc9e0a6c634071755d0a62c80148a1782ef127f168a411d52"
     },
     {
       "path": "third_party/ring_download_sdk/lib/ring_download_sdk.dart",
@@ -13940,6 +13965,11 @@
       "sha256": "dbbe9e331de849aa06541e9afb465d03f16d3d7e4ea8c57432055cadb4693bde"
     },
     {
+      "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_android_piece_hash.dart",
+      "bytes": 1647,
+      "sha256": "f161e7d2a9f9e91509144b338ff71cd7692723c10324a12b52a3cba69e78b2f3"
+    },
+    {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_cache_verifier.dart",
       "bytes": 3401,
       "sha256": "e46f28d8f800c1835da28f40cbc154be74ebd30faa7f6b3379c481b4dd7c31ce"
@@ -13950,14 +13980,19 @@
       "sha256": "964fd0ed05a5954562396bfca5a1f080e626778b424b2ea7a1ef0b2524631c19"
     },
     {
+      "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_file_owner.dart",
+      "bytes": 5729,
+      "sha256": "45ab8552c627732911ae7c28ce162e94906d7c0f24fe4a02ccaf2e5b09b5ba55"
+    },
+    {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_health_client.dart",
       "bytes": 4628,
       "sha256": "1daf854d4b9b4f9b52622b43a87a08cfe62c690fae65b4badc909e1b893e02b8"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_https_bootstrap_progress.dart",
-      "bytes": 1007,
-      "sha256": "597b9b436a11702e3a7d555448ffe126649237162a2920182a74150bc91a4cd6"
+      "bytes": 2186,
+      "sha256": "6248ae3f61c63418888bcad175b42e6c2dbc8aed9433beac9eb876f1de2d259b"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_native_hash.dart",
@@ -13966,8 +14001,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_p2p_diagnostics.dart",
-      "bytes": 15283,
-      "sha256": "024414c0699f9ded88d581fb0b08006597abbd8722f226264f9311d5de73e4b3"
+      "bytes": 17214,
+      "sha256": "27f0eedb293e5c4e5feb2084ff43d3f779cd226c03f528e8c39a79f6bf820c58"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_p2p_identity.dart",
@@ -13981,8 +14016,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_p2p_piece_store.dart",
-      "bytes": 7505,
-      "sha256": "6213ad56d323eb18747789b5040b14966f434af5f9bcf75c734978e92c918962"
+      "bytes": 14943,
+      "sha256": "8e87d9df29a6e4b58910512b6cc7d94eebb86cdb53f7a48abb23d13128783023"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_p2p_protocol.dart",
@@ -13993,6 +14028,11 @@
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_p2p_timeouts.dart",
       "bytes": 846,
       "sha256": "662105863262e83ed751d2bc55b249840e6f911122eb9b58ecb7ad591c111f9d"
+    },
+    {
+      "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_positioned_file.dart",
+      "bytes": 6958,
+      "sha256": "e21ab3b1058d5e82191fa4a02242ef243607a67a817b6e3b00040122a53cfc10"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_receive_buffer.dart",
@@ -14021,23 +14061,23 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_v40_download_client.dart",
-      "bytes": 70035,
-      "sha256": "6a9bb9b8a63974bad3e8dd2fb80ea414067467b7c11e928aad12ba5cdb2bc4c3"
+      "bytes": 76713,
+      "sha256": "8022b25e43f0f0004401ead90743f79416994ea7a60d8b16fcc6206b419161fe"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_v40_p2p_client.dart",
-      "bytes": 255283,
-      "sha256": "56928a8881116c12a8a0435b04a8a84ae36f8593cbe11561c188cec507d34403"
+      "bytes": 268584,
+      "sha256": "fcd49e7b26402cc195c5212033111ab00548a5294ab7a69fc5da570efbf2463f"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/core/services/app_upgrade_windows_hash.dart",
-      "bytes": 5883,
-      "sha256": "58703143ed0c4579632ea911745729eaa50475b26b533f32dd7f91c75abafcec"
+      "bytes": 7126,
+      "sha256": "8e30d9ced9e59a50d0def31090be70a11033f6875c4eb011b5f7082bce06e7a3"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/coordinator.dart",
-      "bytes": 63580,
-      "sha256": "6d3eafe21757fa25c67bd4473923a2fb58c4ab29f48d5175621d13c98ead3275"
+      "bytes": 90364,
+      "sha256": "d0a207f5266dfa556d4d0f0122d1c5ae2b7f94321255abcb346d7652ba0b6832"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/diagnostics.dart",
@@ -14046,13 +14086,13 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/lab_trace.dart",
-      "bytes": 5620,
-      "sha256": "7519000742c48b0cac09448c4dfb2031ac46df2ed024080b246a07a4c270bc67"
+      "bytes": 6213,
+      "sha256": "d3f052b71988f066fd367b58f5eaf47f21b98dc5a911eaf3991470c9cda8679f"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/leases.dart",
-      "bytes": 13818,
-      "sha256": "e0799b21ed7f0c3b93fb35923c6c6fcb19469b61ed23b0ce0840478ddee08ab0"
+      "bytes": 15678,
+      "sha256": "dd99a873f90757afb8907cd58da20e775a9a338c551eed289f80c2dd3a427e9d"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/lifecycle_trace.dart",
@@ -14061,8 +14101,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/ordered_writer.dart",
-      "bytes": 4301,
-      "sha256": "678edff4ddc87661f124d0252f2e1b5fbc6f420dd70d0d0703e18a50d3cd0fb5"
+      "bytes": 6879,
+      "sha256": "01499f1699f9aa237a6333fbfb35c6ea95240ad42fac9fb65418a325ceff8863"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/receiver_first_ice.dart",
@@ -14081,8 +14121,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/sources.dart",
-      "bytes": 6335,
-      "sha256": "25f181120a3982fada1972273c6d2d010be066e652d7d8ca66accfa9f98f474d"
+      "bytes": 6666,
+      "sha256": "968aec1ab104e19c7bde19ae867c7392e76dc445cc9ebdd04202dc84f9c61b3c"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/transfer_protocol.dart",
@@ -14091,8 +14131,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/transfer_receiver.dart",
-      "bytes": 13451,
-      "sha256": "ac6ae9d31ba528000b8e59492cfe40dd9536aca0a276c7021b706c685a94745e"
+      "bytes": 14268,
+      "sha256": "5333540436cc857453644a4150e7c0bf4c2909ef3d08054d26da420163301e0a"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/p8p/transfer_sender.dart",
@@ -14121,8 +14161,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/sdk/models.dart",
-      "bytes": 10739,
-      "sha256": "b9f7b32636ac21d9709745bedc497c8a78eae625e5a104455f0fca3340ded5dd"
+      "bytes": 10937,
+      "sha256": "45514c3e8e6c977053ec2408899fb9a600a18a5f38e825a7e2805d2111029a35"
     },
     {
       "path": "third_party/ring_download_sdk/lib/src/sdk/network.dart",
@@ -14166,18 +14206,18 @@
     },
     {
       "path": "third_party/ring_download_sdk/pubspec.lock",
-      "bytes": 17612,
-      "sha256": "adf14fddaf2e26362536fea72b3e2966dda9b1ef7cdb87d13e5d281db1e5ca10"
+      "bytes": 17615,
+      "sha256": "5109378ac0354028cbfd3abbe6df15688ecf510b1d4bea2848687aa581daae0d"
     },
     {
       "path": "third_party/ring_download_sdk/pubspec.yaml",
-      "bytes": 776,
-      "sha256": "25ae76afdeb0e43916d08051a7c3d9b24d8335c0f63fbc7aa23161d67fcbe625"
+      "bytes": 814,
+      "sha256": "b689ed4641f8da4e0bfba425199216d692c15e488655adb5451c9fa18b4e89c2"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_download_recovery_test.dart",
-      "bytes": 21043,
-      "sha256": "fea9d65a08379dd33ec64961886ddc98dba597aa5bccf6cfd2c63e2136cb0c31"
+      "bytes": 31292,
+      "sha256": "4b2a7e9601993c275804304aa56231ab3b5f3854f47ec305275a1450aa386cb0"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_file_io_test.dart",
@@ -14185,19 +14225,29 @@
       "sha256": "e8f03f9ee21f931b17bb7947dade3df1113444816e51cdc8c86ec5a41401cd22"
     },
     {
+      "path": "third_party/ring_download_sdk/test/app_upgrade_file_owner_test.dart",
+      "bytes": 2165,
+      "sha256": "255848faddf8c4483789d00c31ac6500e6b15ca84280dcb8ad2e672067c301c4"
+    },
+    {
       "path": "third_party/ring_download_sdk/test/app_upgrade_https_bootstrap_progress_test.dart",
-      "bytes": 1065,
-      "sha256": "79f8e51468c3e777aeeae127a23e33f8563850cecae963688347ad126444e005"
+      "bytes": 2023,
+      "sha256": "b0401a71bef35f7415d7f171606f82fe338b68142d159b7010d7115978ad3086"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_hybrid_flow_test.dart",
-      "bytes": 362683,
-      "sha256": "309ceb55c3e2de407cbffc55d927967ee835b6df51e24e020a4e28c7a27b7463"
+      "bytes": 390854,
+      "sha256": "883ce5f6765391255d1ec5c799d3cc349011eb053a5df359f71c5848121be37b"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_p2p_flow_test.dart",
       "bytes": 172232,
       "sha256": "45901e537e1d703e0fca80a208c8768ca2692429227c6b08c986fc37ffb767a5"
+    },
+    {
+      "path": "third_party/ring_download_sdk/test/app_upgrade_positioned_file_test.dart",
+      "bytes": 7336,
+      "sha256": "b4cf2b76614884e2255dd29f32877fd4b279798d09d7fcfbb1217fdcfb8b0171"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_seed_candidates_test.dart",
@@ -14206,8 +14256,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_upload_diagnostics_test.dart",
-      "bytes": 5049,
-      "sha256": "3e3b1fb0b1630379aeae5fc22f6c2cc4a7c9d3858c7c3d4b267ec96b06db0376"
+      "bytes": 6650,
+      "sha256": "b49692d3567670e56fe99a4f4a0c66afecc98782e2b9a4d9b456e7e57e074d5f"
     },
     {
       "path": "third_party/ring_download_sdk/test/app_upgrade_v40_contract_test.dart",
@@ -14251,8 +14301,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_coordinator_test.dart",
-      "bytes": 109214,
-      "sha256": "855c25b057365ec429093b947b8b1467f08f2b3d02dc73437124635d668c1dce"
+      "bytes": 115510,
+      "sha256": "cf5e5e536c8f132c2656e342141d300e56fae96fe8e2d15f3c4faa8e67396ba1"
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_exhausted_prefix_test.dart",
@@ -14261,8 +14311,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_leases_test.dart",
-      "bytes": 12829,
-      "sha256": "34f2aa4a3a0c88380c77344389a0d9080e6d4f7257dda251e2546c832acc93cb"
+      "bytes": 14042,
+      "sha256": "a15decebd7ae744e384ada38679af22d64b31423c54ed56d8bb917ab071ddac8"
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_lifecycle_file_io_test.dart",
@@ -14280,14 +14330,19 @@
       "sha256": "2ad68c325851d0cd19e06fc6b2eac753afe72b0587e4d399d75a336dfc8d88cc"
     },
     {
+      "path": "third_party/ring_download_sdk/test/p8p_positioned_writer_test.dart",
+      "bytes": 10532,
+      "sha256": "c94f81ae07caee53aab9e33f343085e7c98de67bd3e2a9823091b66bb79cec8d"
+    },
+    {
       "path": "third_party/ring_download_sdk/test/p8p_prefetch_ownership_test.dart",
       "bytes": 7304,
       "sha256": "6a5a48d7cf75904c9488c5e74c0b1714e3cbfe58a35b17efb6cec9d872748bd9"
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_prefetch_pipeline_test.dart",
-      "bytes": 119804,
-      "sha256": "b1fcec4d780340ebf5659eb6f591b8d312ad1c2d553f4e0d7a9e1ba2feb20f33"
+      "bytes": 162141,
+      "sha256": "d021b020f68064e96de3b71cf0d64583f33587bff3d86f2e5769878aaee18d75"
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_receiver_test.dart",
@@ -14311,8 +14366,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_transfer_receiver_test.dart",
-      "bytes": 17158,
-      "sha256": "f30eb80cf42d9fc9a5d6e07193fa738a45429f63f33f8d208ce5259fb463ba9b"
+      "bytes": 17229,
+      "sha256": "b67d6ea068818cd6bcc50c6bcfb04c740d312b5934c468249893addbfaca174c"
     },
     {
       "path": "third_party/ring_download_sdk/test/p8p_transfer_sender_test.dart",
@@ -14346,8 +14401,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/sdk_contract_test.dart",
-      "bytes": 15128,
-      "sha256": "ed5ca484ec683c24065e97ea99227bc17f2f007456a2dd044b4378825b3961a3"
+      "bytes": 15660,
+      "sha256": "a129261162adf02bfaaf53288230d74a8a0b780383f1c4ff4fc769b2d4553bc3"
     },
     {
       "path": "third_party/ring_download_sdk/test/sdk_external_https_test.dart",
@@ -14371,8 +14426,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/sdk_verified_piece_test.dart",
-      "bytes": 4328,
-      "sha256": "00731439a9d9d6ed40701c3030eca1f81b7572653884f2539d54092998711488"
+      "bytes": 10972,
+      "sha256": "ba9a9e191153adcf88870f10b6939a89985b53ca9db697df5485ba79ce5e4fc8"
     },
     {
       "path": "third_party/ring_download_sdk/test/shared_windows_sdk_test.dart",
@@ -14386,8 +14441,8 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/support/loopback_payload.dart",
-      "bytes": 6732,
-      "sha256": "3ef1aad929fbfb6104d7f82e62b6ab7f20e1e1cf757fb3b253f82a5916d80ec4"
+      "bytes": 6844,
+      "sha256": "0d0d4b406b392736de5beb155ae61ab41275901132bcdcbf495a7b9caa4d004e"
     },
     {
       "path": "third_party/ring_download_sdk/test/support/real_route.dart",
@@ -14401,8 +14456,18 @@
     },
     {
       "path": "third_party/ring_download_sdk/test/windows_sha256_test.dart",
-      "bytes": 2999,
-      "sha256": "94b9fac7b2ebce7b03d3f668e0aa9ffaceb2577913b2e9a5f9a70a6e831e2ba6"
+      "bytes": 4595,
+      "sha256": "74f76ebbc3932f3ace4ab965bc58ef19a3ef1aa8f99ecabf1c3e14623592a1fb"
+    },
+    {
+      "path": "third_party/ring_download_sdk/test/windows_task_queue/CMakeLists.txt",
+      "bytes": 817,
+      "sha256": "7b60efdf30dc654d9fbeb2558d8d237611fb07b89f5161a0f7ff426513fea174"
+    },
+    {
+      "path": "third_party/ring_download_sdk/test/windows_task_queue/task_queue_test.cc",
+      "bytes": 3034,
+      "sha256": "95bd884f0b7899e288d89bb475a469940538c6369837b1c3759c0f1362ee9d4b"
     },
     {
       "path": "third_party/ring_download_sdk/third_party/README.md",
@@ -14820,6 +14885,11 @@
       "sha256": "d7514dbd3fe7d6a948c637db76fab23e0eee8b9f1aa8287cb94c27de07f33bbe"
     },
     {
+      "path": "third_party/ring_download_sdk/tool/verify_android_piece_hash.dart",
+      "bytes": 2966,
+      "sha256": "de6b7b1ac59183c22bed17d5ebe2742545d20dbdb37f75192ad47aa3f19fd7b9"
+    },
+    {
       "path": "third_party/ring_download_sdk/validation/candidate-1.1.1-dev.1-late-peers.json",
       "bytes": 12868,
       "sha256": "cce5580de35b0f2fa30a6eaf96c89a35d5d6f9697ea652e0f913245f6110528a"
@@ -15220,14 +15290,54 @@
       "sha256": "0434ea361c263f858df93937448dfd3573de98f48ce7bb26a9be71fc2f73d53d"
     },
     {
+      "path": "third_party/ring_download_sdk/validation/release-1.3.1.json",
+      "bytes": 1044,
+      "sha256": "5e5a56540ef0783ce1ad63a19a96389981c6faf4fe8bb796472cb2ba2801a67d"
+    },
+    {
+      "path": "third_party/ring_download_sdk/validation/release-1.3.2.json",
+      "bytes": 1936,
+      "sha256": "0ab671ed0f09aa3a297855d06ca3c3d0f8f9d41b4e4665120626b33ba293f130"
+    },
+    {
+      "path": "third_party/ring_download_sdk/validation/release-1.3.3.json",
+      "bytes": 1136,
+      "sha256": "ab204391e2c38c61b01ba57d9dae49191425a417dafd91c48605cf00879d70e7"
+    },
+    {
+      "path": "third_party/ring_download_sdk/validation/release-1.3.4.json",
+      "bytes": 2579,
+      "sha256": "51f13e014b06046170431dbae46eb2c63bff94200d6049cd4d67d895b1ff04d3"
+    },
+    {
+      "path": "third_party/ring_download_sdk/validation/release-1.3.5.json",
+      "bytes": 5027,
+      "sha256": "fbba25b28100c6d72a0624df1b7eb883bad0c99368b74c73e93f85554aebd7a1"
+    },
+    {
       "path": "third_party/ring_download_sdk/validation/source-sha256.json",
-      "bytes": 36989,
-      "sha256": "bf4404806531cd39d27dd166e6b5dd9c3666642b2de37e38eab9aa6de00e5ca3"
+      "bytes": 38863,
+      "sha256": "0163e50fa6b8f09e2300156f3d1b6842b6647dfb29a7b8e740c6fb5e181cee95"
     },
     {
       "path": "third_party/ring_download_sdk/validation/summary.json",
       "bytes": 10396,
       "sha256": "46fe1c1b4f057b23577fca3416217a7c2ce660644cbea4e6deb8e0ac34cd4026"
+    },
+    {
+      "path": "third_party/ring_download_sdk/windows/CMakeLists.txt",
+      "bytes": 3449,
+      "sha256": "08691fa7fa526a66503197bee0eb965a34078c7012f6ae160d11ebdeb784aa45"
+    },
+    {
+      "path": "third_party/ring_download_sdk/windows/data_channel.cc.in",
+      "bytes": 1051,
+      "sha256": "8a85debb6bd6885c0966d61a9a3376c131cfbc323b82a7e491fe59de170ae71c"
+    },
+    {
+      "path": "third_party/ring_download_sdk/windows/task_runner_windows.cc.in",
+      "bytes": 1826,
+      "sha256": "05a35d460cabd67c578c566b61a7a86c169d6b6c921883db6f120804247cfbf7"
     },
     {
       "path": "third_party/unblock_netease/COPYING",

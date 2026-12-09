@@ -1,0 +1,22 @@
+@upstream_before_message@
+void FlutterRTCDataChannelObserver::OnMessage(const char* buffer,
+                                              int length,
+                                              bool binary) {
+  if (length < 0 || (length > 0 && buffer == nullptr)) return;
+  EncodableValue event;
+  auto& params = event.emplace<EncodableMap>();
+  params[EncodableValue("event")] = EncodableValue("dataChannelReceiveMessage");
+  params[EncodableValue("id")] = EncodableValue(data_channel_->id());
+  params[EncodableValue("type")] = EncodableValue(binary ? "binary" : "text");
+  auto& payload = params[EncodableValue("data")];
+  if (binary) {
+    // The observer only borrows the frame for this callback. Give the event
+    // its own bytes before it can be queued on the platform thread.
+    auto& bytes = payload.emplace<std::vector<uint8_t>>();
+    if (length > 0) bytes.assign(buffer, buffer + length);
+  } else {
+    payload.emplace<std::string>(length == 0 ? "" : buffer, length);
+  }
+  event_channel_->Success(event);
+}
+@upstream_after_message@

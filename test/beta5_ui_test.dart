@@ -27,6 +27,7 @@ import 'package:mesting_music/features/search/presentation/beta_category_search_
 import 'package:mesting_music/features/library/presentation/library_access.dart';
 import 'dart:async';
 import 'package:mesting_music/features/music_platform/netease/netease_rewards_provider.dart';
+import 'package:mesting_music/features/music_platform/platform_rewards_provider.dart';
 import 'package:mesting_music/app/router/app_router.dart' as production;
 import 'package:mesting_music/features/experience/presentation/floating_playback_pill.dart';
 import 'package:mesting_music/features/experience/presentation/beta_music_shell.dart';
@@ -40,6 +41,7 @@ import 'package:mesting_music/features/experience/presentation/music_library_pag
 import 'package:mesting_music/features/experience/presentation/beta_now_playing_page.dart';
 import 'package:mesting_music/features/experience/presentation/apple_player_controls.dart';
 import 'package:mesting_music/features/experience/presentation/player_content_transition.dart';
+import 'package:mesting_music/features/experience/presentation/player_stage_transition.dart';
 import 'package:mesting_music/core/audio/media_volume_controller.dart';
 import 'package:mesting_music/features/music_platform/platform_recommendation_providers.dart';
 import 'package:mesting_music/features/music_platform/data/platform_recommendations.dart';
@@ -448,6 +450,7 @@ void main() {
       overrides: [
         // Navigation acceptance has no reward account or platform keystore.
         // The dedicated reward tests exercise automation through mock services.
+        platformRewardAutomationProvider.overrideWith((_) {}),
         neteaseRewardServiceProvider.overrideWith((ref) async => null),
         effectiveMusicThemeProvider.overrideWith((ref) => qaPreset),
         appDatabaseProvider.overrideWithValue(database),
@@ -1280,7 +1283,13 @@ void main() {
       final navigationText = DefaultTextStyle.of(navigationLabel).style;
       expect(navigationText.fontFamily, isNot('monospace'));
       expect(navigationText.decoration, isNot(TextDecoration.underline));
-      await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+      final feed = find
+          .descendant(
+            of: find.byType(MusicLandingPage),
+            matching: find.byType(CustomScrollView),
+          )
+          .first;
+      await tester.drag(feed, const Offset(0, -450));
       for (var frame = 0; frame < 12; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -1291,7 +1300,11 @@ void main() {
         true,
       );
       await captureScreenshot(tester, 'beta7-home-collapsed');
-      await tester.tap(find.byIcon(CupertinoIcons.search).hitTestable().last);
+      final search = find.descendant(
+        of: find.byType(BetaMusicBottomBar),
+        matching: find.byIcon(Icons.search_rounded),
+      );
+      await tester.tap(search.hitTestable().last);
       for (var frame = 0; frame < 12; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -1343,6 +1356,14 @@ void main() {
         for (final label in ['标准', '高品质', '无损', 'Hi-Res']) {
           expect(find.text(label), findsOneWidget);
         }
+        final qualityDialog = find.byKey(
+          const ValueKey('apple-quality-picker'),
+        );
+        final surface = find.descendant(
+          of: qualityDialog,
+          matching: find.byKey(const ValueKey('beta13-glass-menu-surface')),
+        );
+        expect(tester.widget(surface), isA<GlassContainer>());
         await captureScreenshot(tester, 'beta7-quality-dialog');
         for (final style in PlayerVisualStyle.values) {
           await container
@@ -3059,6 +3080,32 @@ void main() {
         findsOneWidget,
       );
       final close = find.byKey(const ValueKey('player-dismiss-glass'));
+      final more = find.byTooltip('更多操作');
+      final stage = tester.getRect(find.byType(PlayerStageTransition));
+      final artwork = tester.getRect(
+        find.byKey(const ValueKey('player-shared-artwork')),
+      );
+      for (final button in [close, more]) {
+        final lens = find.descendant(
+          of: button,
+          matching: find.byType(AdaptiveGlass),
+        );
+        final resting = tester.getRect(lens);
+        final press = await tester.startGesture(resting.center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        final pressed = tester.getRect(lens);
+        expect(pressed.height, greaterThan(resting.height));
+        expect(pressed.top, greaterThanOrEqualTo(stage.top));
+        expect(pressed.bottom, lessThan(artwork.top));
+        if (button == more) {
+          final tooltip = tester.getRect(find.text('更多操作'));
+          expect(tooltip.bottom, lessThanOrEqualTo(pressed.top));
+          expect(tooltip.overlaps(artwork), isFalse);
+        }
+        await press.cancel();
+        await tester.pump(const Duration(seconds: 2));
+      }
       await tester.tap(close);
       await tester.pump();
       for (var frame = 0; frame < 7; frame++) {

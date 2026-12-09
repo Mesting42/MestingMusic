@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -113,7 +115,14 @@ class AppUpgradeP2PDiagnostic {
     'source_https_failures',
     'piece_verify_us',
     'piece_verify_calls',
+    'piece_android_sha_calls',
+    'piece_android_sha_fallbacks',
+    'piece_windows_reusable_sha_calls',
     'piece_write_us',
+    'write_gap_us',
+    'write_gap_io_us',
+    'write_gap_piece',
+    'write_gap_prefix',
     'piece_write_calls',
     'piece_flush_us',
     'piece_flush_calls',
@@ -132,8 +141,17 @@ class AppUpgradeP2PDiagnostic {
     'max_buffered_reservations',
     'queue_pressure_rescues',
     'prefix_eta_rescues',
+    'android_peer_lead_limited',
+    'android_peer_spare_refills',
+    'tail_queue_limited',
     'moving_seed_https_rescues',
+    'moving_peer_https_rescues',
+    'moving_peer_https_wins',
+    'draining_sibling_https_rescues',
+    'draining_sibling_peer_rescues',
     'stalled_peer_rescues',
+    'short_final_piece_hedges',
+    'short_final_piece_hedge_wins',
     'https_owner_peer_rescues',
     'warming_requests',
     'https_prefix_rescues',
@@ -216,6 +234,7 @@ class AppUpgradeP2PDiagnostic {
     'remote_candidate_applied',
     'first_local_candidate_posted',
     'receiver_first_ice_check_sent',
+    'receiver_first_ice_busy',
     'receiver_first_ice_deadline',
     'receiver_first_ice_connected',
     'first_payload_received',
@@ -273,6 +292,7 @@ class AppUpgradeP2PDiagnostic {
     'answer_received',
     'hybrid',
     'probe_verified',
+    'handoff_verified_overlap',
     'https_nearly_complete',
     'source_selected',
     'batch_six_selected',
@@ -459,7 +479,11 @@ class AppUpgradeP2PDiagnostic {
 
 class AppUpgradeP2PDiagnostics {
   static const _key = 'app_upgrade.p2p.diagnostics';
+  static const _historyLimit = 200;
   static Future<void> _pendingWrite = Future<void>.value();
+  static final _windowsEntries = ListQueue<String>();
+  static Timer? _windowsTimer;
+  static bool _windowsFlushQueued = false;
   static Future<String>? _installedVersion;
 
   /// Send the running client version, not the target APK's version. No device
@@ -486,19 +510,53 @@ class AppUpgradeP2PDiagnostics {
   static void record(AppUpgradeP2PDiagnostic event) {
     final encoded = jsonEncode(event.toJson());
     debugPrint('[AppUpgradeP2P] $encoded');
-    _pendingWrite = _pendingWrite.then((_) async {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final entries = [...?prefs.getStringList(_key), encoded];
-        if (entries.length > 200) entries.removeRange(0, entries.length - 200);
-        await prefs.setStringList(_key, entries);
-      } catch (_) {
-        // Disk/plugin availability is unrelated to the download result.
+    if (Platform.isWindows) {
+      // The Windows preferences plugin rewrites its entire file synchronously.
+      // Keep the first event's deadline even when new ICE events keep arriving.
+      if (_windowsEntries.length == _historyLimit) {
+        _windowsEntries.removeFirst();
       }
+      _windowsEntries.addLast(encoded);
+      if (!_windowsFlushQueued) {
+        _windowsTimer ??= Timer(
+          const Duration(milliseconds: 250),
+          _flushWindows,
+        );
+      }
+    } else {
+      _pendingWrite = _pendingWrite.then((_) => _append([encoded]));
+    }
+  }
+
+  static void _flushWindows() {
+    _windowsTimer?.cancel();
+    _windowsTimer = null;
+    if (_windowsFlushQueued || _windowsEntries.isEmpty) return;
+    // If disk is busy, keep one bounded batch behind the current write.
+    _windowsFlushQueued = true;
+    _pendingWrite = _pendingWrite.then((_) {
+      _windowsFlushQueued = false;
+      final batch = _windowsEntries.toList(growable: false);
+      _windowsEntries.clear();
+      return _append(batch);
     });
   }
 
+  static Future<void> _append(List<String> batch) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final entries = [...?prefs.getStringList(_key), ...batch];
+      if (entries.length > _historyLimit) {
+        entries.removeRange(0, entries.length - _historyLimit);
+      }
+      await prefs.setStringList(_key, entries);
+    } catch (_) {
+      // Disk/plugin availability is unrelated to the download result.
+    }
+  }
+
   static Future<List<Object?>> read() async {
+    _flushWindows();
     await _pendingWrite;
     try {
       final prefs = await SharedPreferences.getInstance();

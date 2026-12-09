@@ -6,6 +6,9 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart' as easy;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassRendererScope;
 import 'package:mesting_music/core/audio/mesting_audio_handler.dart';
 import 'package:mesting_music/features/experience/presentation/editorial_widgets.dart';
 import 'package:mesting_music/features/experience/presentation/music_discovery_sections.dart';
@@ -64,6 +67,7 @@ class _Queue extends Fake implements MestingAudioHandler {
     bool autoplay = true,
     bool recommendationContext = false,
     bool resetSingleRepeat = false,
+    bool roomUpdate = false,
     PlaybackOrder? playbackOrder,
     bool Function()? togetherGuard,
   }) async {
@@ -71,11 +75,13 @@ class _Queue extends Fake implements MestingAudioHandler {
     received = tracks;
     appliedOrder = playbackOrder;
   }
+
   @override
   Future<void> playSingleTrack(
     Track track, {
     bool autoplay = true,
     bool fromHistory = false,
+    bool automaticAdvance = false,
     Iterable<Track>? playbackContext,
     bool preservePendingAdvance = false,
     Track? returnToUpcoming,
@@ -166,11 +172,13 @@ Widget _host(
 void main() {
   setUpAll(initialize151QA);
   testWidgets(
-    '36dp visible lens retains a tappable 48dp margin and cancels drag',
+    '36dp Easy cover lens retains a tappable 48dp margin and cancels drag',
     (tester) async {
       var taps = 0;
       await tester.pumpWidget(
         MaterialApp(
+          builder: (context, child) =>
+              GlassRendererScope(performance: false, child: child!),
           home: Scaffold(
             body: Center(
               child: PlatformCoverPlayControl(
@@ -183,7 +191,15 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
-      final rect = tester.getRect(find.byKey(const ValueKey('lens')));
+      final control = find.byKey(const ValueKey('lens'));
+      expect(
+        find.descendant(
+          of: control,
+          matching: find.byType(easy.LiquidGlassLens),
+        ),
+        findsOneWidget,
+      );
+      final rect = tester.getRect(control);
       expect(rect.size, const Size(48, 48));
       final transform = tester.widget<Transform>(
         find

@@ -1,5 +1,6 @@
 import '../../../shared/widgets/beta_glass_controls.dart';
 import '../../../shared/widgets/artwork_scroll_frontier.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/beta_content_insets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -120,6 +121,10 @@ class QueuePage extends ConsumerWidget {
               if (sheet) const _QueueGrabHandle(),
               Expanded(
                 child: BetaPlaybackQueue(
+                  showSongMenuBackground:
+                      !sheet ||
+                      kIsWeb ||
+                      defaultTargetPlatform != TargetPlatform.android,
                   bottomClearance: sheet
                       ? 18
                       : BetaContentInsets.musicBottomOf(context, 18),

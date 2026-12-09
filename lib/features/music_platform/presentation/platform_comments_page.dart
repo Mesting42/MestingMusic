@@ -242,6 +242,8 @@ class PlatformCommentsPage extends ConsumerStatefulWidget {
     this.thread,
     this.sourceCurrent,
     this.embedded = false,
+    this.inPlayer = false,
+    this.sharesSourceHeader = false,
     this.onSourceLogin,
     super.key,
   });
@@ -253,6 +255,12 @@ class PlatformCommentsPage extends ConsumerStatefulWidget {
   /// Source tabs supply their single fixed frame. Standalone playlist/reply
   /// routes continue to own a complete frame through the default value.
   final bool embedded;
+
+  /// Keep the short landscape viewport for reading until the user writes.
+  final bool inPlayer;
+
+  /// Leave the middle of the player header free for its shared source switch.
+  final bool sharesSourceHeader;
   final VoidCallback? onSourceLogin;
   @override
   ConsumerState<PlatformCommentsPage> createState() =>
@@ -278,6 +286,7 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
   bool _silentLoading = false;
   String? _error;
   PlatformComment? _reply;
+  bool _showPlayerComposer = false;
   PlatformCommentSort _sort = PlatformCommentSort.hottest;
   PlatformCommentScope _scope = PlatformCommentScope.all;
   List<PlatformComment> _singers = [];
@@ -472,6 +481,7 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
       _text.clear();
       setState(() {
         _reply = null;
+        _showPlayerComposer = false;
         _sort = PlatformCommentSort.newest;
         _scope = PlatformCommentScope.all;
         _sortNotice = null;
@@ -536,6 +546,7 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
         key: ValueKey('comment-reveal-${comment.id}'),
         child: PlatformCommentCard(
           comment: comment,
+          compact: widget.inPlayer,
           onHug:
               widget.repository is NeteaseCommentsRepository &&
                   !_writing &&
@@ -656,83 +667,149 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
     ref.watch(showPlatformFeaturesProvider);
     ref.watch(platformAccountProvider);
     final entries = _visibleComments;
+    final showComposer =
+        !widget.inPlayer || _showPlayerComposer || _reply != null;
+    final sorts = widget.repository is NeteaseCommentsRepository
+        ? [PlatformCommentSort.hottest, PlatformCommentSort.newest]
+        : PlatformCommentSort.values;
+    final scopes = [
+      PlatformCommentScope.all,
+      if (widget.repository is! NeteaseCommentsRepository)
+        PlatformCommentScope.singer,
+      if (!widget.repository.readOnly) PlatformCommentScope.mine,
+    ];
+    String sortLabel(PlatformCommentSort sort) => switch (sort) {
+      PlatformCommentSort.hottest => '最热',
+      PlatformCommentSort.newest => '最新',
+      PlatformCommentSort.oldest => '最早',
+    };
+    String scopeLabel(PlatformCommentScope scope) => switch (scope) {
+      PlatformCommentScope.all => '全部',
+      PlatformCommentScope.singer => '歌手',
+      PlatformCommentScope.mine => '我的',
+    };
+    void selectSort(PlatformCommentSort sort) {
+      if (_sort == sort) return;
+      setState(() => _sort = sort);
+      _load(reset: true);
+    }
+
+    void selectScope(PlatformCommentScope scope) =>
+        setState(() => _scope = scope);
     final body = !_current
         ? const Center(child: Text('账号已变化，请返回当前账号页面'))
         : Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              if (widget.inPlayer)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, right: 10),
+                  child: SizedBox(
+                    height: 48,
+                    child: Row(
                       children: [
-                        BetaAnchoredMenu<PlatformCommentSort>(
-                          tooltip: '评论排序',
+                        Expanded(
+                          child: FractionallySizedBox(
+                            alignment: AlignmentDirectional.centerStart,
+                            widthFactor: widget.sharesSourceHeader ? .52 : 1,
+                            child: Text(
+                              '${sortLabel(_sort)}评论',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                        ),
+                        BetaAnchoredMenu<Object>(
+                          tooltip: '排序与筛选',
+                          triggerIcon: Icons.tune_rounded,
                           value: _sort,
-                          values: widget.repository is NeteaseCommentsRepository
-                              ? [
-                                  PlatformCommentSort.hottest,
-                                  PlatformCommentSort.newest,
-                                ]
-                              : PlatformCommentSort.values,
-                          label: (sort) => switch (sort) {
-                            PlatformCommentSort.hottest => '最热',
-                            PlatformCommentSort.newest => '最新',
-                            PlatformCommentSort.oldest => '最早',
+                          values: [...sorts, ...scopes],
+                          label: (_) => '${sortLabel(_sort)}评论',
+                          itemLabel: (value) => switch (value) {
+                            PlatformCommentSort sort => sortLabel(sort),
+                            PlatformCommentScope scope =>
+                              '${scopeLabel(scope)}评论',
+                            _ => '',
                           },
-                          onSelected: (sort) {
-                            if (_sort != sort) {
-                              setState(() => _sort = sort);
-                              _load(reset: true);
+                          isSelected: (value) =>
+                              value == _sort || value == _scope,
+                          sectionBreakBefore: (value) =>
+                              value == PlatformCommentScope.all,
+                          menuWidth: 132,
+                          onSelected: (value) {
+                            switch (value) {
+                              case PlatformCommentSort sort:
+                                selectSort(sort);
+                              case PlatformCommentScope scope:
+                                selectScope(scope);
                             }
                           },
                         ),
-                        const SizedBox(width: 8),
-                        BetaAnchoredMenu<PlatformCommentScope>(
-                          tooltip: '评论范围',
-                          value: _scope,
-                          values: widget.repository is NeteaseCommentsRepository
-                              ? [
-                                  PlatformCommentScope.all,
-                                  if (!widget.repository.readOnly)
-                                    PlatformCommentScope.mine,
-                                ]
-                              : [
-                                  for (final scope
-                                      in PlatformCommentScope.values)
-                                    if (!widget.repository.readOnly ||
-                                        scope != PlatformCommentScope.mine)
-                                      scope,
-                                ],
-                          label: (scope) => switch (scope) {
-                            PlatformCommentScope.all => '全部',
-                            PlatformCommentScope.singer => '歌手',
-                            PlatformCommentScope.mine => '我的',
-                          },
-                          onSelected: (scope) => setState(() => _scope = scope),
+                        IconButton(
+                          tooltip: widget.repository.readOnly
+                              ? '登录后参与评论'
+                              : showComposer
+                              ? '收起评论输入'
+                              : '写评论',
+                          onPressed: widget.repository.readOnly
+                              ? widget.onSourceLogin
+                              : () => setState(() {
+                                  _showPlayerComposer = !showComposer;
+                                  if (showComposer) _reply = null;
+                                }),
+                          icon: Icon(
+                            showComposer ? Icons.close : Icons.edit_outlined,
+                            size: 18,
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _sortNotice ??
-                          (_sort != PlatformCommentSort.hottest ||
-                                  !_nativeHot ||
-                                  _scope != PlatformCommentScope.all
-                              ? '排序与筛选作用于已加载评论，可继续向下加载'
-                              : '按平台最热评论排序'),
-                      style: TextStyle(
-                        fontSize: MusicTypography.smallCaptionSize,
-                        color: context.musicThemeTokens.textSecondary,
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          BetaAnchoredMenu<PlatformCommentSort>(
+                            tooltip: '评论排序',
+                            value: _sort,
+                            values: sorts,
+                            label: sortLabel,
+                            onSelected: selectSort,
+                          ),
+                          const SizedBox(width: 8),
+                          BetaAnchoredMenu<PlatformCommentScope>(
+                            tooltip: '评论范围',
+                            value: _scope,
+                            values: scopes,
+                            label: scopeLabel,
+                            onSelected: selectScope,
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        _sortNotice ??
+                            (_sort != PlatformCommentSort.hottest ||
+                                    !_nativeHot ||
+                                    _scope != PlatformCommentScope.all
+                                ? '排序与筛选作用于已加载评论，可继续向下加载'
+                                : '按平台最热评论排序'),
+                        style: TextStyle(
+                          fontSize: MusicTypography.smallCaptionSize,
+                          color: context.musicThemeTokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               Expanded(
                 child: Stack(
                   children: [
@@ -750,7 +827,12 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
                           child: buildPlatformLazyList(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 170),
+                            padding: EdgeInsets.fromLTRB(
+                              18,
+                              widget.inPlayer ? 0 : 8,
+                              18,
+                              widget.inPlayer && !showComposer ? 12 : 170,
+                            ),
                             header: [
                               if (widget.thread != null)
                                 PlatformPanel(
@@ -841,41 +923,43 @@ class _PlatformCommentsPageState extends ConsumerState<PlatformCommentsPage> {
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: widget.repository.readOnly
-                          ? Material(
-                              // A wrapped accessibility label must not
-                              // overlap the scrolling comments beneath it.
-                              color: Theme.of(context).colorScheme.surface,
-                              child: SafeArea(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: TextButton.icon(
-                                    onPressed: widget.onSourceLogin,
-                                    icon: const Icon(Icons.login),
-                                    label: Text(
-                                      '登录${widget.repository.identity.platformLabel}后参与评论',
+                    if (showComposer)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: widget.repository.readOnly
+                            ? Material(
+                                // A wrapped accessibility label must not
+                                // overlap the scrolling comments beneath it.
+                                color: Theme.of(context).colorScheme.surface,
+                                child: SafeArea(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: TextButton.icon(
+                                      onPressed: widget.onSourceLogin,
+                                      icon: const Icon(Icons.login),
+                                      label: Text(
+                                        '登录${widget.repository.identity.platformLabel}后参与评论',
+                                      ),
                                     ),
                                   ),
                                 ),
+                              )
+                            : KeyboardVisibilityBuilder(
+                                builder: (context, keyboardVisible) =>
+                                    PlatformCommentComposer(
+                                      keyboardVisible: keyboardVisible,
+                                      controller: _text,
+                                      sending: _writing,
+                                      onSend: _send,
+                                      autofocus: widget.inPlayer,
+                                      reply: _reply?.nickname,
+                                      onCancelReply: () =>
+                                          setState(() => _reply = null),
+                                    ),
                               ),
-                            )
-                          : KeyboardVisibilityBuilder(
-                              builder: (context, keyboardVisible) =>
-                                  PlatformCommentComposer(
-                                    keyboardVisible: keyboardVisible,
-                                    controller: _text,
-                                    sending: _writing,
-                                    onSend: _send,
-                                    reply: _reply?.nickname,
-                                    onCancelReply: () =>
-                                        setState(() => _reply = null),
-                                  ),
-                            ),
-                    ),
+                      ),
                   ],
                 ),
               ),

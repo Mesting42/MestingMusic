@@ -351,6 +351,7 @@ void main() {
       expect(receiver.pending, 0);
       expect(receiver.bufferedBytes, 0);
       expect(store.metrics['piece_verify_calls'], 2);
+      expect(store.metrics['rtc_copy_avoided_bytes'], payload.length);
       await receiver.close();
       expect(diagnostics, isEmpty, reason: 'Normal teardown is not a failure');
     },

@@ -29,6 +29,7 @@ class FavoriteToggleButton extends ConsumerWidget {
     this.star = false,
     this.showCount = true,
     this.buttonBuilder,
+    this.buttonForeground,
     this.player = false,
     this.milkTeaEffect = false,
     super.key,
@@ -46,6 +47,8 @@ class FavoriteToggleButton extends ConsumerWidget {
   buttonBuilder;
 
   /// Extra horizontal room keeps the count beside the player heart.
+  /// Optional unselected ink when a custom toolbar uses its own surface.
+  final Color? buttonForeground;
   final bool player;
   final bool milkTeaEffect;
 
@@ -133,7 +136,9 @@ class FavoriteToggleButton extends ConsumerWidget {
           child: builder(
             tooltip,
             IconTheme(
-              data: IconThemeData(color: favorite ? ink : Colors.white),
+              data: IconThemeData(
+                color: favorite ? ink : buttonForeground ?? Colors.white,
+              ),
               child: _FavoriteGlyph(favorite: favorite, size: 24, thin: true),
             ),
             toggle,

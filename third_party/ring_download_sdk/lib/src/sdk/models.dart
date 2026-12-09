@@ -146,14 +146,14 @@ class RingDownloadConfig {
     this.enableP8P = false,
     this.p8pPeerRaceLimit = 2,
     this.p8pSourcePortDiversity = false,
-    this.p8pReceiverFirstIce = false,
+    bool? p8pReceiverFirstIce,
     this.allowSharing = false,
     this.observeLifecycle = true,
     this.storageDirectory,
     this.refreshRelease,
     this.resolveRelease,
     this.onDiagnostic,
-  });
+  }) : _p8pReceiverFirstIce = p8pReceiverFirstIce;
 
   /// Public service application slug, never an administrator credential.
   final String appId;
@@ -172,9 +172,12 @@ class RingDownloadConfig {
   /// It does not increase the phone's peer count or change HTTPS startup.
   final bool p8pSourcePortDiversity;
 
-  /// Let Android send an ICE check before advertising its public IPv4 UDP
-  /// candidates during a leased peer connection. HTTPS starts independently.
-  final bool p8pReceiverFirstIce;
+  /// Send an ICE check before advertising public IPv4 UDP candidates on
+  /// eligible connections. Defaults on for Android and Windows. Overrides keep
+  /// their behavior. HTTPS starts independently.
+  bool get p8pReceiverFirstIce =>
+      _p8pReceiverFirstIce ?? (Platform.isAndroid || Platform.isWindows);
+  final bool? _p8pReceiverFirstIce;
   final Directory? storageDirectory;
   final Future<RingDownloadRequest?> Function(RingDownloadRequest current)?
   refreshRelease;
@@ -248,7 +251,7 @@ class RingSdkStatus {
     required this.p2pEnabled,
     required this.sharingOptIn,
   });
-  static const sdkVersion = '1.3.0';
+  static const sdkVersion = '1.3.5';
   final String appId, platform, networkType;
   final bool p2pEnabled, sharingOptIn;
   Map<String, Object?> toJson() => {

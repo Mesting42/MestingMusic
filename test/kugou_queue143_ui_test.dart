@@ -189,6 +189,41 @@ void main() {
       await tester.tap(find.byTooltip('移除本机记录'));
       await tester.pump();
       expect(find.text('暂无最近播放队列'), findsOneWidget);
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpWidget(
+        scene(
+          BetaPlaybackQueue(
+            immersive: true,
+            landscapeLayout: (management, recordings) => Row(
+              children: [
+                SizedBox(width: 270, child: management),
+                Expanded(child: recordings),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('返回待播'));
+      await tester.pumpAndSettle();
+      final history = find.byKey(const ValueKey('kugou-queue-history-tabs'));
+      final queue = find.byKey(const ValueKey('player-inline-queue'));
+      expect(
+        tester.getCenter(history).dx,
+        closeTo(tester.getCenter(queue).dx, 1),
+      );
+      expect(
+        tester.getBottomLeft(history).dy,
+        lessThan(tester.getTopLeft(queue).dy),
+      );
+      for (final text in ['正在播放', '单曲足迹', '歌单足迹']) {
+        expect(find.text(text).hitTestable(), findsOneWidget);
+      }
+      await tester.tap(find.text('单曲足迹').hitTestable());
+      await tester.pumpAndSettle();
+      expect(queue, findsNothing);
+      expect(history, findsOneWidget);
+      expect(tester.takeException(), isNull);
       await tester.runAsync(
         () => container.read(kugouOfficialEffectCatalogProvider.future),
       );

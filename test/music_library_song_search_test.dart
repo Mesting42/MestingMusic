@@ -12,6 +12,7 @@ import 'package:mesting_music/features/music_platform/presentation/song_actions_
 import 'package:mesting_music/shared/models/track.dart';
 import 'package:mesting_music/shared/models/track_page.dart';
 import 'package:mesting_music/shared/widgets/beta_music_chrome_scope.dart';
+import 'package:mesting_music/shared/widgets/beta_root_tab_viewport.dart';
 import 'package:mesting_music/features/player/presentation/now_playing_route.dart';
 import 'package:mesting_music/features/themes/glass_rendering_mode.dart';
 
@@ -102,6 +103,8 @@ void main() {
         fixture.container.read(favoriteTrackWindowProvider);
         final chrome = BetaMusicChromeController();
         addTearDown(chrome.dispose);
+        final activeTab = ValueNotifier(0);
+        addTearDown(activeTab.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: fixture.container,
@@ -112,7 +115,16 @@ void main() {
                 resizeToAvoidBottomInset: false,
                 body: BetaMusicChromeScope(
                   controller: chrome,
-                  child: const MusicLibraryPage(),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: activeTab,
+                    builder: (context, index, _) => BetaRootTabViewport(
+                      index: index,
+                      children: const [
+                        MusicLibraryPage(),
+                        Center(child: Text('发现页测试')),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -124,6 +136,72 @@ void main() {
         expect(field, searchable ? findsOneWidget : findsNothing);
 
         if (searchable) {
+          final surfaceFinder = find.byKey(
+            const ValueKey('collection-search-glass'),
+          );
+          final surface = tester.widget<GlassContainer>(surfaceFinder);
+          expect(surface.settings!.effectiveShadow, isEmpty);
+          final shadow =
+              tester
+                      .widget<DecoratedBox>(
+                        find.byKey(
+                          const ValueKey('collection-inline-search-shadow'),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          expect(shadow.border, isNull);
+          expect(shadow.boxShadow, hasLength(1));
+          expect(shadow.boxShadow!.single.blurRadius, greaterThan(0));
+          // Full glass paints its contact shadow outside the search pill.
+          final outline = tester.widget<ClipRRect>(
+            find
+                .ancestor(of: surfaceFinder, matching: find.byType(ClipRRect))
+                .first,
+          );
+          expect(
+            outline.borderRadius,
+            BorderRadius.circular(surface.shape.effectiveRadius),
+          );
+          // The outgoing songs tab paints after focus has moved away. The
+          // editor should slide with its rows, then become usable on return.
+          final firstRow = find.text('预览歌曲 1');
+          final fieldStart = tester.getTopLeft(field);
+          final shadowWidget = find.byKey(
+            const ValueKey('collection-inline-search-shadow'),
+          );
+          final topSpacing = tester.widget<Padding>(
+            find
+                .ancestor(of: shadowWidget, matching: find.byType(Padding))
+                .first,
+          );
+          expect(topSpacing.padding.resolve(TextDirection.ltr).top, 8);
+
+          final rowStart = tester.getTopLeft(firstRow);
+          activeTab.value = 1;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(field, findsOneWidget);
+          final fieldDelta = tester.getTopLeft(field).dx - fieldStart.dx;
+          expect(fieldDelta, lessThan(-1));
+          expect(
+            fieldDelta,
+            closeTo(tester.getTopLeft(firstRow).dx - rowStart.dx, .01),
+          );
+          expect(field.hitTestable(), findsNothing);
+          await tester.pumpAndSettle();
+          expect(find.text('发现页测试'), findsOneWidget);
+          expect(field, findsNothing);
+
+          activeTab.value = 0;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(field, findsOneWidget);
+          expect(tester.getTopLeft(field).dx, lessThan(fieldStart.dx));
+          await tester.pumpAndSettle();
+          expect(field.hitTestable(), findsOneWidget);
+          expect(tester.getTopLeft(field), fieldStart);
+
           // The capsule retains this exact songs tab below its player route.
           // Rebuilding the keyboard layout during that transition must not
           // publish an invalid inset or lose the collection on return.

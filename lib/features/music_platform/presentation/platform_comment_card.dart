@@ -15,6 +15,7 @@ class PlatformCommentCard extends StatelessWidget {
     this.onDelete,
     this.onReaction,
     this.onHug,
+    this.compact = false,
     super.key,
   });
   final PlatformComment comment;
@@ -23,6 +24,7 @@ class PlatformCommentCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onReaction;
   final VoidCallback? onHug;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final tokens = context.musicThemeTokens;
@@ -31,11 +33,11 @@ class PlatformCommentCard extends StatelessWidget {
         ? ''
         : '${time.year}.${time.month.toString().padLeft(2, '0')}.${time.day.toString().padLeft(2, '0')}';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: EdgeInsets.symmetric(vertical: compact ? 6 : 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PlatformAvatar(url: comment.avatar, size: 40),
+          PlatformAvatar(url: comment.avatar, size: compact ? 32 : 40),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -79,7 +81,7 @@ class PlatformCommentCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 9),
+                SizedBox(height: compact ? 4 : 9),
                 ExpandableCommentBody(
                   key: ValueKey(('comment-body', comment.id)),
                   text: comment.content,
@@ -90,66 +92,82 @@ class PlatformCommentCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 3),
-                Wrap(
-                  spacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (onReaction == null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 9),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.thumb_up_outlined,
-                              size: 15,
-                              color: tokens.textSecondary,
+                TextButtonTheme(
+                  // Leave a legible hit target while keeping replies and likes
+                  // on one line in the horizontal reading pane.
+                  data: compact
+                      ? TextButtonThemeData(
+                          style: TextButton.styleFrom(
+                            textStyle: const TextStyle(
+                              fontSize: MusicTypography.captionSize,
                             ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${comment.likes}',
-                              style: TextStyle(
+                            minimumSize: const Size(40, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        )
+                      : TextButtonTheme.of(context),
+                  child: Wrap(
+                    spacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (onReaction == null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.thumb_up_outlined,
+                                size: 15,
                                 color: tokens.textSecondary,
-                                fontSize: MusicTypography.captionSize,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Text(
+                                '${comment.likes}',
+                                style: TextStyle(
+                                  color: tokens.textSecondary,
+                                  fontSize: MusicTypography.captionSize,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        TextButton.icon(
+                          onPressed: onReaction,
+                          icon: Icon(
+                            comment.liked
+                                ? Icons.thumb_up_rounded
+                                : Icons.thumb_up_outlined,
+                            size: 16,
+                          ),
+                          label: Text('${comment.likes}'),
                         ),
-                      )
-                    else
-                      TextButton.icon(
-                        onPressed: onReaction,
-                        icon: Icon(
-                          comment.liked
-                              ? Icons.thumb_up_rounded
-                              : Icons.thumb_up_outlined,
-                          size: 16,
+                      TextButton(onPressed: onReply, child: const Text('回复')),
+                      if (onHug != null)
+                        TextButton(onPressed: onHug, child: const Text('抱一抱')),
+                      if (onThread != null)
+                        TextButton.icon(
+                          onPressed: onThread,
+                          icon: const Icon(
+                            Icons.subdirectory_arrow_right_rounded,
+                            size: 16,
+                          ),
+                          label: Text('查看回复（${comment.replies}）'),
                         ),
-                        label: Text('${comment.likes}'),
-                      ),
-                    TextButton(onPressed: onReply, child: const Text('回复')),
-                    if (onHug != null)
-                      TextButton(onPressed: onHug, child: const Text('抱一抱')),
-                    if (onThread != null)
-                      TextButton.icon(
-                        onPressed: onThread,
-                        icon: const Icon(
-                          Icons.subdirectory_arrow_right_rounded,
-                          size: 16,
+                      if (onDelete != null)
+                        IconButton(
+                          tooltip: '删除自己的评论',
+                          onPressed: onDelete,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: tokens.textSecondary,
+                            size: 19,
+                          ),
                         ),
-                        label: Text('查看回复（${comment.replies}）'),
-                      ),
-                    if (onDelete != null)
-                      IconButton(
-                        tooltip: '删除自己的评论',
-                        onPressed: onDelete,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          color: tokens.textSecondary,
-                          size: 19,
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
                 Divider(
                   height: 1,
